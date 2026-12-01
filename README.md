@@ -200,6 +200,49 @@ tests, simulators or an emulator (QEMU), not yet verified on hardware.
 The car image has so far run only in the emulator; the dev image is the one verified on hardware.
 `CHANGELOG.md` records what was checked in each release.
 
+## Roadmap
+
+Planned work, roughly in order. Nothing here is built yet unless marked; contributions are welcome
+(see [CONTRIBUTING.md](CONTRIBUTING.md)).
+
+**Next**
+- [ ] Download updates to the large media partition instead of the 128 MB data partition
+- [ ] ADS-B and AIS decoders in the image, so aircraft and ships appear on the map (the radio modes and map layers exist)
+- [ ] Track Day: 0–100 km/h and quarter-mile timers, stored tracks and a results log (the lap timer exists)
+- [ ] Decode local AAC and opt-in mSBC calls in a restricted process, like Bluetooth music
+- [ ] UI polish: draggable sliders; Editorial and Mosaic navigation beside Android Auto
+
+**Navigation and maps**
+- [ ] Offline turn-by-turn navigation: address and place search, routing, spoken directions, rerouting
+- [ ] Vector map tiles (today: raster PMTiles)
+
+**Radio**
+- [ ] DRM digital radio decoder (the mode tunes and measures today)
+- [ ] Hobby decoding: APRS, weather balloons, space-station passes, lightning
+- [ ] Amateur transceiver support, for licensed operators
+
+**Car and controls**
+- [ ] Climate screen driven by CAN signals, for cars that expose them
+- [ ] Second knob, context-aware knob mapping and RGB rings
+- [ ] Pairing a Bluetooth OBD-II adapter (USB adapters work today)
+- [ ] A printable enclosure and mounting design
+
+**Media and calls**
+- [ ] Styled subtitles and more software video codecs
+- [ ] Call audio: echo cancellation, noise suppression, microphone auto-EQ
+
+**Boot and platform**
+- [ ] Reach 6 s from power-on (now about 7.8 s): smaller kernel, then bootloader settings
+- [ ] Wake on ignition
+- [ ] A desktop UI simulator for trying screens without a Pi
+
+**Hardware verification:** many features are built and tested only in software and simulators (radio and tyre
+sensors, CAN and canbox, reverse camera, ignition and power wiring, sensors, OBD-II, mesh, knob, the car image).
+Reports from real hardware are especially welcome.
+
+**Not planned:** native CarPlay, an on-device voice assistant, SMS read-aloud, 360° camera views, Pi 5 support, and
+decoding private radio traffic (phone, pager, trunked or encrypted systems).
+
 ## Compatible hardware
 
 **Required:** a Raspberry Pi 4, a microSD card (8 GB+), an HDMI display with USB touch, a USB audio output (DAC or
