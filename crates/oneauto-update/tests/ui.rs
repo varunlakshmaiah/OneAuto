@@ -133,7 +133,7 @@ fn the_stage_follows_the_step_and_the_helper() {
         (Step::Idle, State::Idle, (Stage::Check, false)),
         (Step::Checking, State::Idle, (Stage::Check, false)),
         (Step::Nothing("OneAuto 0.9.0 is the newest".into()), State::Idle, (Stage::Check, false)),
-        (Step::Nothing("no internet connection: only drives were checked".into()), State::Idle, (Stage::Check, true)),
+        (Step::Nothing("no internet connection. No USB drive is mounted".into()), State::Idle, (Stage::Check, true)),
         (Step::Found(offer(true)), State::Idle, (Stage::Download, false)),
         (Step::Found(offer(false)), State::Idle, (Stage::Verify, false)),
         (dl, State::Idle, (Stage::Download, false)),
@@ -176,8 +176,14 @@ fn each_failure_has_a_title_and_one_thing_to_do() {
         assert_eq!(title, want, "{why}");
         assert!(!hint.is_empty() && !hint.contains('\n'), "{why}");
     }
-    let p = model(Step::Nothing("no internet connection: only drives were checked".into()), State::Idle).page();
+    let p = model(Step::Nothing("no internet connection. No USB drive is mounted (sticks must be exFAT…)".into()), State::Idle).page();
     assert_eq!((p.title.as_str(), p.button.unwrap().1.as_str()), ("No internet", "Check again"));
+    // The drive's reason comes first: it says why the stick's file wasn't offered.
+    let p = model(Step::Nothing("no internet connection. Checked 1 drive (KINGSTON): oneauto-0.12.1-dev.oaupd is for the dev image, and this is the car image".into()), State::Idle).page();
+    assert_eq!(p.title, "Update for another image");
+    assert_eq!(p.status, "No internet connection. Checked 1 drive (KINGSTON): oneauto-0.12.1-dev.oaupd is for the dev image, and this is the car image.");
+    let p = model(Step::Nothing("no internet connection. Checked 1 drive (KINGSTON): updates/x.oaupd is in a folder: put the file at the top of the drive".into()), State::Idle).page();
+    assert_eq!(p.title, "Update file in a folder");
 }
 
 #[test]

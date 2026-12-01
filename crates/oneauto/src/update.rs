@@ -306,7 +306,7 @@ fn check(url: &str) -> Step {
     }
     let dirs = drives();
     let refs: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
-    let drive = oneauto_update::source::scan(&refs, &keys, &running).map(|f| {
+    let drive = oneauto_update::source::scan_why(&refs, &keys, &running).map(|f| {
         let size = std::fs::metadata(&f.path).map_or(0, |m| m.len());
         Offer { release: f.release, source: Source::Drive(f.path), notes: Vec::new(), size }
     });
@@ -314,7 +314,7 @@ fn check(url: &str) -> Step {
     let online = if url.is_empty() {
         Err("no update address is set".to_string())
     } else if !fetch.reachable() && !url.starts_with("file://") {
-        Err("no internet connection: only drives were checked".into())
+        Err("no internet connection".into())
     } else {
         download::check_index(fetch.as_ref(), url, &keys).map_err(|e: CheckError| e.to_string()).and_then(|i| {
             let r = &i.release;
@@ -327,13 +327,14 @@ fn check(url: &str) -> Step {
     choose(drive, online)
 }
 
-/// The drive's offer unless the index has a newer one (a drive needs no download); else why there is none.
-fn choose(drive: Option<Offer>, online: Result<Offer, String>) -> Step {
+/// The drive's offer unless the index has a newer one (a drive needs no download); else why there is none, the
+/// drives' reason too.
+fn choose(drive: Result<Offer, String>, online: Result<Offer, String>) -> Step {
     match (drive, online) {
-        (Some(d), Ok(o)) if o.release.version > d.release.version => Step::Found(o),
-        (Some(d), _) => Step::Found(d),
-        (None, Ok(o)) => Step::Found(o),
-        (None, Err(why)) => Step::Nothing(why),
+        (Ok(d), Ok(o)) if o.release.version > d.release.version => Step::Found(o),
+        (Ok(d), _) => Step::Found(d),
+        (Err(_), Ok(o)) => Step::Found(o),
+        (Err(drives), Err(why)) => Step::Nothing(format!("{why}. {drives}")),
     }
 }
 
@@ -376,10 +377,10 @@ mod tests {
 
     #[test]
     fn a_drive_wins_unless_online_is_newer() {
-        assert_eq!(choose(Some(offer("0.10.0", true)), Ok(offer("0.10.0", false))), Step::Found(offer("0.10.0", true)), "no download for the same");
-        assert_eq!(choose(Some(offer("0.10.0", true)), Ok(offer("0.11.0", false))), Step::Found(offer("0.11.0", false)));
-        assert_eq!(choose(Some(offer("0.10.0", true)), Err("offline".into())), Step::Found(offer("0.10.0", true)));
-        assert_eq!(choose(None, Err("Updates aren't published yet".into())), Step::Nothing("Updates aren't published yet".into()));
+        assert_eq!(choose(Ok(offer("0.10.0", true)), Ok(offer("0.10.0", false))), Step::Found(offer("0.10.0", true)), "no download for the same");
+        assert_eq!(choose(Ok(offer("0.10.0", true)), Ok(offer("0.11.0", false))), Step::Found(offer("0.11.0", false)));
+        assert_eq!(choose(Ok(offer("0.10.0", true)), Err("offline".into())), Step::Found(offer("0.10.0", true)));
+        assert_eq!(choose(Err("Checked 1 drive (KINGSTON): no .oaupd file at the top".into()), Err("Updates aren't published yet".into())), Step::Nothing("Updates aren't published yet. Checked 1 drive (KINGSTON): no .oaupd file at the top".into()));
     }
 
     /// The network's answers as the download's: a refusal ends the tries (a 404 is "not published yet"), a server

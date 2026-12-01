@@ -103,7 +103,15 @@ pub struct Page {
 /// What stopped an update, from the messages the check, the download (`CheckError`, `DlError`) and the root helper
 /// give: the stage, a title, and the one thing to do. Needles in lower case; the first match wins; none: the caller's
 /// stage, a plain title.
-const PROBLEMS: [(&str, Stage, &str, &str); 16] = [
+const PROBLEMS: &[(&str, Stage, &str, &str)] = &[
+    // A drive's file, refused (source::scan_why): before the internet's, which comes with it.
+    ("put the file at the top", Stage::Check, "Update file in a folder", "Move the .oaupd file to the top of the USB stick, out of any folder, and tap Check again."),
+    ("image, and this is the", Stage::Check, "Update for another image", "Copy the .oaupd file made for this image (car or dev) to the stick and tap Check again."),
+    ("installs only over", Stage::Check, "Needs a newer version first", "Install the versions in between first, or flash the new image to the card."),
+    ("not newer than", Stage::Check, "Nothing newer on the drive", "Copy a newer .oaupd file to the stick and tap Check again."),
+    ("is incomplete", Stage::Check, "Update file incomplete", "Copy the .oaupd file to the stick again, eject it properly, and tap Check again."),
+    ("oaupd is not signed", Stage::Check, "Signature check failed", "Use only an .oaupd file from OneAuto's releases: this one isn't signed by OneAuto."),
+    ("were read", Stage::Check, "Too many update files", "Leave only the newest .oaupd file at the top of the stick and tap Check again."),
     ("not enough room", Stage::Download, "Not enough space", "Free space on the card, or install from a USB drive: copy the .oaupd file to a USB stick and tap Check again."),
     ("no internet connection", Stage::Check, "No internet", "Join Wi-Fi or a phone's hotspot and tap Check again, or copy the .oaupd file to a USB stick."),
     ("couldn't reach the update server", Stage::Check, "Update server not reachable", "Check the internet connection and tap Check again, or install from a USB drive."),
@@ -257,7 +265,7 @@ impl Model {
             }
             Step::Idle => p.button = check("Check for update"),
             Step::Checking => p.status = "Looking for an update…".into(),
-            Step::Nothing(why) if why.ends_with("is the newest") => (p.status, p.button) = (sentence(why), check("Check again")),
+            Step::Nothing(why) if why.contains("is the newest") => (p.status, p.button) = (sentence(why), check("Check again")),
             Step::Nothing(why) => fail(&mut p, why, Stage::Check, ""),
             Step::Found(o) => {
                 let v = &o.release.version;

@@ -94,6 +94,7 @@ fn sample_update() -> Vec<(&'static str, oneauto_update::ui::Model)> {
         ("trial", m(Step::Idle, State::Trial { target: v("0.10.0") }, None)),
         ("rolled-back", m(Step::Idle, State::Idle, Some(back))),
         ("failed", m(Step::Idle, State::Failed("the update file is cut short".into()), None)),
+        ("stick-refused", m(Step::Nothing("no internet connection. Checked 1 drive (KINGSTON): oneauto-0.12.1-dev.oaupd is for the dev image, and this is the car image".into()), State::Idle, None)),
         ("no-room", m(Step::Failed(oneauto_update::download::DlError::NoRoom { need: 52 << 20, free: 21 << 20 }.to_string()), State::Idle, None)),
         ("not-published", Model { auto: true, ..m(Step::Nothing("Updates aren't published yet, or the update address is wrong (HTTP 404)".into()), State::Idle, None) }),
     ]
