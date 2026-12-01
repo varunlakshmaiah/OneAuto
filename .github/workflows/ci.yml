@@ -32,4 +32,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Shell suites and shellcheck (Docker)
-        run: tools/ci-shell.sh
+        run: bash tools/ci-shell.sh
