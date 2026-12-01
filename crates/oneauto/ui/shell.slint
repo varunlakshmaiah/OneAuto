@@ -7,6 +7,8 @@ import { Panel, Glyph, Key, Label, ShiftLights } from "parts.slint";
 
 // R114: Home, Android Auto, Media, Phone, the one pinnable slot (an app of the registry, Vehicle by default), Apps,
 // and the voice key (the phone's Assistant). `collapsed` (a map-class page): the icons alone, in a narrower rail.
+// `style`, by core: 0 the rail (Main, Race), 1 Cockpit's floating dock of round keys, 2 Editorial's text tabs,
+// 3 Mosaic's column of square tiles; the keys and their order are the same in each.
 export component Rail inherits Panel {
     // Which of the first six is the page shown: 0 Home ... 4 the pinned app, 5 Apps, -1 none.
     in property <int> active;
@@ -14,10 +16,17 @@ export component Rail inherits Panel {
     in property <image> pinned-icon;
     in property <string> pinned-name;
     in property <bool> collapsed;
+    in property <int> style;
     // b2-split: Android Auto inside the shell: its key is Full (the projection on the whole screen for now).
     in property <bool> full-key;
     callback clicked(ButtonId);
-    property <length> slot: root.height / 7;
+    property <bool> across: root.style == 1 || root.style == 2;
+    // The dock pads its round keys in from its rounded ends; Mosaic's voice tile is twice as tall.
+    property <length> end: root.style == 1 ? root.height * 0.3 : 0px;
+    property <length> slot: root.across ? (root.width - root.end * 2) / 7 : root.style == 3 ? root.height / 8 : root.height / 7;
+    border-radius: root.style == 1 ? root.height / 2 : root.style == 3 ? 0px : self.small ? Theme.radius-s : Theme.radius;
+    fill: root.style == 2 || root.style == 3 ? transparent : Theme.panel;
+    border-width: root.style == 2 || root.style == 3 ? 0px : Theme.border;
     for item[i] in [
         { id: ButtonId.rail-home, icon: Icons.home, caption: "Home" },
         { id: ButtonId.rail-auto, icon: root.full-key ? Icons.expand : Icons.auto, caption: root.full-key ? "Full" : "Auto" },
@@ -26,20 +35,52 @@ export component Rail inherits Panel {
         { id: ButtonId.rail-pinned, icon: root.pinned-icon, caption: root.pinned-name },
         { id: ButtonId.rail-apps, icon: Icons.apps, caption: "Apps" },
         { id: ButtonId.voice, icon: Icons.voice, caption: "Voice" },
-    ]: Key {
-        x: 0;
-        y: i * root.slot;
-        width: root.width;
-        height: root.slot;
-        inset: (root.collapsed ? 6px : 8px) * Theme.u;
-        glyph: 28px * Theme.u;
-        icon: item.icon;
-        caption: root.collapsed ? "" : item.caption;
-        // The voice key is always lit: a round accent button (OneAuto) or an accent key (Race).
-        active: i == root.active || i == 6;
-        round: i == 6;
-        focused: root.focus-id == item.id;
-        clicked => { root.clicked(item.id); }
+    ]: Rectangle {
+        x: root.across ? root.end + i * root.slot : 0;
+        y: root.across ? 0 : i * root.slot;
+        width: root.across ? root.slot : root.width;
+        height: root.across ? root.height : root.style == 3 && i == 6 ? root.slot * 2 : root.slot;
+        if root.style != 2: Key {
+            width: parent.width;
+            height: parent.height;
+            inset: (root.collapsed ? 6px : root.style == 3 ? 4px : 8px) * Theme.u;
+            glyph: 28px * Theme.u;
+            icon: item.icon;
+            caption: root.collapsed ? "" : item.caption;
+            // The voice key is always lit: a round accent button (OneAuto) or an accent key (Race); the dock's keys
+            // are all round, Mosaic's all filled tiles.
+            active: i == root.active || i == 6;
+            round: i == 6;
+            pill: root.style == 1;
+            tile: root.style == 3;
+            focused: root.focus-id == item.id;
+            clicked => { root.clicked(item.id); }
+        }
+        // Editorial: the caption alone, underlined in the accent when it is the page shown; Voice in the accent.
+        if root.style == 2: Rectangle {
+            border-width: root.focus-id == item.id ? Theme.focus-w : 0px;
+            border-color: Theme.focus;
+            Text {
+                text: item.caption;
+                color: i == 6 ? Theme.accent : i == root.active ? Theme.text : Theme.dim;
+                font-family: Theme.head-font;
+                font-weight: Theme.head-weight;
+                font-size: min(Theme.t-l, parent.height * 0.45);
+                overflow: elide;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            if i == root.active: Rectangle {
+                x: parent.width * 0.2;
+                y: parent.height - self.height - 4px * Theme.u;
+                width: parent.width * 0.6;
+                height: 3px * Theme.u;
+                background: Theme.accent;
+            }
+            tab := TouchArea {
+                clicked => { root.clicked(item.id); }
+            }
+        }
     }
 }
 

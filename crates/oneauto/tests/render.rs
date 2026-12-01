@@ -1727,3 +1727,43 @@ fn gallery(fresh: &dyn Fn(&Settings) -> Ui, settings: &Settings, draw: &mut dyn 
     ui.set_screen(Screen::Diagnostics);
     draw(&mut ui, "shot-diagnostics");
 }
+
+/// The five cores, each with a scheme or two (Daylight's light one among them), at both sizes: Home without a phone,
+/// Home mid-route with the phone's music, and pages that move with the way around (Media, Settings, Apps, the Map).
+#[test]
+#[ignore = "writes PNGs to $ONEAUTO_RENDER_DIR, for a look by eye"]
+fn render_cores_to_png() {
+    let Some(dir) = std::env::var_os("ONEAUTO_RENDER_DIR").map(PathBuf::from) else {
+        return eprintln!("ONEAUTO_RENDER_DIR is not set: nothing rendered");
+    };
+    std::fs::create_dir_all(&dir).unwrap();
+    let meta = sample_meta();
+    let none = Metadata::new().snapshot();
+    let looks = [("main", "glacier"), ("race", "race"), ("cockpit", "glacier"), ("cockpit", "daylight"), ("editorial", "daylight"), ("editorial", "amber"), ("mosaic", "ember"), ("mosaic", "volt")];
+    for (core, scheme) in looks {
+        let settings = Settings { core: core.into(), scheme: scheme.into(), ..Default::default() };
+        for (w, h) in [(800, 480), (1920, 1080)] {
+            let mut ui = Ui::new(w, h);
+            ui.load_shell(false);
+            ui.set_settings(&settings, false);
+            ui.tick(1_795_893_840);
+            ui.set_audio_line("audio: USB Audio DAC (usb) 48000 Hz S32_LE bit-perfect");
+            ui.set_wireless(&WirelessState::Ready, None);
+            let mut shot = |ui: &mut Ui, name: &str| {
+                let buf = settled(ui, w, h);
+                save(&dir.join(format!("core-{core}-{scheme}-{name}-{w}x{h}.png")), w, h, &buf);
+            };
+            ui.set_screen(Screen::Home);
+            ui.set_metadata(&none.nav, &none.media);
+            shot(&mut ui, "home");
+            ui.set_phone(true);
+            ui.set_phone_name("realme RMX3851");
+            ui.set_metadata(&meta.nav, &meta.media);
+            shot(&mut ui, "home-nav");
+            for (name, screen) in [("media", Screen::Media), ("settings", Screen::Settings), ("apps", Screen::Apps), ("map", Screen::Map)] {
+                ui.set_screen(screen);
+                shot(&mut ui, name);
+            }
+        }
+    }
+}

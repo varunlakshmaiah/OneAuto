@@ -24,6 +24,7 @@ import { DrivePage, DriveData, AlertStrip, AlertBlock, AlertTakeover } from "dri
 import { EqualiserPage, SpeakersPage } from "sound.slint";
 import { Boot } from "boot.slint";
 import { Side } from "side.slint";
+import { CockpitHome, EditorialHome, MosaicHome } from "home.slint";
 import { ControlsPage } from "controls.slint";
 import { VolumePill, NoticePill } from "overlay.slint";
 import { AboutPage } from "about.slint";
@@ -298,22 +299,33 @@ export component App inherits Window {
         radio: Live.bluetooth > 0;
     }
 
-    // The page area: right of the rail, and between the status bar and the bottom bar on a normal page; under the
-    // status bar to the screen's foot on a tall one; the whole height beside the collapsed rail on a map-class one.
+    // The way around, by core: 0 the rail on the left (Main, Race), 1 Cockpit's dock along the foot, 2 Editorial's tabs
+    // under the status bar, 3 Mosaic's tile column on the right.
+    // shortcut: around the projection every core has the rail, since display::geometry gives the phone the rail's page
+    // area; make that region follow the core if the others should keep their own way there.
+    property <int> nav: root.screen == Screen.projection ? 0 : Theme.core == 2 ? 1 : Theme.core == 3 ? 2 : Theme.core == 4 ? 3 : 0;
+    property <length> dock-h: Theme.rail-w * 0.8;
+    property <length> tab-h: max(48px, 44px * Theme.u);
+    // The page area: inside the way around, and between the status bar and the bottom bar on a normal page; under the
+    // status bar to the foot on a tall one; the whole height on a map-class one (beside the rail collapsed to icons).
     property <length> rail-w: root.map ? max(64px, 64px * Theme.u) : Theme.rail-w;
-    property <length> cx: Theme.pad * 2 + root.rail-w;
-    property <length> cy: root.map ? Theme.pad : Theme.pad + Theme.status-h + Theme.gap;
-    property <length> cw: root.width - root.cx - Theme.pad;
-    property <length> ch: root.height - root.cy - Theme.pad - (root.page-kind == PageKind.normal ? Theme.gap + Theme.bar-h : 0px);
+    property <length> left: root.nav == 0 ? Theme.pad * 2 + root.rail-w : Theme.pad;
+    property <length> right: root.nav == 3 ? Theme.pad * 2 + Theme.rail-w : Theme.pad;
+    property <length> foot: Theme.pad + (root.nav == 1 ? root.dock-h + Theme.gap : 0px);
+    property <length> cx: root.left;
+    property <length> cy: Theme.pad + (root.map ? 0px : Theme.status-h + Theme.gap) + (root.nav == 2 ? root.tab-h + Theme.gap : 0px);
+    property <length> cw: root.width - root.left - root.right;
+    property <length> ch: root.height - root.cy - root.foot - (root.page-kind == PageKind.normal ? Theme.gap + Theme.bar-h : 0px);
     property <bool> media-page: root.screen == Screen.media || root.screen == Screen.browse || root.screen == Screen.now-playing || root.screen == Screen.queue || root.screen == Screen.library;
     property <bool> connect-page: root.screen == Screen.connect || root.screen == Screen.connect-wired || root.screen == Screen.connect-wireless;
 
     if root.shell: Rail {
-        x: Theme.pad;
-        y: Theme.pad;
-        width: root.rail-w;
-        height: root.height - Theme.pad * 2;
-        collapsed: root.map;
+        style: root.nav;
+        x: root.nav == 1 ? (root.width - self.width) / 2 : root.nav == 3 ? root.width - Theme.pad - self.width : Theme.pad;
+        y: root.nav == 1 ? root.height - Theme.pad - self.height : root.nav == 2 ? Theme.pad + Theme.status-h + Theme.gap : Theme.pad;
+        width: root.nav == 1 ? min(root.width - Theme.pad * 2, root.dock-h * 7.2) : root.nav == 2 ? root.width - Theme.pad * 2 : root.nav == 3 ? Theme.rail-w : root.rail-w;
+        height: root.nav == 1 ? root.dock-h : root.nav == 2 ? root.tab-h : root.height - Theme.pad * 2;
+        collapsed: root.map && root.nav == 0;
         pinned-icon: Live.pinned-icon;
         pinned-name: Live.pinned-name;
         // In the projection no key is lit: Auto's slot is Full there, an action, not the state.
@@ -351,7 +363,7 @@ export component App inherits Window {
     }
     if root.shell && root.page-kind == PageKind.normal: BottomBar {
         x: root.cx;
-        y: root.height - Theme.pad - Theme.bar-h;
+        y: root.height - root.foot - Theme.bar-h;
         width: root.cw;
         height: Theme.bar-h;
         volume: Live.volume;
@@ -363,7 +375,7 @@ export component App inherits Window {
         clicked(b) => { root.clicked(b); }
     }
 
-    if root.shell && root.screen == Screen.home: HomePage {
+    if root.shell && root.screen == Screen.home && Theme.core <= 1: HomePage {
         x: root.cx;
         y: root.cy;
         width: root.cw;
@@ -381,6 +393,72 @@ export component App inherits Window {
         np-progress: root.np-progress;
         np-artist: root.np-artist;
         np-format: root.np-format;
+        np-art: root.np-art;
+        np-has-art: root.np-has-art;
+        cards: root.cards;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+    if root.shell && root.screen == Screen.home && Theme.core == 2: CockpitHome {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        phone: root.phone-connected;
+        cert-missing: root.cert-missing;
+        cert-mismatch: root.cert-mismatch;
+        nearby: root.nearby;
+        nearby-pill: root.nearby-pill;
+        nearby-line: root.nearby-line;
+        np-title: root.np-title;
+        np-position: root.np-position;
+        np-duration: root.np-duration;
+        np-progress: root.np-progress;
+        np-artist: root.np-artist;
+        np-art: root.np-art;
+        np-has-art: root.np-has-art;
+        cards: root.cards;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+    if root.shell && root.screen == Screen.home && Theme.core == 3: EditorialHome {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        phone: root.phone-connected;
+        cert-missing: root.cert-missing;
+        cert-mismatch: root.cert-mismatch;
+        nearby: root.nearby;
+        nearby-pill: root.nearby-pill;
+        nearby-line: root.nearby-line;
+        np-title: root.np-title;
+        np-position: root.np-position;
+        np-duration: root.np-duration;
+        np-progress: root.np-progress;
+        np-artist: root.np-artist;
+        np-art: root.np-art;
+        np-has-art: root.np-has-art;
+        cards: root.cards;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+    if root.shell && root.screen == Screen.home && Theme.core == 4: MosaicHome {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        phone: root.phone-connected;
+        cert-missing: root.cert-missing;
+        cert-mismatch: root.cert-mismatch;
+        nearby: root.nearby;
+        nearby-pill: root.nearby-pill;
+        nearby-line: root.nearby-line;
+        np-title: root.np-title;
+        np-position: root.np-position;
+        np-duration: root.np-duration;
+        np-progress: root.np-progress;
+        np-artist: root.np-artist;
         np-art: root.np-art;
         np-has-art: root.np-has-art;
         cards: root.cards;
@@ -852,7 +930,7 @@ export component App inherits Window {
         x: root.cx;
         y: root.cy;
         width: root.cw;
-        height: root.height - root.cy - Theme.pad;
+        height: root.height - root.cy - root.foot;
         focused: root.focused == ButtonId.alert-ack;
         acknowledge => { root.clicked(ButtonId.alert-ack); }
     }

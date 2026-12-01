@@ -124,6 +124,10 @@ export component Key inherits Rectangle {
     in property <bool> active;
     in property <bool> focused;
     in property <bool> round;
+    // Mosaic: a filled square tile, lit in the text's colour.
+    in property <bool> tile;
+    // Cockpit's dock: every key round, lit as the rail's.
+    in property <bool> pill;
     in property <length> inset: 6px * Theme.u;
     in property <length> glyph: 26px * Theme.u;
     in property <color> tint: Theme.dim;
@@ -136,26 +140,26 @@ export component Key inherits Rectangle {
         height: root.height - root.inset * 2;
         small: true;
         behind: Theme.panel;
-        fill: touch.pressed ? Theme.pressed : root.active ? (Theme.race || root.round ? Theme.accent : Theme.raised) : transparent;
+        fill: touch.pressed ? Theme.pressed : root.tile ? (root.active ? (root.round ? Theme.accent : Theme.text) : Theme.raised) : root.active ? (Theme.race || root.round ? Theme.accent : Theme.raised) : transparent;
         focused: root.focused; // the outline in the accent (Theme.focus), not the panel's line (b2-split, from the renders)
         border-width: root.focused ? Theme.focus-w : 0px;
         // An accent-filled key (Voice, and Race's lit key) takes the text's colour: an accent outline wouldn't show on it.
-        border-color: root.active && (Theme.race || root.round) ? Theme.text : Theme.focus;
-        border-radius: root.round && !Theme.race ? self.height / 2 : Theme.radius-s;
+        border-color: root.active && (Theme.race || root.round || root.tile) ? (root.tile && !root.round ? Theme.accent : Theme.text) : Theme.focus;
+        border-radius: (root.round || root.pill) && !Theme.race && !root.tile ? min(self.height, self.width) / 2 : Theme.radius-s;
         Glyph {
             x: (parent.width - root.glyph) / 2;
             y: root.caption != "" ? parent.height * 0.38 - root.glyph / 2 : (parent.height - root.glyph) / 2;
             width: root.glyph;
             height: root.glyph;
             source: root.icon;
-            tint: root.active && (Theme.race || root.round) ? Theme.on-accent : root.active ? Theme.accent : root.tint;
+            tint: root.tile && root.active && !root.round ? Theme.ground : root.active && (Theme.race || root.round) ? Theme.on-accent : root.active ? Theme.accent : root.tint;
         }
         if root.caption != "": Text {
             y: parent.height * 0.64;
             width: parent.width;
             height: parent.height * 0.3;
             text: Theme.race ? root.caption.to-uppercase() : root.caption;
-            color: root.active && (Theme.race || root.round) ? Theme.on-accent : root.active ? Theme.accent : Theme.faint;
+            color: root.tile && root.active && !root.round ? Theme.ground : root.active && (Theme.race || root.round) ? Theme.on-accent : root.active ? Theme.accent : Theme.faint;
             font-family: Theme.label-font;
             font-weight: Theme.label-weight;
             font-size: Theme.t-xs;

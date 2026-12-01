@@ -1,0 +1,809 @@
+// Home in the Cockpit, Editorial and Mosaic cores: the same data and the same targets as Main's HomePage (the next
+// turn or the way into Android Auto, what is playing with its controls, the registry's small cards), laid out as each
+// core's design draws it, plus the speed, the volume and where the sound goes. Every target draws the focus outline.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Live } from "live.slint";
+import { ButtonId, HomeCard } from "types.slint";
+import { Panel, Glyph, Label, Btn } from "parts.slint";
+import { DriveData } from "drive.slint";
+
+// What every core's Home is given (app.slint passes HomePage's properties).
+component HomeBase inherits Rectangle {
+    in property <bool> phone;
+    in property <bool> cert-missing;
+    in property <bool> cert-mismatch;
+    in property <[HomeCard]> cards;
+    in property <string> np-title;
+    in property <string> np-artist;
+    in property <string> np-position;
+    in property <string> np-duration;
+    in property <float> np-progress;
+    in property <image> np-art;
+    in property <bool> np-has-art;
+    in property <string> nearby;
+    in property <string> nearby-pill;
+    in property <string> nearby-line;
+    in property <ButtonId> focused;
+    callback clicked(ButtonId);
+    out property <ButtonId> drive-id: root.phone ? ButtonId.android-auto : root.nearby != "" ? ButtonId.connect-nearby : ButtonId.connect;
+    // The next turn's lines, or the way into Android Auto.
+    out property <string> turn-label: Live.nav-active ? (Live.nav-rerouting ? "REROUTING" : "NEXT TURN") : root.phone ? "NAVIGATION" : "ANDROID AUTO";
+    out property <string> turn-big: Live.nav-active ? Live.nav-distance : root.phone ? "No route" : root.nearby != "" ? root.nearby + " is nearby" : "Connect your phone";
+    out property <string> turn-road: Live.nav-active ? Live.nav-road : root.phone ? "Start a route on Android Auto"
+        : root.cert-mismatch ? "Certificate and key don't match"
+        : root.cert-missing ? "No Android Auto certificate"
+        : root.nearby != "" ? root.nearby-pill : "Plug in a cable, or pair once for wireless";
+    out property <string> turn-then: !Live.nav-active ? "" : Live.nav-then-road != "" ? "then " + Live.nav-then-road : Live.nav-destination != "" ? "To " + Live.nav-destination : "";
+    out property <string> turn-eta: Live.nav-active && Live.nav-eta != "" ? "ETA " + Live.nav-eta : "";
+    out property <bool> turn-warn: !root.phone && (root.cert-missing || root.cert-mismatch);
+    // What is playing: the local player's, else the phone's.
+    out property <bool> local: Live.media-target == 1;
+    out property <bool> playing: Live.media-target != 0;
+    out property <string> title: root.local ? root.np-title : Live.media-target == 2 ? Live.aa-title : "Nothing playing";
+    out property <string> artist: root.local ? root.np-artist : Live.media-target == 2 ? Live.aa-artist : "Card or USB drive";
+    out property <bool> has-art: root.local ? root.np-has-art : root.playing && Live.aa-has-art;
+    out property <image> art: root.local ? root.np-art : Live.aa-art;
+    out property <float> progress: clamp(root.local ? root.np-progress : Live.aa-progress, 0, 1);
+    out property <string> times: !root.playing ? "" : root.local ? (root.np-duration == "" ? "" : root.np-position + " / " + root.np-duration) : (Live.aa-duration == "" ? "" : Live.aa-position + " / " + Live.aa-duration);
+    out property <string> speed: DriveData.speed;
+    out property <string> volume: Live.muted ? "Muted" : "\{Live.volume}";
+    out property <string> sound: Live.audio-out + (Live.audio-mode != "" ? " · " + Live.audio-mode : "");
+}
+
+// A target with no surface of its own (Editorial's columns): the focus outline when focused, a tap anywhere.
+component Spot inherits Rectangle {
+    in property <bool> focused;
+    callback clicked;
+    border-width: root.focused ? Theme.focus-w : 0px;
+    border-color: Theme.focus;
+    border-radius: Theme.radius-s;
+    @children
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// The cover, or the media icon.
+component Cover inherits Rectangle {
+    in property <bool> has-art;
+    in property <image> art;
+    in property <bool> lit;
+    clip: true;
+    background: Theme.raised;
+    if root.has-art: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.art;
+        image-fit: cover;
+    }
+    if !root.has-art: Glyph {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: min(56px * Theme.u, parent.width * 0.5);
+        height: self.width;
+        source: Icons.media-l;
+        tint: root.lit ? Theme.accent : Theme.faint;
+    }
+}
+
+// Previous, play/pause and next, sharing the width; the row takes the taps between them.
+component Controls inherits Rectangle {
+    in property <ButtonId> focused;
+    in property <bool> round;
+    callback clicked(ButtonId);
+    property <length> g: Theme.gap;
+    property <length> w: (root.width - root.g * 2) / 3;
+    TouchArea { }
+    for c[i] in [
+        { id: ButtonId.card-prev, icon: Icons.prev },
+        { id: ButtonId.card-play, icon: Icons.play },
+        { id: ButtonId.card-next, icon: Icons.next },
+    ]: Btn {
+        x: root.round ? (root.width - root.height * 3 - root.g * 2) / 2 + i * (root.height + root.g) : i * (root.w + root.g);
+        width: root.round ? root.height : root.w;
+        height: root.height;
+        border-radius: root.round ? self.height / 2 : Theme.radius-s;
+        icon: i == 1 && Live.media-playing ? Icons.pause : c.icon;
+        primary: i == 1;
+        focused: root.focused == c.id;
+        clicked => { root.clicked(c.id); }
+    }
+}
+
+// The registry's small cards side by side: the headline, its icon and a line of state.
+component CardRow inherits Rectangle {
+    in property <[HomeCard]> cards;
+    in property <ButtonId> focused;
+    in property <color> fill: Theme.panel;
+    callback clicked(ButtonId);
+    property <int> n: root.cards.length;
+    property <length> cw: (root.width - Theme.gap * (root.n - 1)) / max(1, root.n);
+    property <length> cp: 10px * Theme.u;
+    for card[i] in root.cards: Panel {
+        x: i * (root.cw + Theme.gap);
+        width: root.cw;
+        height: root.height;
+        small: true;
+        fill: touch.pressed ? Theme.pressed : root.fill;
+        focused: root.focused == card.id;
+        Glyph {
+            x: root.cp;
+            y: (parent.height - self.height) / 2;
+            width: 22px * Theme.u;
+            height: self.width;
+            source: card.icon;
+            tint: Theme.accent;
+        }
+        Text {
+            x: root.cp + 30px * Theme.u;
+            y: parent.height * 0.12;
+            width: parent.width - self.x - root.cp;
+            height: parent.height * 0.44;
+            text: card.value;
+            color: Theme.text;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: Theme.t-m;
+            overflow: elide;
+            vertical-alignment: bottom;
+        }
+        Text {
+            x: root.cp + 30px * Theme.u;
+            y: parent.height * 0.56;
+            width: parent.width - self.x - root.cp;
+            height: parent.height * 0.34;
+            text: card.line + (card.note != "" ? " · " + card.note : "");
+            color: card.note == "" && !card.ok ? Theme.warn : Theme.dim;
+            font-size: Theme.t-s;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+        touch := TouchArea {
+            clicked => { root.clicked(card.id); }
+        }
+    }
+}
+
+// Cockpit: three dials in a row: what is playing (its cover in a ring of its progress) with round controls under it,
+// the next turn in the large centre dial with the arrival under it, and the speed with the small cards under it.
+export component CockpitHome inherits HomeBase {
+    property <length> g: Theme.gap * 2;
+    property <length> side-w: (root.width - root.g * 2) * 0.29;
+    property <length> mid-w: root.width - root.side-w * 2 - root.g * 2;
+    property <length> ctl-h: Theme.tap;
+    property <length> line-h: 22px * Theme.u;
+    // The side dials: what is left above two lines and a row of keys.
+    property <length> dial: min(root.side-w, root.height - root.ctl-h - root.line-h * 2 - Theme.gap * 2);
+    property <length> big: min(root.mid-w, root.height - (root.turn-eta != "" ? 30px * Theme.u + Theme.gap : 0px));
+
+    // What is playing.
+    np := Panel {
+        x: (root.side-w - root.dial) / 2;
+        y: 0;
+        width: root.dial;
+        height: root.dial;
+        border-radius: self.width / 2;
+        fill: Theme.panel;
+        focused: root.focused == ButtonId.media;
+        Rectangle {
+            x: parent.width * 0.06;
+            y: self.x;
+            width: parent.width * 0.88;
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: max(3px, 5px * Theme.u);
+            border-color: root.playing ? Theme.accent : Theme.off;
+            Cover {
+                x: parent.border-width * 2;
+                y: self.x;
+                width: parent.width - self.x * 2;
+                height: self.width;
+                border-radius: self.width / 2;
+                has-art: root.has-art;
+                art: root.art;
+                lit: root.playing;
+            }
+        }
+        TouchArea {
+            clicked => { root.clicked(ButtonId.media); }
+        }
+    }
+    Text {
+        x: 0;
+        y: root.dial + Theme.gap / 2;
+        width: root.side-w;
+        height: root.line-h;
+        text: root.title;
+        color: Theme.text;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-l;
+        overflow: elide;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 0;
+        y: root.dial + Theme.gap / 2 + root.line-h;
+        width: root.side-w;
+        height: root.line-h;
+        text: root.artist + (root.times != "" ? " · " + root.times : "");
+        color: Theme.dim;
+        font-size: Theme.t-s;
+        overflow: elide;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.playing: Controls {
+        x: 0;
+        y: root.height - root.ctl-h;
+        width: root.side-w;
+        height: root.ctl-h;
+        round: true;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+
+    // The next turn, in the centre dial: a ring, then the face.
+    drive := Panel {
+        x: root.side-w + root.g + (root.mid-w - root.big) / 2;
+        y: 0;
+        width: root.big;
+        height: root.big;
+        border-radius: self.width / 2;
+        fill: Theme.ground;
+        focused: root.focused == root.drive-id;
+        Rectangle {
+            x: parent.width * 0.04;
+            y: self.x;
+            width: parent.width * 0.92;
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: max(4px, 8px * Theme.u);
+            border-color: Live.nav-active ? Theme.accent : Theme.off;
+            background: Theme.panel;
+        }
+        Label {
+            x: 0;
+            y: parent.height * 0.2;
+            width: parent.width;
+            height: 20px * Theme.u;
+            text: root.turn-label;
+            color: Live.nav-rerouting ? Theme.warn : Theme.dim;
+            horizontal-alignment: center;
+        }
+        if Live.nav-active: Glyph {
+            x: (parent.width - self.width) / 2;
+            y: parent.height * 0.2 + 22px * Theme.u;
+            width: min(64px * Theme.u, parent.height * 0.16);
+            height: self.width;
+            source: Live.nav-icon;
+            tint: Theme.accent;
+        }
+        Text {
+            x: parent.width * 0.12;
+            y: parent.height * 0.42;
+            width: parent.width * 0.76;
+            height: parent.height * 0.2;
+            text: root.turn-big;
+            color: Theme.text;
+            font-family: Theme.data-font;
+            font-weight: 700;
+            font-size: Live.nav-active ? parent.height * 0.15 : min(Theme.t-xl, parent.height * 0.08);
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Text {
+            x: parent.width * 0.14;
+            y: parent.height * 0.62;
+            width: parent.width * 0.72;
+            height: parent.height * 0.1;
+            text: root.turn-road;
+            color: root.turn-warn ? Theme.warn : Theme.text;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: min(Theme.t-l, parent.height * 0.07);
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Text {
+            x: parent.width * 0.2;
+            y: parent.height * 0.72;
+            width: parent.width * 0.6;
+            height: parent.height * 0.08;
+            text: root.turn-then;
+            color: Theme.dim;
+            font-size: min(Theme.t-s, parent.height * 0.05);
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea {
+            clicked => { root.clicked(root.drive-id); }
+        }
+    }
+    if root.turn-eta != "": Rectangle {
+        x: drive.x + (drive.width - self.width) / 2;
+        y: root.height - self.height;
+        width: min(drive.width, 260px * Theme.u);
+        height: 30px * Theme.u;
+        border-radius: self.height / 2;
+        background: Theme.raised;
+        Text {
+            text: root.turn-eta + (Live.nav-remaining != "" ? " · " + Live.nav-remaining : "");
+            color: Theme.accent;
+            font-family: Theme.data-font;
+            font-weight: 700;
+            font-size: Theme.t-m;
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    // The speed: a ring with the figure in it; the small cards under it.
+    property <length> sx: root.width - root.side-w;
+    property <length> card-h: max(Theme.tap, 64px * Theme.u);
+    property <length> gauge: min(root.side-w, root.height - (root.cards.length > 0 ? root.card-h + Theme.gap : 0px) - root.line-h);
+    Rectangle {
+        x: root.sx + (root.side-w - root.gauge) / 2;
+        y: 0;
+        width: root.gauge;
+        height: root.gauge;
+        border-radius: self.width / 2;
+        border-width: max(5px, 10px * Theme.u);
+        border-color: DriveData.speed-fresh ? Theme.accent : Theme.off;
+        background: Theme.panel;
+        Text {
+            y: parent.height * 0.2;
+            height: parent.height * 0.42;
+            text: root.speed;
+            color: DriveData.speed-fresh ? Theme.text : Theme.faint;
+            font-family: Theme.data-font;
+            font-weight: 700;
+            font-size: parent.height * 0.32;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Label {
+            y: parent.height * 0.64;
+            height: parent.height * 0.12;
+            text: "KM/H";
+            horizontal-alignment: center;
+        }
+    }
+    Text {
+        x: root.sx;
+        y: root.gauge;
+        width: root.side-w;
+        height: root.line-h;
+        text: "Volume " + root.volume + " · " + root.sound;
+        color: Theme.dim;
+        font-size: Theme.t-s;
+        overflow: elide;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.cards.length > 0: CardRow {
+        x: root.sx;
+        y: root.height - root.card-h;
+        width: root.side-w;
+        height: root.card-h;
+        cards: root.cards;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+}
+
+// Editorial: type first, on hairlines. The next turn's distance in very large figures and the road under it on the
+// left; what is playing on the right, its cover beside the title; the speed, the volume and the sound along the foot.
+export component EditorialHome inherits HomeBase {
+    property <length> lw: root.width * 0.56;
+    property <length> rx: root.lw + Theme.gap * 3;
+    property <length> rw: root.width - root.rx;
+    property <length> foot: 28px * Theme.u;
+    property <length> body: root.height - root.foot - Theme.gap;
+    Rectangle {
+        x: root.lw + Theme.gap * 1.5;
+        y: 0;
+        width: 1px;
+        height: root.body;
+        background: Theme.line;
+    }
+    Rectangle {
+        x: 0;
+        y: root.body + Theme.gap / 2;
+        width: root.width;
+        height: 1px;
+        background: Theme.line;
+    }
+    drive := Spot {
+        x: 0;
+        y: 0;
+        width: root.lw;
+        height: root.body;
+        focused: root.focused == root.drive-id;
+        clicked => { root.clicked(root.drive-id); }
+        Label {
+            x: Theme.gap;
+            y: Theme.gap;
+            width: parent.width - Theme.gap * 2;
+            height: 20px * Theme.u;
+            text: root.turn-label + (root.turn-eta != "" ? " · " + root.turn-eta : "");
+            color: Live.nav-rerouting ? Theme.warn : Theme.dim;
+        }
+        Text {
+            x: Theme.gap;
+            y: 26px * Theme.u;
+            width: parent.width - Theme.gap * 2;
+            height: parent.height * 0.48;
+            text: root.turn-big;
+            color: Theme.text;
+            font-family: Theme.data-font;
+            font-weight: Live.nav-active ? 400 : Theme.head-weight;
+            font-size: Live.nav-active ? self.height * 0.9 : Theme.t-xl * 1.3;
+            wrap: Live.nav-active ? no-wrap : word-wrap;
+            overflow: elide;
+            vertical-alignment: Live.nav-active ? center : top;
+        }
+        Text {
+            x: Theme.gap;
+            y: 26px * Theme.u + parent.height * 0.48;
+            width: parent.width - Theme.gap * 2;
+            height: parent.height * 0.3 - 26px * Theme.u;
+            text: root.turn-road;
+            color: root.turn-warn ? Theme.warn : Theme.text;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: min(Theme.t-xl * 1.4, self.height * 0.8);
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+        Rectangle {
+            x: Theme.gap;
+            y: parent.height * 0.8;
+            width: parent.width - Theme.gap * 2;
+            height: 1px;
+            background: Theme.line;
+        }
+        Text {
+            x: Theme.gap;
+            y: parent.height * 0.8 + 4px * Theme.u;
+            width: parent.width - Theme.gap * 2;
+            height: parent.height * 0.2 - 8px * Theme.u;
+            text: Live.nav-active ? root.turn-then + (Live.nav-remaining != "" ? "  ·  " + Live.nav-remaining : "") : root.phone ? "" : "Tap to set up Android Auto";
+            color: Theme.dim;
+            font-family: Theme.data-font;
+            font-size: Theme.t-l;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+    property <length> card-h: root.cards.length > 0 ? max(Theme.tap, 64px * Theme.u) : 0px;
+    property <length> ctl-h: root.playing ? Theme.tap : 0px;
+    property <length> np-h: root.body - root.card-h - root.ctl-h - (root.cards.length > 0 ? Theme.gap : 0px) - (root.playing ? Theme.gap : 0px);
+    property <length> cover: min(root.rw * 0.42, root.np-h - 34px * Theme.u);
+    np := Spot {
+        x: root.rx;
+        y: 0;
+        width: root.rw;
+        height: root.np-h;
+        focused: root.focused == ButtonId.media;
+        clicked => { root.clicked(ButtonId.media); }
+        Label {
+            x: Theme.gap;
+            y: Theme.gap;
+            width: parent.width - Theme.gap * 2;
+            height: 20px * Theme.u;
+            text: root.playing ? (root.local ? "NOW PLAYING · LOCAL" : "NOW PLAYING · " + Live.aa-app.to-uppercase()) : "MEDIA";
+            color: Theme.dim;
+        }
+        Cover {
+            x: Theme.gap;
+            y: 30px * Theme.u;
+            width: root.cover;
+            height: root.cover;
+            has-art: root.has-art;
+            art: root.art;
+            lit: root.playing;
+        }
+        Text {
+            x: Theme.gap * 2 + root.cover;
+            y: 30px * Theme.u;
+            width: parent.width - self.x - Theme.gap;
+            height: root.cover * 0.62;
+            text: root.title;
+            color: Theme.text;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: Theme.t-xl;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: bottom;
+        }
+        Text {
+            x: Theme.gap * 2 + root.cover;
+            y: 30px * Theme.u + root.cover * 0.62;
+            width: parent.width - self.x - Theme.gap;
+            height: root.cover * 0.38;
+            text: root.artist;
+            color: Theme.dim;
+            font-size: Theme.t-m;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+        if root.times != "": Rectangle {
+            x: Theme.gap;
+            y: parent.height - 6px * Theme.u;
+            width: parent.width - Theme.gap * 2;
+            height: 2px * Theme.u;
+            background: Theme.line;
+            Rectangle {
+                x: 0;
+                width: parent.width * root.progress;
+                height: parent.height;
+                background: Theme.accent;
+            }
+        }
+    }
+    if root.playing: Controls {
+        x: root.rx;
+        y: root.np-h + Theme.gap;
+        width: root.rw;
+        height: root.ctl-h;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+    if root.cards.length > 0: CardRow {
+        x: root.rx;
+        y: root.body - root.card-h;
+        width: root.rw;
+        height: root.card-h;
+        cards: root.cards;
+        fill: Theme.ground;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+    Text {
+        x: 0;
+        y: root.body + Theme.gap;
+        width: root.width;
+        height: root.foot;
+        text: root.speed + " km/h    ·    Volume " + root.volume + "    ·    " + root.sound;
+        color: Theme.dim;
+        font-family: Theme.data-font;
+        font-size: Theme.t-m;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+}
+
+// Mosaic: square tiles edge to edge. The next turn on a large accent tile; the speed and the volume; what is playing
+// across two tiles with its controls; the small cards and the sound along the bottom row.
+export component MosaicHome inherits HomeBase {
+    property <length> g: Theme.gap;
+    property <length> tw: (root.width - root.g * 3) / 4;
+    property <length> card-h: max(Theme.tap, (root.height - root.g * 2) / 3);
+    property <length> th: (root.height - root.card-h - root.g * 2) / 2;
+    drive := Panel {
+        x: 0;
+        y: 0;
+        width: root.tw * 2 + root.g;
+        height: root.th * 2 + root.g;
+        fill: touch.pressed ? Theme.pressed : root.phone || Live.nav-active ? Theme.accent : Theme.raised;
+        focused: root.focused == root.drive-id;
+        border-color: root.focused == root.drive-id ? Theme.text : Theme.line;
+        property <color> ink: root.phone || Live.nav-active ? Theme.on-accent : Theme.text;
+        Label {
+            x: Theme.gap * 2;
+            y: Theme.gap * 2;
+            width: parent.width - Theme.gap * 4;
+            height: 20px * Theme.u;
+            text: root.turn-label + (root.turn-eta != "" ? "   " + root.turn-eta : "");
+            color: parent.ink;
+        }
+        if Live.nav-active: Glyph {
+            x: Theme.gap * 2;
+            y: 34px * Theme.u;
+            width: min(64px * Theme.u, parent.height * 0.3);
+            height: self.width;
+            source: Live.nav-icon;
+            tint: parent.ink;
+        }
+        Text {
+            x: Live.nav-active ? parent.width * 0.32 : Theme.gap * 2;
+            y: 30px * Theme.u;
+            width: parent.width - self.x - Theme.gap * 2;
+            height: parent.height * 0.4;
+            text: root.turn-big;
+            color: parent.ink;
+            font-family: Theme.data-font;
+            font-weight: 700;
+            font-size: Live.nav-active ? self.height * 0.7 : Theme.t-xl;
+            wrap: Live.nav-active ? no-wrap : word-wrap;
+            overflow: elide;
+            horizontal-alignment: Live.nav-active ? right : left;
+            vertical-alignment: Live.nav-active ? center : top;
+        }
+        Text {
+            x: Theme.gap * 2;
+            y: parent.height * 0.52;
+            width: parent.width - Theme.gap * 4;
+            height: parent.height * 0.28;
+            text: root.turn-road;
+            color: root.turn-warn ? Theme.warn : parent.ink;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: Live.nav-active ? min(Theme.t-xl * 1.3, self.height * 0.42) : Theme.t-l;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+        Text {
+            x: Theme.gap * 2;
+            y: parent.height * 0.8;
+            width: parent.width - Theme.gap * 4;
+            height: parent.height * 0.2 - Theme.gap;
+            text: root.turn-then + (Live.nav-remaining != "" ? "   " + Live.nav-remaining : "");
+            color: parent.ink;
+            font-size: Theme.t-m;
+            font-weight: 600;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        touch := TouchArea {
+            clicked => { root.clicked(root.drive-id); }
+        }
+    }
+    // The speed and the volume.
+    for t[i] in [
+        { value: root.speed, label: "KM/H", lit: DriveData.speed-fresh },
+        { value: root.volume, label: "VOLUME", lit: !Live.muted },
+    ]: Panel {
+        x: (root.tw + root.g) * (2 + i);
+        y: 0;
+        width: root.tw;
+        height: root.th;
+        fill: i == 0 ? Theme.panel : Theme.raised;
+        Text {
+            x: Theme.gap * 2;
+            y: Theme.gap;
+            width: parent.width - Theme.gap * 4;
+            height: parent.height - 28px * Theme.u;
+            text: t.value;
+            color: t.lit ? Theme.text : Theme.faint;
+            font-family: Theme.data-font;
+            font-weight: 700;
+            font-size: min(self.height * 0.75, parent.width * 0.4);
+            overflow: elide;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Label {
+            x: Theme.gap * 2;
+            y: parent.height - 24px * Theme.u;
+            width: parent.width - Theme.gap * 4;
+            height: 20px * Theme.u;
+            text: t.label;
+            color: Theme.dim;
+        }
+    }
+    // What is playing: the cover square at the left, the title, the progress and the controls.
+    property <length> ctl-h: root.playing ? min(Theme.tap, root.th * 0.5) : 0px;
+    np := Panel {
+        x: (root.tw + root.g) * 2;
+        y: root.th + root.g;
+        width: root.tw * 2 + root.g;
+        height: root.th;
+        fill: Theme.panel;
+        focused: root.focused == ButtonId.media;
+        clip: true;
+        Cover {
+            x: 0;
+            y: 0;
+            width: min(parent.height, parent.width * 0.4);
+            height: parent.height;
+            has-art: root.has-art;
+            art: root.art;
+            lit: root.playing;
+        }
+        property <length> tx: min(self.height, self.width * 0.4) + Theme.gap * 2;
+        // The artist under the title where the tile has the height (not at 800×480 with the controls up).
+        property <length> text-h: self.height - root.ctl-h - Theme.gap * 3;
+        property <bool> two: self.text-h >= 44px * Theme.u;
+        Text {
+            x: np.tx;
+            y: Theme.gap;
+            width: parent.width - self.x - Theme.gap;
+            height: np.two ? np.text-h * 0.55 : np.text-h;
+            text: root.title;
+            color: Theme.text;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: Theme.t-l;
+            overflow: elide;
+            vertical-alignment: bottom;
+        }
+        if np.two: Text {
+            x: np.tx;
+            y: Theme.gap + np.text-h * 0.55;
+            width: parent.width - self.x - Theme.gap;
+            height: np.text-h * 0.45;
+            text: root.artist;
+            color: Theme.dim;
+            font-size: Theme.t-m;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+        if root.times != "": Rectangle {
+            x: np.tx;
+            y: parent.height - root.ctl-h - Theme.gap * 1.5;
+            width: parent.width - self.x - Theme.gap;
+            height: 3px * Theme.u;
+            background: Theme.off;
+            Rectangle {
+                width: parent.width * root.progress;
+                background: Theme.accent;
+            }
+        }
+        TouchArea {
+            clicked => { root.clicked(ButtonId.media); }
+        }
+    }
+    if root.playing: Controls {
+        x: np.x + np.tx;
+        y: np.y + np.height - root.ctl-h;
+        width: np.width - np.tx;
+        height: root.ctl-h;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+    // The bottom row: the small cards, then the sound.
+    property <int> n: root.cards.length;
+    property <length> cw: (root.width - root.g * root.n) / (root.n + 1);
+    if root.n > 0: CardRow {
+        x: 0;
+        y: root.height - root.card-h;
+        width: root.n * (root.cw + root.g) - root.g;
+        height: root.card-h;
+        cards: root.cards;
+        fill: Theme.raised;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+    Panel {
+        x: root.width - root.cw;
+        y: root.height - root.card-h;
+        width: root.cw;
+        height: root.card-h;
+        fill: Theme.panel;
+        Text {
+            x: Theme.gap * 2;
+            y: parent.height * 0.12;
+            width: parent.width - Theme.gap * 4;
+            height: parent.height * 0.5;
+            text: Live.audio-mode != "" ? Live.audio-mode : "Sound";
+            color: Live.audio-mode == "Bit-perfect" ? Theme.ok : Theme.text;
+            font-family: Theme.data-font;
+            font-weight: 700;
+            font-size: min(Theme.t-xl, self.height * 0.7);
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: Theme.gap * 2;
+            y: parent.height * 0.6;
+            width: parent.width - Theme.gap * 4;
+            height: parent.height * 0.3;
+            text: Live.audio-out;
+            color: Theme.dim;
+            font-size: Theme.t-s;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+}
