@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "aa-channels"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "aa-proto",
  "aa-session",
@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "aa-proto"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "prost",
  "prost-build",
@@ -22,7 +22,7 @@ dependencies = [
 
 [[package]]
 name = "aa-session"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "aa-proto",
  "prost",
@@ -33,7 +33,7 @@ dependencies = [
 
 [[package]]
 name = "aa-transport"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "log",
  "nusb",
@@ -43,7 +43,7 @@ dependencies = [
 
 [[package]]
 name = "aa-wireless"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "aa-proto",
  "libc",
@@ -3502,7 +3502,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "oneauto"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "aa-channels",
  "aa-proto",
@@ -3555,7 +3555,7 @@ dependencies = [
 
 [[package]]
 name = "oneauto-btaudio"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "gstreamer",
  "gstreamer-app",
@@ -3567,11 +3567,11 @@ dependencies = [
 
 [[package]]
 name = "oneauto-btmusic"
-version = "0.12.2"
+version = "0.13.0"
 
 [[package]]
 name = "oneauto-camera"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "gstreamer",
  "gstreamer-app",
@@ -3581,7 +3581,7 @@ dependencies = [
 
 [[package]]
 name = "oneauto-can"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "libc",
  "oneauto-data",
@@ -3591,7 +3591,7 @@ dependencies = [
 
 [[package]]
 name = "oneauto-data"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "libc",
  "rustix 1.1.6",
@@ -3599,14 +3599,14 @@ dependencies = [
 
 [[package]]
 name = "oneauto-dsp"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "oneauto-mapread"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "flate2",
  "image",
@@ -3619,14 +3619,14 @@ dependencies = [
 
 [[package]]
 name = "oneauto-maps"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "oneauto-data",
 ]
 
 [[package]]
 name = "oneauto-mesh"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "libc",
  "oneauto-data",
@@ -3635,7 +3635,7 @@ dependencies = [
 
 [[package]]
 name = "oneauto-net"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "libc",
  "log",
@@ -3647,7 +3647,7 @@ dependencies = [
 
 [[package]]
 name = "oneauto-obd"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "libc",
  "log",
@@ -3657,7 +3657,7 @@ dependencies = [
 
 [[package]]
 name = "oneauto-radio"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "libc",
  "oneauto-data",
@@ -3667,14 +3667,14 @@ dependencies = [
 
 [[package]]
 name = "oneauto-screen"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "oneauto-sensors"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "libc",
  "oneauto-data",
@@ -3684,14 +3684,14 @@ dependencies = [
 
 [[package]]
 name = "oneauto-storage"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "rustix 1.1.6",
 ]
 
 [[package]]
 name = "oneauto-update"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "libc",
  "oneauto-data",

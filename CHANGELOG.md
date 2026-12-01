@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.13.0 — 2 December 2026
+
+A new look and a new Settings.
+
+- **Themes are a core × a colour scheme:** five cores with their own layout, navigation, shapes and type (Main, Race,
+  Cockpit with round dials and a dock, Editorial with large type and top tabs, Mosaic with edge-to-edge tiles), and
+  12 colour schemes that work with every core, including a light Daylight scheme. The previous theme carries over.
+- **Settings redesigned:** seven groups (Display & Home, Sound, Phone & Android Auto, Connections, Vehicle, Power,
+  System) on a home of tiles with live summaries and quick toggles; inside a group, sections and their controls.
+  Sliders with − and +, switches, segmented choices, choice sheets with every option, a theme picker, phone cards,
+  and confirmation sheets for Restart and Power off. Every earlier setting is kept.
+- README: new screenshots, logo, roadmap and the Raspberry Pi 4 capability plan; static design mockups in
+  `docs/design/mockups/`.
+
 ## v0.12.2 — 2 December 2026
 
 Fixes from the first over-the-air update on hardware, and a new Software update page.
