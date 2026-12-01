@@ -2,6 +2,10 @@
 
 **A fast-booting, custom Linux head unit for car enthusiasts, built from scratch on the Linux kernel.**
 
+![OneAuto's Home screen at 1920 × 1080: the next turn from Android Auto, the phone's music with its cover, the phone and the car](docs/images/home.png)
+
+**1.3 s to first frame · paced 60 Hz projection · A/B OTA · CAN, OBD-II, SDR radio, mesh, offline maps**
+
 OneAuto turns a Raspberry Pi 4 into a car head unit that shows its first picture about **1.3 seconds** after the
 kernel starts. It is two things, both written for this project: a Rust application that implements the Android Auto
 protocol and draws its own interface, and a minimal Linux image, built with Buildroot from the kernel up, that boots
@@ -13,6 +17,64 @@ itself: CAN bus, OBD-II, sensors, tyre pressures and radio through an SDR.
 
 It is an independent engineering project by its maintainer, developed and tested in a 2016 compact sedan. It is
 not a certified automotive product.
+
+## Screenshots
+
+**Drive and vehicle**
+
+<table>
+  <tr>
+    <td width="33%"><a href="docs/images/drive-touring.png"><img src="docs/images/drive-touring.png" alt="Drive, Touring view"></a><br><sub>Touring: speed, gear, tyres, coolant and the next turn</sub></td>
+    <td width="33%"><a href="docs/images/drive-track-day.png"><img src="docs/images/drive-track-day.png" alt="Drive, Track day view"></a><br><sub>Track day: lap timing on a GNSS line, g-forces</sub></td>
+    <td width="33%"><a href="docs/images/drive-main.png"><img src="docs/images/drive-main.png" alt="Drive, Main view"></a><br><sub>Main: shift lights, boost, temperatures, economy</sub></td>
+  </tr>
+  <tr>
+    <td><a href="docs/images/drive-engine.png"><img src="docs/images/drive-engine.png" alt="Drive, Engine view"></a><br><sub>Engine: boost, fuel rate, load, pedal and battery</sub></td>
+    <td><a href="docs/images/camera.png"><img src="docs/images/camera.png" alt="Reverse camera with guide lines"></a><br><sub>Reverse camera guide lines (a test frame behind them)</sub></td>
+    <td><a href="docs/images/drive-touring-800x480.png"><img src="docs/images/drive-touring-800x480.png" alt="Drive, Touring view at 800 × 480"></a><br><sub>Touring on an 800 × 480 screen</sub></td>
+  </tr>
+</table>
+
+**Media**
+
+<table>
+  <tr>
+    <td width="50%"><a href="docs/images/now-playing.png"><img src="docs/images/now-playing.png" alt="Now Playing"></a><br><sub>Now Playing: local FLAC, bit-perfect to a USB DAC</sub></td>
+    <td width="50%"><a href="docs/images/library.png"><img src="docs/images/library.png" alt="Music library, Albums"></a><br><sub>The library: albums with their covers, search, playlists</sub></td>
+  </tr>
+  <tr>
+    <td><a href="docs/images/equaliser.png"><img src="docs/images/equaliser.png" alt="Ten-band equaliser"></a><br><sub>Ten-band equaliser and presets in the built-in DSP</sub></td>
+    <td><a href="docs/images/split.png"><img src="docs/images/split.png" alt="Android Auto split layout"></a><br><sub>Split layout: Android Auto's picture on the left (a test pattern here)</sub></td>
+  </tr>
+</table>
+
+**Radio and off-grid**
+
+<table>
+  <tr>
+    <td width="33%"><a href="docs/images/radio-fm.png"><img src="docs/images/radio-fm.png" alt="FM radio with RDS"></a><br><sub>FM with RDS through an RTL-SDR</sub></td>
+    <td width="33%"><a href="docs/images/radio-spectrum.png"><img src="docs/images/radio-spectrum.png" alt="Spectrum and waterfall"></a><br><sub>Spectrum and waterfall</sub></td>
+    <td width="33%"><a href="docs/images/emergency.png"><img src="docs/images/emergency.png" alt="Emergency receiving page"></a><br><sub>Emergency page: receive-only channels by group</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><a href="docs/images/map.png"><img src="docs/images/map.png" alt="Offline map with track, places and layers"></a><br><sub>Offline map: the drive's track, places, aircraft, vessels and mesh nodes</sub></td>
+    <td><a href="docs/images/messages.png"><img src="docs/images/messages.png" alt="Mesh messages"></a><br><sub>Mesh messenger with SOS</sub></td>
+  </tr>
+</table>
+
+**System**
+
+<table>
+  <tr>
+    <td width="33%"><a href="docs/images/race-home.png"><img src="docs/images/race-home.png" alt="Home in the Race theme"></a><br><sub>Home in the Race theme</sub></td>
+    <td width="33%"><a href="docs/images/race-drive-main.png"><img src="docs/images/race-drive-main.png" alt="Drive, Main view in the Race theme"></a><br><sub>Drive's Main view in the Race theme</sub></td>
+    <td width="33%"><a href="docs/images/diagnostics.png"><img src="docs/images/diagnostics.png" alt="Diagnostics"></a><br><sub>Diagnostics: boot times, video pacing, temperature, the log</sub></td>
+  </tr>
+</table>
+
+<sub>Rendered from the real UI code with the software renderer the Pi uses; sample data shown. The map's grid is a
+synthetic test map, not map data. `tools/ui-preview.sh` renders every screen on a Mac or Linux machine with
+Docker.</sub>
 
 ## Goals
 
