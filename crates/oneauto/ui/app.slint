@@ -89,6 +89,11 @@ export component App inherits Window {
     in property <string> update-action;
     in property <bool> update-action-on: true;
     in property <string> update-auto;
+    in property <int> update-stage;
+    in property <bool> update-failed;
+    in property <string> update-title;
+    in property <string> update-hint;
+    in property <string> update-detail;
     // R125: the wireless line; the pairing panel (shown where ui::pair_panel says), whether a code waits, the
     // code's digits and the seconds left.
     in property <string> wireless-line;
@@ -575,6 +580,11 @@ export component App inherits Window {
         action: root.update-action;
         action-on: root.update-action-on;
         auto: root.update-auto;
+        stage: root.update-stage;
+        failed: root.update-failed;
+        title: root.update-title;
+        hint: root.update-hint;
+        detail: root.update-detail;
         focused: root.focused;
         clicked(b) => { root.clicked(b); }
     }

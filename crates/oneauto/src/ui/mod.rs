@@ -2672,6 +2672,11 @@ impl Ui {
         text(app.get_update_status().into(), &|x| app.set_update_status(x), &p.status);
         text(app.get_update_notes().into(), &|x| app.set_update_notes(x), &p.notes);
         text(app.get_update_auto().into(), &|x| app.set_update_auto(x), &p.auto);
+        text(app.get_update_title().into(), &|x| app.set_update_title(x), &p.title);
+        text(app.get_update_hint().into(), &|x| app.set_update_hint(x), &p.hint);
+        text(app.get_update_detail().into(), &|x| app.set_update_detail(x), &p.detail);
+        app.set_update_stage(p.stage as i32);
+        app.set_update_failed(p.failed);
         let (label, on) = p.button.as_ref().map_or((String::new(), true), |b| (b.1.clone(), b.2));
         text(app.get_update_action().into(), &|x| app.set_update_action(x), &label);
         app.set_update_action_on(on);

@@ -1,11 +1,13 @@
 // N-2: the Software update page (docs/design/ota-design.md §4), opened by Settings › System › About's "Check for update"
-// (seam(fx2-ui)) and by Diagnostics. Left, what is installed and the last update's outcome; then what is happening now,
-// a progress bar while something moves, and what's new as plain text. Right, the one action (check, install, stop,
-// restart to finish) and "Check when online". A tall page: no bottom bar. Every target is 64 px tall or more.
+// (seam(fx2-ui)) and by Diagnostics. Left, the stages (Check, Download, Verify, Install, Restart: done ones ticked, the
+// current one lit, a stop in red), then what is happening now: a big bar with the percentage and the MB, speed and
+// time left while something moves, or a card when it stopped (what, why, and the one thing to do); the last update's
+// outcome; what's new. Right, the one action (check, install, stop, restart to finish), what is installed, and "Check
+// when online". A tall page: no bottom bar. Every target is 64 px tall or more.
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { ButtonId } from "types.slint";
-import { Panel, Label, Btn } from "parts.slint";
+import { Panel, Label, Btn, Glyph } from "parts.slint";
 
 export component UpdatePage inherits Rectangle {
     in property <string> installed;
@@ -13,7 +15,15 @@ export component UpdatePage inherits Rectangle {
     in property <string> status;
     // 0 to 100; below 0 no bar.
     in property <int> percent: -1;
+    // Under the bar: MB, speed, time left.
+    in property <string> detail;
     in property <string> notes;
+    // 0 Check, 1 Download, 2 Verify, 3 Install, 4 Restart; `failed`: it stopped there, `title` and `hint` say what
+    // and what to do, `status` why.
+    in property <int> stage;
+    in property <bool> failed;
+    in property <string> title;
+    in property <string> hint;
     // The action's label (empty: none now), and whether it can be pressed (Restart waits while the car moves).
     in property <string> action;
     in property <bool> action-on: true;
@@ -23,9 +33,11 @@ export component UpdatePage inherits Rectangle {
     property <length> g: Theme.gap;
     property <length> top-h: Theme.tap;
     property <length> back-w: max(Theme.tap * 1.5, root.width * 15%);
-    property <length> rw: max(Theme.tap * 3, root.width * 32%);
+    property <length> rw: max(Theme.tap * 3, root.width * 30%);
     property <length> lw: root.width - root.rw - root.g;
-    property <length> pad: 14px * Theme.u;
+    property <length> pad: 16px * Theme.u;
+    property <length> btn-h: Theme.tap * 1.25;
+    property <length> dot: 28px * Theme.u;
     Btn {
         x: 0;
         y: 0;
@@ -57,13 +69,151 @@ export component UpdatePage inherits Rectangle {
         clip: true;
         VerticalLayout {
             padding: root.pad;
-            spacing: 6px * Theme.u;
-            Label { text: "INSTALLED"; }
-            Text {
-                text: root.installed;
+            spacing: 10px * Theme.u;
+            // The stages: a dot each, a line between, the name under it.
+            tracker := Rectangle {
+                height: root.dot + 8px * Theme.u + Theme.t-s * 1.4;
+                property <length> step-w: self.width / 5;
+                for name[i] in ["Check", "Download", "Verify", "Install", "Restart"]: item := Rectangle {
+                    x: i * tracker.step-w;
+                    width: tracker.step-w;
+                    property <bool> done: i < root.stage;
+                    property <bool> now: i == root.stage;
+                    property <color> tone: self.now ? (root.failed ? Theme.bad : Theme.accent) : self.done ? Theme.ok : Theme.faint;
+                    if i < 4: Rectangle {
+                        x: (parent.width + root.dot) / 2 + 6px * Theme.u;
+                        y: (root.dot - self.height) / 2;
+                        width: parent.width - root.dot - 12px * Theme.u;
+                        height: max(2px, 2px * Theme.u);
+                        background: i < root.stage ? Theme.ok : Theme.off;
+                    }
+                    Rectangle {
+                        x: (parent.width - root.dot) / 2;
+                        y: 0;
+                        width: root.dot;
+                        height: root.dot;
+                        border-radius: Theme.race ? 0px : self.width / 2;
+                        background: item.done || item.now ? item.tone : transparent;
+                        border-width: item.done || item.now ? 0px : max(1px, 1.5px * Theme.u);
+                        border-color: Theme.faint;
+                        if item.done: Glyph {
+                            width: 20px * Theme.u;
+                            height: self.width;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            source: Icons.check-s;
+                            tint: Theme.on-accent;
+                        }
+                        if !item.done: Text {
+                            text: item.now && root.failed ? "!" : i + 1;
+                            color: item.now ? Theme.on-accent : Theme.faint;
+                            font-family: Theme.data-font;
+                            font-weight: 700;
+                            font-size: Theme.t-s;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    Text {
+                        y: root.dot + 8px * Theme.u;
+                        width: parent.width;
+                        height: Theme.t-s * 1.4;
+                        text: Theme.race ? name.to-uppercase() : name;
+                        color: item.now ? item.tone : item.done ? Theme.dim : Theme.faint;
+                        font-family: Theme.race ? Theme.label-font : "";
+                        font-size: Theme.t-s;
+                        font-weight: item.now ? 700 : 400;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+            Rectangle {
+                height: 1px;
+                background: Theme.line;
+            }
+            // It stopped: what, why, and the one thing to do.
+            if root.failed: Rectangle {
+                background: Theme.raised;
+                border-radius: Theme.radius-s;
+                border-width: max(2px, 2px * Theme.u);
+                border-color: Theme.bad;
+                VerticalLayout {
+                    padding: 14px * Theme.u;
+                    spacing: 8px * Theme.u;
+                    HorizontalLayout {
+                        spacing: 10px * Theme.u;
+                        Glyph {
+                            width: 28px * Theme.u;
+                            height: 28px * Theme.u;
+                            source: Icons.warn;
+                            tint: Theme.bad;
+                        }
+                        Text {
+                            text: root.title;
+                            color: Theme.bad;
+                            font-family: Theme.head-font;
+                            font-weight: Theme.head-weight;
+                            font-size: Theme.t-l;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                    Text {
+                        text: root.status;
+                        color: Theme.text;
+                        font-size: Theme.t-s;
+                        wrap: word-wrap;
+                    }
+                    Label { text: "WHAT TO DO"; }
+                    Text {
+                        text: root.hint;
+                        color: Theme.text;
+                        font-size: Theme.t-s;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            if !root.failed: Text {
+                text: root.status;
                 color: Theme.text;
-                font-size: Theme.t-s;
+                font-family: Theme.head-font;
+                font-weight: Theme.head-weight;
+                font-size: Theme.t-m;
                 wrap: word-wrap;
+            }
+            if root.percent >= 0: HorizontalLayout {
+                spacing: 12px * Theme.u;
+                Text {
+                    text: root.percent + "%";
+                    color: Theme.accent;
+                    font-family: Theme.data-font;
+                    font-weight: 700;
+                    font-size: 40px * Theme.u;
+                    vertical-alignment: bottom;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.detail;
+                    color: Theme.dim;
+                    font-family: Theme.data-font;
+                    font-size: Theme.t-m;
+                    horizontal-alignment: right;
+                    vertical-alignment: bottom;
+                    overflow: elide;
+                }
+            }
+            if root.percent >= 0: Rectangle {
+                height: 24px * Theme.u;
+                border-radius: Theme.race ? 0px : self.height / 2;
+                background: Theme.raised;
+                Rectangle {
+                    x: 0;
+                    width: root.percent <= 0 ? 0px : max(parent.height, parent.width * min(root.percent, 100) / 100);
+                    border-radius: parent.border-radius;
+                    background: Theme.accent;
+                }
             }
             if root.result != "": Text {
                 text: root.result;
@@ -71,31 +221,12 @@ export component UpdatePage inherits Rectangle {
                 font-size: Theme.t-s;
                 wrap: word-wrap;
             }
-            Rectangle { height: 4px * Theme.u; }
-            Text {
-                text: root.status;
-                color: Theme.text;
-                font-family: Theme.head-font;
-                font-weight: Theme.head-weight;
-                font-size: Theme.t-s;
-                wrap: word-wrap;
-            }
-            if root.percent >= 0: Rectangle {
-                height: 10px * Theme.u;
-                border-radius: self.height / 2;
-                background: Theme.raised;
-                Rectangle {
-                    x: 0;
-                    width: parent.width * clamp(root.percent, 0, 100) / 100;
-                    border-radius: parent.border-radius;
-                    background: Theme.accent;
-                }
-            }
+            if root.notes != "": Rectangle { height: 2px * Theme.u; }
             if root.notes != "": Label { text: "WHAT'S NEW"; }
             if root.notes != "": Text {
                 text: root.notes;
                 color: Theme.dim;
-                font-size: Theme.t-xs;
+                font-size: Theme.t-s;
                 wrap: word-wrap;
                 overflow: elide;
                 vertical-stretch: 1;
@@ -108,17 +239,38 @@ export component UpdatePage inherits Rectangle {
         x: root.width - root.rw;
         y: root.top-h + root.g;
         width: root.rw;
-        height: Theme.tap * 1.25;
+        height: root.btn-h;
         label: root.action;
         primary: root.action-on;
         focused: root.focused == ButtonId.update-action;
         clicked => { if root.action-on { root.clicked(ButtonId.update-action); } }
     }
+    Panel {
+        x: root.width - root.rw;
+        y: root.top-h + root.g + (root.action != "" ? root.btn-h + root.g : 0px);
+        width: root.rw;
+        height: root.height - self.y - root.btn-h - root.g;
+        small: true;
+        clip: true;
+        VerticalLayout {
+            padding: 14px * Theme.u;
+            spacing: 6px * Theme.u;
+            Label { text: "INSTALLED"; }
+            Text {
+                text: root.installed;
+                color: Theme.text;
+                font-size: Theme.t-s;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-stretch: 1;
+            }
+        }
+    }
     Btn {
         x: root.width - root.rw;
         y: root.height - self.height;
         width: root.rw;
-        height: Theme.tap * 1.25;
+        height: root.btn-h;
         label: "Check when online";
         note: root.auto;
         focused: root.focused == ButtonId.update-auto;
