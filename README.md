@@ -1,8 +1,15 @@
 # OneAuto
 
-OneAuto is an Android Auto head unit for the Raspberry Pi 4. It is two things: a Rust program that implements the
-Android Auto protocol and draws its own screens, and a small Linux image built with Buildroot that boots straight
-into it. It shows Android Auto from a phone over USB or Wi-Fi, takes calls, and plays local music and video.
+**A fast-booting, custom Linux head unit for car enthusiasts, built from scratch on the Linux kernel.**
+
+OneAuto turns a Raspberry Pi 4 into a car head unit that shows its first picture about **1.3 seconds** after the
+kernel starts. It is two things, both written for this project: a Rust application that implements the Android Auto
+protocol and draws its own interface, and a minimal Linux image, built with Buildroot from the kernel up, that boots
+straight into it. There is no Android, no desktop distribution and no vendor firmware layer underneath, so every part
+of the system is open, understood and changeable.
+
+It shows Android Auto from a phone over USB or Wi-Fi, takes calls, plays local music and video, and reads the car
+itself: CAN bus, OBD-II, sensors, tyre pressures and radio through an SDR.
 
 It is an independent engineering project by its maintainer, developed and tested in a 2016 compact sedan. It is
 not a certified automotive product.
@@ -15,6 +22,42 @@ not a certified automotive product.
   self-correcting queue ([ADR 0003](docs/design/adr/0003-video-pacing.md)).
 - **A unit that survives the car.** Read-only root, power cuts without damage, a watchdog and safe mode, and
   over-the-air updates that fall back automatically.
+
+## Why OneAuto
+
+| | |
+|---|---|
+| **Boots in seconds, from cold** | First frame about 1.3 s after the kernel starts; no sleep mode or standby battery drain needed to feel instant |
+| **Smooth projection** | Hardware H.264/HEVC decoding presented on the display's vblank with a self-correcting queue: no judder, no tearing |
+| **Built to survive a car** | Read-only root file system, power cuts without damage, a hardware watchdog and a safe mode |
+| **Safe updates** | Signed A/B over-the-air updates: the new version runs on trial and falls back automatically if it fails |
+| **Defence in depth** | Risky parsers (maps, Bluetooth audio, network, CAN, radio) run as separate restricted processes with their own users, seccomp filters and resource limits; the CAN bus is listen-only unless explicitly allowed |
+| **Your car's data, on screen** | CAN with DBC files, OBD-II, GNSS, motion and temperature sensors, tyre pressures, a reverse camera, steering-wheel keys |
+| **Radio and off-grid** | FM with RDS, AM and shortwave through one RTL-SDR, an emergency page, a mesh messenger with SOS, offline maps |
+| **Open and private** | GPL-3.0, no account, no telemetry, no cloud; published security reviews; every line can be read and changed |
+
+## How it compares
+
+A general comparison with the two usual alternatives. Factory and aftermarket units vary widely between models;
+the middle columns describe what is typical, not any specific product.
+
+| | Typical factory (OEM) head unit | Typical aftermarket Android head unit | OneAuto |
+|---|---|---|---|
+| Cold boot to usable screen | Often 10–30 s for the full system (a reverse camera may come up sooner) | Often 20–40 s from cold; many hide it with a sleep mode that draws standby power | About 1.3 s to the first frame after the kernel (plus about 3.3 s of Pi firmware) |
+| Android Auto video | Usually smooth, tuned to one screen | Varies; often unpaced or scaled, so soft or juddery | Hardware decode, paced to vblank, at the panel's native mode |
+| Software updates | Dealer or occasional OTA; ends when the model is dropped | Rare; often stuck on an old Android release | Signed A/B OTA with automatic fallback; source available forever |
+| Operating system | Closed (QNX, Linux or Android Automotive) | A full Android build, often with vendor apps | Minimal Buildroot Linux: kernel, BusyBox, the app; read-only root |
+| Security model | Closed, varies | Often outdated Android patches, preinstalled apps | Restricted helper processes, seccomp, listen-only CAN by default, published reviews |
+| Vehicle data | Deep, but only what the maker exposes | Usually limited to a CAN adapter ("canbox") | CAN with DBC files, OBD-II, sniffer, own sensor bus, canbox |
+| Radio | AM/FM, sometimes DAB | AM/FM tuner chip | FM with RDS, AM, shortwave, spectrum view and tyre sensors through one SDR |
+| Customisation | None | Launchers and apps | All of it: the source is open (GPL-3.0) |
+| Privacy | Often connected, with data collection | Vendor apps and services | No account, no telemetry, nothing leaves the car unless you ask |
+| Polish and certification | Fully integrated, certified, warranted | Plug-and-play harnesses | A DIY project: you fit it, wire it and take responsibility for it |
+| Typical cost | Part of the car | Low to moderate | A Raspberry Pi 4, a display and parts you choose |
+
+**Trade-offs, honestly:** OneAuto is not certified, has no climate-control integration, depends on the publicly
+available Desktop Head Unit certificate (see the disclaimer), and fitting it takes wiring and some Linux comfort.
+Many of its car features are tested in software and simulators and await verification on more hardware.
 
 ## Features and status
 

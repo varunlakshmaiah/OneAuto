@@ -7,7 +7,7 @@ version = "0.12.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/varunlakshmaiah/OneAuto"
-description = "A fast-booting Android Auto head unit for the Raspberry Pi 4"
+description = "A fast-booting custom Linux car head unit with Android Auto, built from scratch on the Linux kernel"
 keywords = ["android-auto", "head-unit", "raspberry-pi", "automotive", "buildroot"]
 publish = false
 
