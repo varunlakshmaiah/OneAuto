@@ -1,6 +1,8 @@
 # OneAuto hardware list: what to buy, matched to the code
 
-Written 2026-12-01, for the code on branch `int` (0.12.0-pre1). Each row says what the part connects by, what it
+For which part unlocks which feature and how to integrate it, start with [hardware-guide.md](hardware-guide.md).
+
+For OneAuto 0.12. Each row says what the part connects by, what it
 brings, and what the code expects, so the right part can be ordered.
 
 Read this first:
@@ -18,9 +20,9 @@ Read this first:
 | **DS18B20 waterproof probe + one 4.7 kΩ resistor** | 3 wires to the Pi header (data on GPIO 4) | Outside or cabin temperature tile | DS18B20 only |
 | **DS3231 clock module** (the small Pi type, with battery) | I2C on the Pi header | Correct time with no network or GNSS | **DS3231 only.** Don't buy a DS1307 |
 | **ADS1115 board** (16-bit, 4 inputs) | I2C on the Pi header | Lets analogue senders be added later (oil pressure, fuel level) with no new code | ADS1115 at its default address |
-| **RTL-SDR Blog V4L** (the maintainer's choice) | USB | Tyre sensors, FM with station names, AM and shortwave, spectrum view, Emergency page, aircraft and ships | The driver in the image supports the V3, V4 and V4L |
+| **RTL-SDR Blog V4L** | USB | Tyre sensors, FM with station names, AM and shortwave, spectrum view, Emergency page, aircraft and ships | The driver in the image supports the V3, V4 and V4L |
 | **Raspberry Pi Pico** (with headers), **two EC11 rotary encoders with push**, **5 push buttons** | The Pico plugs in by USB | Control knob: turn, press, Back, Home, Mute | Firmware is in `hardware/knob-pico/`. Untested |
-| **USB sound card (CM108 type) + a car microphone** | USB | Microphone for calls and voice, separate from the SMSL | Any standard USB audio device |
+| **USB sound card (CM108 type) + a car microphone** | USB | Microphone for calls and voice, separate from the music DAC | Any standard USB audio device |
 | **Opto-isolator input board, PC817, 4 channel** | Pi header | Ignition sensing, reverse, lights inputs | Plain on/off inputs |
 | **5 V relay module, 1 channel** | Pi header | Power latch (clean shutdown), amplifier remote-on | Plain on/off output |
 | **12 V to 5 V converter, 5 A, USB-C,** automotive type | Fuse box | Powers the Pi in the car | — |
@@ -32,8 +34,8 @@ Read this first:
 | Part | Connects by | Features it brings | What the code expects, and the check first |
 |---|---|---|---|
 | **Four tyre sensors, 433.92 MHz** | Radio, received by the RTL-SDR | Tyre pressure and temperature tiles, alerts | **No set is confirmed to work yet.** They must be 433 MHz radio, not Bluetooth, and a type the `rtl_433` decoder lists. Buy one returnable set after the RTL-SDR arrives, and test before committing |
-| **OBD adapter, USB, ELM327-compatible** (the vLinker FS was the earlier pick) | USB, on an extension lead from the OBD port | Engine data, fault codes, fuel estimate, gear | Its USB chip matters. An adapter with a **CP210x** chip would be mistaken for the mesh radio. Choose one with an FTDI or CH340 chip; which chip the vLinker FS uses is not confirmed |
-| **LoRa mesh board for the Meshtastic firmware, 865–867 MHz, with antenna** | USB | Off-grid messages, positions, SOS | It must have a **CP210x USB chip or native USB** (the Heltec V3 and RAK WisBlock kinds). **Avoid boards with a CH340-family chip:** the code treats those as OBD adapters. Confirm the band version before buying |
+| **OBD adapter, USB, ELM327-compatible** | USB, on an extension lead from the OBD port | Engine data, fault codes, fuel estimate, gear | Its USB chip decides the guessed role (a CP210x chip is guessed as a mesh radio). If OneAuto guesses a port's role wrong, set it on Devices (Automatic / Mesh radio / OBD-II) |
+| **LoRa mesh board for the Meshtastic firmware, 865–867 MHz, with antenna** | USB | Off-grid messages, positions, SOS | It must have a **CP210x USB chip or native USB** (the Heltec V3 and RAK WisBlock kinds). A board with a CH340-family chip is guessed as an OBD adapter: set its port's role to Mesh radio on Devices. Confirm the band version before buying |
 | **433 MHz magnetic whip antenna, a VHF/UHF duplexer, an antenna adapter to SMA** | Coax to the RTL-SDR | Better tyre and aircraft reception; FM from the roof mast | Check which antenna plug is behind the radio, and that the lead carries no voltage |
 
 ## C. Hold: code exists, but wait
@@ -42,13 +44,10 @@ Read this first:
 |---|---|---|---|
 | **Waveshare 2-CH CAN HAT** (the MCP2515 version) | The Pi's 40-pin header (SPI) | Reading the car's CAN bus; the private sensor network | The code is written for the **MCP2515** version. **Do not buy the "CAN FD" version,** which uses a different chip. It also needs the car's signal file, which doesn't exist yet. Security findings C1 and H1 are fixed on `int` (fit it only once an image with them has run): every channel listens only, and the car side can never send; to let the private sensor bus send, put `oneauto-canbus.txt` (one line, e.g. `can1`) on the card's boot partition from a computer (`docs/design/sensor-bus.md`) |
 | **ESP32 boards + SN65HVD230 transceivers, two 120 Ω resistors** | A twisted pair to the CAN HAT's second channel | Sensor nodes for the private network | Reference firmware in `hardware/sensor-node/`, untested. Only worth it once sensors move away from the Pi |
-| **Ford canbox (Raise protocol)** | Serial (the Pi header's UART, or a USB serial adapter) | Steering-wheel buttons, reverse, doors | Raise and HiWorld protocols at 38,400 baud. Whether a Raise box fits the reference car (a 2016 compact sedan) is unconfirmed. Measure the steering-key wires at the radio first; one may not be needed |
+| **Canbox (Raise or HiWorld protocol)** | Serial (the Pi header's UART, or a USB serial adapter) | Steering-wheel buttons, reverse, doors | Raise and HiWorld protocols at 38,400 baud. Whether a Raise box fits the reference car (a 2016 compact sedan) is unconfirmed. Measure the steering-key wires at the radio first; one may not be needed |
 | **Reverse camera (12 V, composite video) + a USB video capture stick** | USB | Reverse camera view with guide lines | Supported capture chips: UVC, USBTV007, EM28xx, STK1160. Cheap sticks vary, so buy one that names its chip |
 | **In-dash display** | HDMI and USB touch | — | Any HDMI display; touch calibration is built in. Depends on the dashboard plan |
 | **Endurance or industrial SD card** | — | Safer against power cuts | For the car install |
-
-## Already owned, and supported
-Raspberry Pi 4, HDMI screen, SMSL PO100, the Nakamichi amplifier, phone and tablet, the Fosi DAC.
 
 ## No hardware needed
 Bluetooth music, the offline map (it needs a map file on a drive: `docs/user/offline-maps.md`), Wi-Fi internet,

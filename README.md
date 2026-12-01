@@ -141,17 +141,32 @@ tests, simulators or an emulator (QEMU), not yet verified on hardware.
 The car image has so far run only in the emulator; the dev image is the one verified on hardware.
 `CHANGELOG.md` records what was checked in each release.
 
-## Hardware
+## Compatible hardware
 
-- A Raspberry Pi 4, a microSD card of 8 GB or more, and an HDMI display with a USB touchscreen.
-- A USB audio device (a DAC for music, a USB sound card and microphone for calls).
-- A 12 V to 5 V automotive converter for the car.
-- Optional: an RTL-SDR Blog V4, a USB GNSS receiver, a DS3231 clock, motion and temperature sensors, a CAN HAT, an
-  OBD-II adapter, a camera, and a Pico-based control knob.
+**Required:** a Raspberry Pi 4, a microSD card (8 GB+), an HDMI display with USB touch, a USB audio output (DAC or
+sound card) and a 5 V supply (a 12 V → 5 V automotive converter in the car). That alone runs wired and wireless
+Android Auto, local media, Bluetooth music and over-the-air updates.
 
-The full list, with what each part connects by and what the code expects, is in
-[docs/user/hardware-list.md](docs/user/hardware-list.md). Wiring: [power](docs/user/power-wiring.md),
-[pins](docs/user/pi4-pin-plan.md), [sensors](docs/user/drive-sensors.md).
+**Add hardware to unlock more:**
+
+| Add this | Unlocks | Connects |
+|---|---|---|
+| USB sound card + microphone | Hands-free calls, voice assistant | USB |
+| Reverse camera + USB capture stick | Reverse view with guide lines | USB |
+| Opto-isolator board + relay | Ignition-aware clean shutdown, auto-reverse, night mode, amplifier switch-on | GPIO 17, 16, 20 in; 27, 22 out |
+| USB OBD-II adapter (ELM327) | Engine data, fault codes, fuel estimate, gear | USB |
+| MPU-6050 · USB GNSS · DS18B20 · DS3231 · ADS1115 | G-force and Track day, true speed and lap timer, temperatures, offline clock, analogue senders | I2C, 1-Wire, USB |
+| RTL-SDR (Blog V3/V4/V4L) | FM with RDS, AM, shortwave, spectrum, tyre pressures, Emergency page, aircraft and ships | USB |
+| Meshtastic LoRa board | Off-grid messages, positions, SOS | USB |
+| Canbox (Raise or HiWorld) | Steering-wheel keys, doors, reverse from the car | UART or USB serial |
+| CAN HAT (MCP2515, 2-channel) | Listen-only car CAN data with DBC files, a private sensor bus | SPI |
+| Raspberry Pi Pico knob | Rotary control and hard keys | USB |
+
+Fit it in stages and add each part from **Settings › Vehicle › Devices › Detect hardware**; detection only reads,
+nothing is sent to the car. The **[hardware guide](docs/user/hardware-guide.md)** has the full unlock map, the pin
+map and the step-by-step integration; exact part choices are in [hardware-list.md](docs/user/hardware-list.md), and
+wiring in [power](docs/user/power-wiring.md), [pins](docs/user/pi4-pin-plan.md) and
+[sensors](docs/user/drive-sensors.md).
 
 ## Quick start
 
