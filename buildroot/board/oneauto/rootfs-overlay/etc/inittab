@@ -1,0 +1,59 @@
+# OneAuto's init (R73, research §5.6): BusyBox init runs these lines, never rcS. The dev image's inittab is this file
+# plus board/oneauto/inittab.dev, with OneAuto's output on the console (post-build.sh).
+::sysinit:/bin/mount -t proc proc /proc
+# /sys, /run, /tmp and the data partition (p5 since R116) at /var/lib/oneauto (fstab, by device); a
+# missing one is skipped. The only mounts OneAuto waits for: without the data partition it would run on defaults.
+::sysinit:/bin/mount -a
+# R112, R138: /run/oneauto for OneAuto's ui-up (the go signal for what waits on the first frame), and root's state on the data partition
+# checked and bound at /run/oneauto-wireless/state, before anything runs as oneauto.
+::sysinit:/usr/sbin/oneauto-dirs
+# m4c I1: the nodes OneAuto opens get mdev.conf's owners now; the full scan below runs beside OneAuto.
+::sysinit:/usr/sbin/oneauto-dev-perms
+# The FAT debug log: only with oneauto-debug on the boot partition (p1). It mounts p1 read-only to look, then unmounts;
+# with the flag it starts copying the logs to p1 every 10 s, and OneAuto (oneauto-run) logs at debug level.
+::sysinit:/usr/sbin/oneauto-logcopy check
+# The initial scan sets every device owner (mdev.conf), then mdev follows hotplug on netlink. The scan sets no $TYPE,
+# so it gives hubs the non-hub rule: re-announce the USB devices for the hotplug path once mdev -d has returned. With
+# no USB devices (QEMU) the glob stays unexpanded, and [ -e ] keeps the error off the console. init starts the once
+# lines just before the respawn one, without waiting for them.
+::once:/bin/sh -c '/sbin/mdev -d; for u in /sys/bus/usb/devices/*/uevent; do [ -e "$u" ] && echo add >"$u"; done'
+# R84a: a certificate and key on the boot partition move to the data partition, beside OneAuto (init starts it and goes on), so the
+# first frame never waits for it. It logs to the kernel log.
+null::once:/usr/sbin/oneauto-import-cert
+# R142: after OneAuto's ui-up, the one late-module loader: USB storage and exFAT, the power and clock modules, the
+# radios, then module loading off; then the storage helper for the card's media partition (R146), the power and clock
+# helper (oneauto-power, docs/design/power-clock.md: it reads the data partition's saved time once, as oneauto, and keeps nothing on the data partition open, so
+# the shutdown lines below unmount the data partition with it still running; its own poweroff starts them) and wireless Android Auto's
+# root launcher (oneauto-wireless, M5: the AP and Bluetooth). It waits for the first frame without forking, so nothing
+# here delays it; they log to the kernel log.
+null::once:/usr/sbin/oneauto-modules
+# "null": OneAuto's stdin, stdout and stderr are /dev/null, not the serial console the DT's stdout-path sets up.
+# OneAuto logs to the data partition (/var/lib/oneauto/oneauto.log), panics included.
+null::respawn:/usr/bin/oneauto-run
+# init doesn't respawn during shutdown: stop OneAuto (no SIGTERM handler, so it exits at once), the debug-log loop, and
+# the wireless launcher and its daemons (bluetoothd keeps its keys on the data partition), and close OneAuto's log, so the data partition unmounts
+# cleanly; -r remounts read-only whatever is still busy.
+::shutdown:/usr/bin/killall -q oneauto-run oneauto oneauto-logcopy oneauto-wireless bluetoothd hostapd udhcpd dbus-daemon
+::shutdown:/bin/sleep 1
+# S-M4: then every process still running as oneauto (one a compromised OneAuto left under another name), so none holds
+# the watchdog open against the magic close below, or swaps a file on the data partition while root's lines look at
+# it. kill -1 as oneauto signals oneauto's own processes only.
+::shutdown:/bin/sh -c 'timeout -s KILL 2 chpst -u oneauto:oneauto kill -9 -1 </dev/null >/dev/null 2>&1'
+# OneAuto is stopped, so nothing feeds the watchdog: its magic close (nowayout is off) stops it before it can fire
+# during the shutdown. Then the marker that tells OneAuto's next start this reset was asked for, not a timeout
+# (PM_RSTS shows both alike), written as oneauto on the data partition, where root writes nothing. init waits for this line and the
+# watchdog is off by now (review R-I1): touch never blocks on a FIFO planted there, timeout bounds a stopped child,
+# and the redirects keep init's console out of a oneauto process.
+::shutdown:/bin/sh -c '[ -c /dev/watchdog ] && printf V >/dev/watchdog; timeout -s KILL 2 chpst -u oneauto:oneauto touch /var/lib/oneauto/clean-shutdown </dev/null >/dev/null 2>&1'
+# The debug log's last copy, with OneAuto's log closed (nothing without the flag), bounded: init waits for it (S-M4).
+::shutdown:/bin/sh -c 'timeout -s KILL 60 /usr/sbin/oneauto-logcopy copy </dev/null'
+# devices: after a power-off OneAuto asked for (ignition off, low voltage, Power off), the data partition read-only, then
+# the keep-power and amplifier outputs low (oneauto-power release, which exits at once: it is not the helper running);
+# after a restart, nothing. Bounded, as init waits for it.
+::shutdown:/bin/sh -c 'timeout -s KILL 10 /usr/sbin/oneauto-power release </dev/null'
+# N-2 (docs/design/ota-design.md §4 step 7): only after the update helper's restart request for a slot it armed this boot,
+# its one-shot file in root's /run, does this unmount everything itself and restart with the firmware's one-shot
+# tryboot flag; otherwise it does nothing, and the line below and init reboot or power off as asked. Before the
+# unmount: /run itself may go then.
+::shutdown:/usr/sbin/oneauto-update shutdown
+::shutdown:/bin/umount -a -r

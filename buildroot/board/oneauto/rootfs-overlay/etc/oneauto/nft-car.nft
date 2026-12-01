@@ -1,0 +1,15 @@
+# The car's firewall (R121; docs/protocol/wireless.md §8.3), loaded by oneauto-wireless before any radio is up. The only
+# listeners are udhcpd (UDP 67) and OneAuto (TCP 5277, on 10.77.0.1), both on the AP's wlan0; everything else coming in,
+# and anything forwarded, is dropped. inet covers IPv4 and IPv6 alike.
+table inet oneauto {
+	chain input {
+		type filter hook input priority filter; policy drop;
+		iifname "lo" accept
+		ct state established,related accept
+		iifname "wlan0" udp dport 67 accept
+		iifname "wlan0" tcp dport 5277 accept
+	}
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+	}
+}

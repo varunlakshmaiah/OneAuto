@@ -1,0 +1,39 @@
+OneAuto
+Copyright (C) 2026 Varun Lakshmaiah and the OneAuto contributors
+https://github.com/varunlakshmaiah/OneAuto
+
+OneAuto is free software under the GNU General Public License, version 3 or later (COPYING).
+
+Bundled third-party work:
+
+- Chakra Petch (Bold 700, SemiBold 600), Copyright 2018 The Chakra Petch Project Authors
+  (https://github.com/m4rc1e/Chakra-Petch.git). Licensed under the SIL Open Font License,
+  Version 1.1: crates/oneauto/ui/fonts/OFL.txt, which ships with every copy. The fonts are
+  embedded in the oneauto binary as the brand's wordmark and title font. Source and sha256:
+  crates/oneauto/ui/fonts/SHA256SUMS.
+
+- Barlow Condensed (Bold 700), Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow), and
+  Share Tech Mono (Regular 400), Copyright (c) 2012, Carrois Type Design, Ralph du Carrois, with Reserved Font
+  Name 'Share'. Both licensed under the SIL Open Font License, Version 1.1:
+  crates/oneauto/ui/fonts/race/OFL-BarlowCondensed.txt and OFL-ShareTechMono.txt, which ship with every copy.
+  Embedded unmodified in the oneauto binary and registered after the first frame, for the Race theme's data and
+  labels. Source and sha256: crates/oneauto/ui/fonts/race/SHA256SUMS.
+- The UI's icons are original drawings (crates/oneauto/ui/icons/icons.txt), part of OneAuto under its licence.
+
+Protocol references and test vectors:
+
+- LIVI, Copyright (C) 2025-2026 Lasse Heitgres (https://github.com/f-io/LIVI), licensed under the GNU General Public
+  License, version 3 or later, with an additional attribution term under section 7(b) of the GPLv3. OneAuto's Android
+  Auto implementation was written independently, but LIVI was used as a reference for protocol behaviour (channel
+  set-up, message order, field numbers and timing), and some of OneAuto's protocol tests use byte sequences taken from
+  LIVI's tests as test vectors (crates/aa-channels/tests/channels.rs, crates/aa-proto/tests/wire.rs). In accordance
+  with LIVI's additional term:
+
+      Based on LIVI by Lasse Heitgres (https://github.com/f-io/LIVI)
+
+- aasdk, Copyright (C) 2018 f1x.studio (Michal Szwaj), Copyright (C) 2024 CubeOne (Simon Dean) and contributors
+  (https://github.com/opencardev/aasdk), licensed under the GNU General Public License, version 3 or later. Used as a
+  reference for protocol behaviour and message field layouts (docs/protocol/). No aasdk code is included.
+
+Android Auto is a trademark of Google LLC. OneAuto is not affiliated with, sponsored by or endorsed by Google. The
+protocol is implemented for interoperability.

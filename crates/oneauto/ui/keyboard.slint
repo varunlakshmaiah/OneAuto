@@ -1,0 +1,74 @@
+// The on-screen keyboard (R163) and the text field it types into, for any screen that takes text. The layout comes from
+// ui/keyboard.rs: each key's row and its place in twentieths of the width. A key's touch area is its whole cell; the
+// tile drawn is inset, so the gaps between keys are touch area too (R40: at least 64 px each way). The look is the
+// theme's (w2-ui-shell): raised tiles, the accent outline for the knob's key.
+import { Theme } from "theme.slint";
+
+export struct KeyCap { label: string, row: int, x: int, w: int, special: bool }
+
+export component Keyboard inherits Rectangle {
+    in property <[KeyCap]> keys;
+    in property <length> key-height;
+    // The key the arrows have reached (-1: none).
+    in property <int> focused-key: -1;
+    callback pressed(int);
+    property <length> unit: root.width / 20;
+    property <length> inset: 3px * Theme.u;
+    for k[i] in root.keys: Rectangle {
+        x: k.x * root.unit;
+        y: k.row * root.key-height;
+        width: k.w * root.unit;
+        height: root.key-height;
+        Rectangle {
+            x: root.inset;
+            y: root.inset;
+            width: parent.width - 2 * root.inset;
+            height: parent.height - 2 * root.inset;
+            background: touch.pressed ? Theme.pressed : k.special ? Theme.panel : Theme.raised;
+            border-radius: Theme.radius-s;
+            border-width: i == root.focused-key ? Theme.focus-w : Theme.border;
+            border-color: i == root.focused-key ? Theme.focus : Theme.line;
+        }
+        Text {
+            width: 100%;
+            height: 100%;
+            text: k.label;
+            color: k.special ? Theme.dim : Theme.text;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: k.special ? root.key-height / 3.4 : root.key-height / 2.4;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        touch := TouchArea {
+            clicked => { root.pressed(i); }
+        }
+    }
+}
+
+// The text being typed, with a caret while the keyboard is up; a tap brings the keyboard back. `placeholder` shows
+// when it is empty. The accent outline is the knob's focus, as on a button.
+export component EntryField inherits Rectangle {
+    in property <string> text;
+    in property <string> placeholder;
+    in property <bool> typing;
+    in property <bool> focused;
+    callback clicked;
+    background: Theme.panel;
+    border-radius: Theme.radius-s;
+    border-width: root.focused || root.typing ? Theme.focus-w : Theme.border;
+    border-color: root.focused ? Theme.focus : root.typing ? Theme.dim : Theme.line;
+    Text {
+        x: root.height / 4;
+        width: root.width - root.height / 2;
+        height: 100%;
+        text: root.text == "" && !root.typing ? root.placeholder : root.text + (root.typing ? "|" : "");
+        color: root.text == "" && !root.typing ? Theme.faint : Theme.text;
+        font-size: min(Theme.t-l, root.height / 2.6);
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}

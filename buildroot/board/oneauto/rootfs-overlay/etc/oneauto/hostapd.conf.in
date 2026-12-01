@@ -1,0 +1,23 @@
+# The 5 GHz access point (R118; docs/protocol/wireless.md §3.2). oneauto-wireless fills in the @...@ values, then adds the
+# passphrase and the channel width's keys (80, then 40, then 20 MHz), into /run/oneauto-wireless/hostapd.conf (0600).
+# Channel 36 is not DFS, so the AP starts at once (N-1: or the channel the hotspot moved to, never DFS either). No ctrl_interface and no WPS: nothing else listens. noscan: no
+# neighbour scan before 40 and 80 MHz, which took seconds on the Pi (§3.2 has the trade-off). The key is OpenWrt's patch,
+# which the image carries (board/oneauto/patches/hostapd): upstream hostapd 2.12 has no such key and refuses the file.
+interface=wlan0
+driver=nl80211
+ssid=@SSID@
+country_code=@COUNTRY@
+ieee80211d=1
+hw_mode=a
+channel=@CHANNEL@
+ieee80211n=1
+ieee80211ac=1
+wmm_enabled=1
+auth_algs=1
+ignore_broadcast_ssid=0
+wpa=2
+wpa_key_mgmt=WPA-PSK
+rsn_pairwise=CCMP
+max_num_sta=@MAX_STA@
+ap_isolate=1
+noscan=1

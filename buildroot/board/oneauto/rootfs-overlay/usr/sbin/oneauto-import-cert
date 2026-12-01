@@ -1,0 +1,58 @@
+#!/bin/sh
+# R84, R84a: moves the head-unit certificate and key the maintainer copied onto the boot partition (p1, FAT) to the data
+# partition (p3 before R116, p5 now), where oneauto-run's ONEAUTO_CERT and ONEAUTO_KEY point (R77), then deletes them
+# from p1. init runs it once, as root, beside OneAuto, which loads the files again at each phone connection. Its one
+# line goes to the kernel log (dmesg), and, unless p1 held neither file, to the data partition's import-cert.txt,
+# which OneAuto logs once for Diagnostics (the car has no shell). Root never writes a file oneauto owns, and writes the
+# data partition only through a process running as oneauto.
+mounts=/proc/mounts kmsg=/dev/kmsg data=/var/lib/oneauto mnt=/run/oneauto-boot
+log() { echo "oneauto-import-cert: $*" >"$kmsg"; }
+# p1 is on the data partition's card (p5; mmcblk0 on the Pi, mmcblk1 in QEMU). Without it there is nowhere to put
+# them: leave p1 alone.
+p5=$(awk -v d="$data" '$2 == d { print $1 }' "$mounts")
+case $p5 in
+  /dev/mmcblk*p5) p1=${p5%5}1 ;;
+  *) log "the data partition (p5) is not mounted at $data; nothing imported"; exit 0 ;;
+esac
+# As oneauto, which owns the data partition: each file from root's descriptor to NAME.tmp (0600), synced, renamed into place, and
+# synced again for the directory. This BusyBox has no fsync applet; sync(2) covers the files and the directory.
+# shellcheck disable=SC2016  # expanded by the unprivileged sh
+store='umask 077 && cd "$1" && rm -f headunit.crt.tmp headunit.key.tmp &&
+  cat <&3 >headunit.crt.tmp && cat <&4 >headunit.key.tmp && sync &&
+  mv -f headunit.crt.tmp headunit.crt && mv -f headunit.key.tmp headunit.key && sync ||
+  { rm -f headunit.crt.tmp headunit.key.tmp; exit 1; }'
+
+# shellcheck disable=SC2016  # expanded by the unprivileged sh
+note='umask 077 && cd "$1" && cat >import-cert.txt.tmp && mv -f import-cert.txt.tmp import-cert.txt'
+
+import() {
+  crt=$mnt/headunit.crt key=$mnt/headunit.key
+  if [ ! -f "$crt" ] && [ ! -f "$key" ]; then echo "no headunit.crt or headunit.key on $p1"; return; fi
+  [ -f "$crt" ] || { echo "only headunit.key on $p1, no headunit.crt: nothing imported"; return; }
+  [ -f "$key" ] || { echo "only headunit.crt on $p1, no headunit.key: nothing imported"; return; }
+  # A certificate or key is a few KiB; a wrong file could fill the 128 MB data partition.
+  for f in "$crt" "$key"; do
+    [ "$(wc -c <"$f")" -le 65536 ] || { echo "${f##*/} on $p1 is over 64 KiB: nothing imported"; return; }
+  done
+  err=$(setpriv --nnp chpst -u oneauto:oneauto sh -c "$store" sh "$data" 2>&1 3<"$crt" 4<"$key") ||
+    { echo "failed: copying to $data: ${err:-error}; left on $p1"; return; }
+  # Only now, with the pair on the data partition, does p1 go read-write.
+  err=$({ mount -o remount,rw,nodev,nosuid,noexec "$mnt" && rm -f "$crt" "$key" && sync; } 2>&1) ||
+    { echo "failed: imported into $data, but deleting from $p1 failed: ${err:-error}"; return; }
+  echo "imported headunit.crt and headunit.key into $data and deleted them from $p1"
+}
+
+# A private, read-only look: root-only files (umask=077), no devices, setuid or exec.
+[ -d "$mnt" ] || mkdir -m 0700 "$mnt"
+if ! err=$(mount -t vfat -o ro,nodev,nosuid,noexec,umask=077 "$p1" "$mnt" 2>&1); then
+  log "failed: mounting $p1: $err"
+  rmdir "$mnt"
+  exit 1
+fi
+msg=$(import)
+log "$msg"
+case $msg in
+  "no headunit.crt or headunit.key on $p1") ;;
+  *) printf 'oneauto-import-cert: %s\n' "$msg" | setpriv --nnp chpst -u oneauto:oneauto sh -c "$note" sh "$data" || true ;;
+esac
+umount "$mnt" && rmdir "$mnt"

@@ -1,0 +1,146 @@
+// O-18: Settings › System › About. On the left the wordmark, the version, who made it and the licence; on the right
+// the software's and the hardware's details (about::rows), all read when the page opens, never at boot. Check for
+// update opens the Software update page (N-2, update.slint). A tall page: no bottom bar. Every target is Theme.tap
+// high (R40), and reached by the knob.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId } from "types.slint";
+import { MediaRow } from "media.slint";
+import { Panel, Label, Btn, Wordmark } from "parts.slint";
+
+export component AboutPage inherits Rectangle {
+    in property <string> version;
+    // Each detail: its label (`text`) and its value (`note`).
+    in property <[MediaRow]> rows;
+    in property <ButtonId> focused;
+    callback clicked(ButtonId);
+    property <length> g: Theme.gap;
+    property <length> p: 16px * Theme.u;
+    property <length> top-h: Theme.tap;
+    property <length> back-w: max(Theme.tap * 1.5, root.width * 15%);
+    property <length> lw: (root.width - root.g) * 42%;
+    property <length> py: root.top-h + root.g;
+    property <length> ph: root.height - root.py;
+    Btn {
+        x: 0;
+        y: 0;
+        width: root.back-w;
+        height: root.top-h;
+        label: "Back";
+        icon: Icons.back;
+        focused: root.focused == ButtonId.back;
+        clicked => { root.clicked(ButtonId.back); }
+    }
+    // f-install: the support bundle (src/support.rs): logs, health, devices and versions, private things removed.
+    Btn {
+        x: root.back-w + root.g;
+        y: 0;
+        width: root.width - root.back-w - root.g * 2 - max(root.width * 32%, 200px * Theme.u);
+        height: root.top-h;
+        label: "Save a support bundle";
+        focused: root.focused == ButtonId.support-bundle;
+        clicked => { root.clicked(ButtonId.support-bundle); }
+    }
+    Btn {
+        x: root.width - self.width;
+        y: 0;
+        width: max(root.width * 32%, 200px * Theme.u);
+        height: root.top-h;
+        label: "Check for update";
+        focused: root.focused == ButtonId.software-update;
+        clicked => { root.clicked(ButtonId.software-update); }
+    }
+
+    // Who and what: the wordmark as the splash draws it, the version, the credit, the licence.
+    Panel {
+        x: 0;
+        y: root.py;
+        width: root.lw;
+        height: root.ph;
+        Wordmark {
+            x: root.p;
+            y: root.p;
+            width: parent.width - root.p * 2;
+            height: 52px * Theme.u;
+            size: 40px * Theme.u;
+        }
+        Text {
+            x: root.p;
+            y: root.p + 52px * Theme.u;
+            width: parent.width - root.p * 2;
+            height: 26px * Theme.u;
+            text: "Version " + root.version;
+            color: Theme.dim;
+            font-family: Theme.data-font;
+            font-size: Theme.t-m;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            x: parent.width * 30%;
+            y: root.p + 92px * Theme.u;
+            width: parent.width * 40%;
+            height: max(1px, 1px * Theme.u);
+            background: Theme.accent;
+        }
+        Text {
+            x: root.p;
+            y: root.p + 104px * Theme.u;
+            width: parent.width - root.p * 2;
+            height: 52px * Theme.u;
+            text: "Designed and Engineered by Varun Lakshmaiah";
+            color: Theme.text;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: Theme.t-m;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Text {
+            x: root.p;
+            y: root.p + 168px * Theme.u;
+            width: parent.width - root.p * 2;
+            height: parent.height - self.y - root.p;
+            text: "OneAuto is free software under the GNU General Public License, version 3 or later. It is built on open-source work: the Linux kernel, Buildroot, GStreamer, Slint, BlueZ and many Rust crates, each under its own licence, and the Chakra Petch, Barlow Condensed and Share Tech Mono fonts (SIL Open Font License). The NOTICE file lists them.";
+            color: Theme.faint;
+            font-size: Theme.t-xs;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: bottom;
+        }
+    }
+
+    // The details: a label and its value a row.
+    details := Panel {
+        x: root.lw + root.g;
+        y: root.py;
+        width: root.width - self.x;
+        height: root.ph;
+        property <length> rh: (self.height - root.p * 1.2) / max(1, root.rows.length);
+        property <length> label-w: 78px * Theme.u;
+        for row[i] in root.rows: Rectangle {
+            x: root.p;
+            y: root.p * 0.6 + i * details.rh;
+            width: parent.width - root.p * 2;
+            height: details.rh;
+            Label {
+                x: 0; // set: an element with a width and no x is centred
+                width: details.label-w;
+                height: parent.height;
+                text: row.text.to-uppercase();
+            }
+            Text {
+                x: details.label-w;
+                width: parent.width - self.x;
+                height: parent.height;
+                text: row.note;
+                color: Theme.text;
+                font-size: Theme.t-s;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

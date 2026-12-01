@@ -1,0 +1,17 @@
+[package]
+name = "aa-session"
+description = "Android Auto framing and session messages for OneAuto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror = "2"
+prost = "0.14"
+aa-proto = { path = "../aa-proto" }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+
+[dev-dependencies]
+rcgen = "0.13"

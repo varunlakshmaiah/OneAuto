@@ -1,0 +1,81 @@
+// 0.12 (f-vehnet): the Waveshare 2-CH CAN HAT's two MCP2515 on SPI0 (CE0 and CE1), 16 MHz crystals, interrupts on GPIO 23
+// and 25 (docs/user/pi4-pin-plan.md: verify against the HAT), turned on at run time, not in config.txt: oneauto-canup applies
+// it through configfs at OneAuto's first CAN request (oneauto-power's c), after the first frame, as oneauto-power does
+// UART5's for GNSS. post-build.sh compiles it to /usr/share/oneauto. spi-bcm2835 and mcp251x are late modules loaded at
+// ui-up, so they bind when this appears. Without the HAT the two probes fail in the kernel log and no interface shows.
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2711";
+
+	fragment@0 {
+		target = <&spidev0>;
+		__overlay__ {
+			status = "disabled";
+		};
+	};
+
+	fragment@1 {
+		target = <&spidev1>;
+		__overlay__ {
+			status = "disabled";
+		};
+	};
+
+	fragment@2 {
+		target = <&gpio>;
+		__overlay__ {
+			oneauto_can0_pins: oneauto_can0_pins {
+				brcm,pins = <23>;
+				brcm,function = <0>;
+			};
+			oneauto_can1_pins: oneauto_can1_pins {
+				brcm,pins = <25>;
+				brcm,function = <0>;
+			};
+		};
+	};
+
+	fragment@3 {
+		target-path = "/";
+		__overlay__ {
+			oneauto_can_osc: oneauto_can_osc {
+				compatible = "fixed-clock";
+				#clock-cells = <0>;
+				clock-frequency = <16000000>;
+			};
+		};
+	};
+
+	fragment@4 {
+		target = <&spi0>;
+		__overlay__ {
+			status = "okay";
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			mcp2515@0 {
+				reg = <0>;
+				compatible = "microchip,mcp2515";
+				pinctrl-names = "default";
+				pinctrl-0 = <&oneauto_can0_pins>;
+				spi-max-frequency = <10000000>;
+				interrupt-parent = <&gpio>;
+				interrupts = <23 8>;
+				clocks = <&oneauto_can_osc>;
+			};
+
+			mcp2515@1 {
+				reg = <1>;
+				compatible = "microchip,mcp2515";
+				pinctrl-names = "default";
+				pinctrl-0 = <&oneauto_can1_pins>;
+				spi-max-frequency = <10000000>;
+				interrupt-parent = <&gpio>;
+				interrupts = <25 8>;
+				clocks = <&oneauto_can_osc>;
+			};
+		};
+	};
+};

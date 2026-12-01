@@ -1,0 +1,2062 @@
+// The pages inside the shell (w2-ui-shell): each fills the area between the rail, the status bar and the bottom bar.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Live } from "live.slint";
+import { Screen, ButtonId, SettingRow, Gauge, AppTile, HomeCard, PairedPhone, RecentRow } from "types.slint";
+import { CallCard, Keypad, RecentsCard } from "call.slint";
+import { Panel, Glyph, Label, Btn, Stepper, Steps } from "parts.slint";
+import { MediaRow, MediaTile, RowList, SeekBar, TileGrid } from "media.slint";
+import { EntryField, KeyCap, Keyboard } from "keyboard.slint";
+
+// A panel that is one target: the whole card.
+component Card inherits Panel {
+    callback clicked;
+    fill: touch.pressed ? Theme.raised : Theme.panel;
+    @children
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// A card's caption, top left, and an optional note top right: the caption keeps its length, the note takes the rest.
+component CardHead inherits Rectangle {
+    in property <string> text;
+    in property <string> note;
+    in property <color> note-color: Theme.dim;
+    height: 22px * Theme.u;
+    HorizontalLayout {
+        spacing: 8px * Theme.u;
+        Label {
+            text: root.text;
+            horizontal-stretch: 0;
+        }
+        Label {
+            text: root.note;
+            color: root.note-color;
+            horizontal-alignment: right;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+// Home (w2-ui-shell, R114): the next turn (or the way to connect a phone) and what is playing, large; then the
+// registry's small cards (Phone and Vehicle today), compact since O-19 so Now Playing has the room.
+export component HomePage inherits Rectangle {
+    in property <bool> phone;
+    in property <bool> cert-missing;
+    in property <bool> cert-mismatch;
+    in property <[HomeCard]> cards;
+    // The local player's title while it plays (empty: none); its track's title (paused too), artist and format.
+    in property <string> media-title;
+    in property <string> np-title;
+    in property <string> np-artist;
+    in property <string> np-format;
+    // The local track's place: elapsed and total ("1:23", "3:00"; total empty when unknown) and the fraction.
+    in property <string> np-position;
+    in property <string> np-duration;
+    in property <float> np-progress;
+    in property <image> np-art;
+    in property <bool> np-has-art;
+    in property <ButtonId> focused;
+    callback clicked(ButtonId);
+    property <length> g: Theme.gap;
+    property <length> p: 18px * Theme.u;
+    property <length> lw: (root.width - root.g) * 52%;
+    property <length> rx: root.lw + root.g;
+    property <length> rw: root.width - root.rx;
+    // O-19: the small cards are one compact row, a touch target high; Now Playing has the rest of the column.
+    property <length> bh: max(Theme.tap, 76px * Theme.u);
+    property <length> th: root.height - root.bh - root.g;
+    property <length> by: root.th + root.g;
+    // A paired phone on Bluetooth while nothing projects (its name), the card's button text for it, and its line.
+    in property <string> nearby;
+    in property <string> nearby-pill;
+    in property <string> nearby-line;
+    property <ButtonId> drive-id: root.phone ? ButtonId.android-auto : root.nearby != "" ? ButtonId.connect-nearby : ButtonId.connect;
+
+    // The next turn, from Android Auto; without a route, the way into it; without a phone, how to connect one.
+    drive := Card {
+        x: 0;
+        y: 0;
+        width: root.lw;
+        height: root.height;
+        focused: root.focused == root.drive-id;
+        clicked => { root.clicked(root.drive-id); }
+        // The turn's tile: its arrow is drawn at 64 px a 480 lines (ui/icons), shown pixel for pixel.
+        property <length> tile: 84px * Theme.u;
+        CardHead {
+            x: root.p;
+            y: root.p * 0.8;
+            width: parent.width - root.p * 2;
+            text: Live.nav-active ? "NEXT TURN" : root.phone ? "NAVIGATION" : "ANDROID AUTO";
+            note: !Live.nav-active ? "" : Live.nav-rerouting ? "REROUTING" : Live.nav-eta != "" ? "ETA " + Live.nav-eta : "";
+            note-color: Live.nav-rerouting ? Theme.warn : Theme.accent;
+        }
+        if Live.nav-active: Panel {
+            x: root.p;
+            y: root.p + 34px * Theme.u;
+            width: drive.tile;
+            height: drive.tile;
+            fill: Theme.accent;
+            behind: Theme.panel;
+            Glyph {
+                x: 10px * Theme.u;
+                y: 10px * Theme.u;
+                width: 64px * Theme.u;
+                height: 64px * Theme.u;
+                source: Live.nav-icon;
+                tint: Theme.on-accent;
+            }
+        }
+        if Live.nav-active: Text {
+            x: root.p + drive.tile + 16px * Theme.u;
+            y: root.p + 34px * Theme.u;
+            width: parent.width - self.x - root.p;
+            height: drive.tile - (Live.nav-current != "" ? 22px * Theme.u : 0px);
+            text: Live.nav-distance;
+            color: Theme.text;
+            font-family: Theme.data-font;
+            font-weight: 700;
+            font-size: drive.tile * (Theme.race ? 0.7 : 0.56);
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        // The research (G): the road you are on, under the distance.
+        if Live.nav-active && Live.nav-current != "": Text {
+            x: root.p + drive.tile + 16px * Theme.u;
+            y: root.p + 34px * Theme.u + drive.tile - 22px * Theme.u;
+            width: parent.width - self.x - root.p;
+            height: 22px * Theme.u;
+            text: "on " + Live.nav-current;
+            color: Theme.dim;
+            font-size: Theme.t-s;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        // Round 2 (F): the lanes under the turn, lit where the route goes; then the road, the step after it, and what
+        // remains beside the destination.
+        property <bool> has-lanes: Live.nav-lanes.length > 0;
+        property <bool> has-then: Live.nav-then-road != "";
+        for lane[i] in Live.nav-lanes: Glyph {
+            x: root.p + i * 32px * Theme.u;
+            y: root.p + 34px * Theme.u + drive.tile + 10px * Theme.u;
+            width: 24px * Theme.u;
+            height: self.width;
+            source: lane.icon;
+            tint: lane.on ? Theme.accent : Theme.faint;
+        }
+        if Live.nav-active: Text {
+            x: root.p;
+            y: root.p + 34px * Theme.u + drive.tile + (drive.has-lanes ? 44px : 14px) * Theme.u;
+            width: parent.width - root.p * 2;
+            height: parent.height - self.y - (drive.has-then ? 100px : 64px) * Theme.u;
+            text: Theme.race ? Live.nav-road.to-uppercase() : Live.nav-road;
+            color: Theme.text;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: Theme.t-xl;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+        if Live.nav-active && drive.has-then: Text {
+            x: root.p;
+            y: parent.height - 94px * Theme.u;
+            width: 40px * Theme.u;
+            height: 32px * Theme.u;
+            text: "then";
+            color: Theme.dim;
+            font-size: Theme.t-s;
+            vertical-alignment: center;
+        }
+        if Live.nav-active && drive.has-then: Glyph {
+            x: root.p + 42px * Theme.u;
+            y: parent.height - 90px * Theme.u;
+            width: 24px * Theme.u;
+            height: self.width;
+            source: Live.nav-then-icon;
+            tint: Theme.text;
+        }
+        if Live.nav-active && drive.has-then: Text {
+            x: root.p + 74px * Theme.u;
+            y: parent.height - 94px * Theme.u;
+            width: parent.width - self.x - root.p;
+            height: 32px * Theme.u;
+            text: Live.nav-then-road;
+            color: Theme.text;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: Theme.t-m;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        if Live.nav-active: Rectangle {
+            x: root.p;
+            y: parent.height - 56px * Theme.u;
+            width: parent.width - root.p * 2;
+            height: 1px;
+            background: Theme.line;
+        }
+        if Live.nav-active && Live.nav-remaining != "": Text {
+            x: parent.width - root.p - self.width;
+            y: parent.height - 52px * Theme.u;
+            width: 130px * Theme.u;
+            height: 40px * Theme.u;
+            text: Live.nav-remaining;
+            color: Theme.text;
+            font-family: Theme.data-font;
+            font-size: Theme.t-s;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        if Live.nav-active: Text {
+            x: root.p;
+            y: parent.height - 52px * Theme.u;
+            width: parent.width - root.p * 2 - (Live.nav-remaining != "" ? 136px * Theme.u : 0px);
+            height: 40px * Theme.u;
+            text: Live.nav-destination == "" ? "Route guidance from Android Auto" : "To " + Live.nav-destination;
+            color: Theme.dim;
+            font-size: Theme.t-s;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        if !Live.nav-active: Glyph {
+            x: root.p;
+            y: root.p + 34px * Theme.u;
+            width: 64px * Theme.u;
+            height: self.width;
+            source: root.phone ? Icons.compass : Icons.auto-l;
+            tint: root.phone ? Theme.faint : Theme.accent;
+        }
+        if !Live.nav-active: Text {
+            x: root.p;
+            y: root.p + 108px * Theme.u;
+            width: parent.width - root.p * 2;
+            height: 40px * Theme.u;
+            text: root.phone ? "No route" : root.nearby != "" ? root.nearby + " is nearby" : "Connect your phone";
+            color: Theme.text;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: Theme.t-xl;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        // The way on: a pill under the text (the whole card is the target).
+        if !Live.nav-active: Rectangle {
+            x: root.p;
+            y: parent.height - self.height - root.p;
+            width: root.nearby != "" && !root.phone ? parent.width - root.p * 2 : min(parent.width - root.p * 2, 230px * Theme.u);
+            height: 40px * Theme.u;
+            border-radius: Theme.race ? 0px : self.height / 2;
+            background: root.phone ? Theme.raised : Theme.accent;
+            Text {
+                x: 16px * Theme.u;
+                width: parent.width - 52px * Theme.u;
+                text: root.phone ? "Open Android Auto" : root.nearby != "" ? root.nearby-pill : "Set up Android Auto";
+                overflow: elide;
+                color: root.phone ? Theme.text : Theme.on-accent;
+                font-family: Theme.head-font;
+                font-weight: Theme.head-weight;
+                font-size: Theme.t-m;
+                vertical-alignment: center;
+            }
+            Glyph {
+                x: parent.width - self.width - 8px * Theme.u;
+                y: (parent.height - self.height) / 2;
+                width: 28px * Theme.u;
+                height: self.width;
+                source: Icons.chevron;
+                tint: root.phone ? Theme.text : Theme.on-accent;
+            }
+        }
+        // R88, M10: a certificate that failed to load is named here until one loads.
+        if !Live.nav-active: Text {
+            x: root.p;
+            y: root.p + 152px * Theme.u;
+            width: parent.width - root.p * 2;
+            height: parent.height - self.y - root.p - 48px * Theme.u;
+            text: root.phone ? "Start a route on Android Auto, and the next turn shows here."
+                : root.cert-mismatch ? "Certificate and key don't match. Copy the headunit.key made with headunit.crt to the card's boot partition."
+                : root.cert-missing ? "No Android Auto certificate. Copy headunit.crt and headunit.key to the card's boot partition."
+                : root.nearby != "" ? root.nearby-line
+                : "Plug it in with a USB cable, or pair it once for wireless. Tap to set up.";
+            // A failed Connect's reason is the warning colour too (any line but the plain one).
+            color: !root.phone && (root.cert-missing || root.cert-mismatch || (root.nearby != "" && root.nearby-line != "On Bluetooth now. Android Auto starts over the car's Wi-Fi.")) ? Theme.warn : Theme.dim;
+            font-size: Theme.t-m;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+    }
+
+    // What is playing: the local player first, then Android Auto's; the tile opens Now Playing or Media (R163).
+    np := Card {
+        x: root.rx;
+        y: 0;
+        width: root.rw;
+        height: root.cards.length > 0 ? root.th : root.height;
+        focused: root.focused == ButtonId.media;
+        clicked => { root.clicked(ButtonId.media); }
+        property <bool> local: Live.media-target == 1;
+        property <bool> playing: Live.media-target != 0;
+        // The controls' row along the card's foot while there is music to drive (HomePage draws it over the card).
+        property <length> ctl-h: Theme.tap;
+        property <length> ctl-y: self.height - self.ctl-h - 4px * Theme.u;
+        // Round 2 (E): the track's progress and times, a row above the controls, when the source gives a length.
+        property <bool> timed: self.playing && (self.local ? root.np-duration != "" : Live.aa-duration != "");
+        property <length> prog-y: self.ctl-y - 24px * Theme.u;
+        property <length> art: min(min(root.th - root.p * 2 - 30px * Theme.u, root.rw * 40%), (self.timed ? self.prog-y - 8px * Theme.u : self.playing ? self.ctl-y - 8px * Theme.u : root.height) - root.p - 28px * Theme.u);
+        property <bool> has-art: self.local ? root.np-has-art : self.playing && Live.aa-has-art;
+        property <length> tx: root.p + self.art + 14px * Theme.u;
+        // The text lines: as the art's height divides, but never too low for their fonts.
+        property <length> t-h: max(self.art * 42%, 26px * Theme.u);
+        property <length> a-y: root.p + 28px * Theme.u + self.t-h + self.art * 2%;
+        property <length> a-h: max(self.art * 26%, 20px * Theme.u);
+        CardHead {
+            x: root.p;
+            y: root.p * 0.8;
+            width: parent.width - root.p * 2;
+            text: np.playing ? "NOW PLAYING" : "MEDIA";
+            note: np.local ? "LOCAL" : Live.aa-playing ? Live.aa-app.to-uppercase() : "";
+        }
+        Rectangle {
+            x: root.p;
+            y: root.p + 28px * Theme.u;
+            width: np.art;
+            height: np.art;
+            border-radius: Theme.radius-s;
+            background: Theme.raised;
+            clip: true;
+            if np.has-art: Image {
+                width: parent.width;
+                height: parent.height;
+                source: np.local ? root.np-art : Live.aa-art;
+                image-fit: cover;
+            }
+            if !np.has-art: Glyph {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: min(56px * Theme.u, parent.width);
+                height: self.width;
+                source: Icons.media-l;
+                tint: np.playing ? Theme.accent : Theme.faint;
+            }
+        }
+        Text {
+            x: np.tx;
+            y: root.p + 28px * Theme.u;
+            width: parent.width - np.tx - root.p;
+            height: np.t-h;
+            text: np.local ? root.np-title : Live.media-target == 2 ? Live.aa-title : "Nothing playing";
+            color: Theme.text;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: Theme.t-l;
+            overflow: elide; // one line: a long title shows its start
+            vertical-alignment: bottom;
+        }
+        Text {
+            x: np.tx;
+            y: np.a-y;
+            width: parent.width - np.tx - root.p;
+            height: np.a-h;
+            text: np.local ? root.np-artist : Live.media-target == 2 ? Live.aa-artist : "Card or USB drive";
+            color: Theme.dim;
+            font-size: Theme.t-m;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        // O-19: on two lines where the card has the height (a local file's format line is long).
+        if !np.playing || np.a-y + np.a-h * 2 <= (np.timed ? np.prog-y : np.ctl-y): Text {
+            x: np.tx;
+            y: np.a-y + np.a-h;
+            width: parent.width - np.tx - root.p;
+            height: max(np.a-h, (np.timed ? np.prog-y : np.ctl-y) - self.y - 4px * Theme.u);
+            text: np.local ? root.np-format : Live.media-target == 2 ? Live.aa-album : "";
+            color: Theme.faint;
+            font-family: Theme.label-font;
+            font-size: Theme.t-xs;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+        if np.timed: Text {
+            x: root.p;
+            y: np.prog-y;
+            width: 44px * Theme.u;
+            height: 16px * Theme.u;
+            text: np.local ? root.np-position : Live.aa-position;
+            color: Theme.dim;
+            font-family: Theme.label-font;
+            font-size: Theme.t-xs;
+            vertical-alignment: center;
+        }
+        if np.timed: Rectangle {
+            x: root.p + 48px * Theme.u;
+            y: np.prog-y + 6px * Theme.u;
+            width: parent.width - root.p * 2 - 96px * Theme.u;
+            height: 4px * Theme.u;
+            border-radius: self.height / 2;
+            background: Theme.off;
+            Rectangle {
+                x: 0;
+                width: parent.width * clamp(np.local ? root.np-progress : Live.aa-progress, 0, 1);
+                height: parent.height;
+                border-radius: parent.border-radius;
+                background: Theme.accent;
+            }
+        }
+        if np.timed: Text {
+            x: parent.width - root.p - self.width;
+            y: np.prog-y;
+            width: 44px * Theme.u;
+            height: 16px * Theme.u;
+            text: np.local ? root.np-duration : Live.aa-duration;
+            color: Theme.dim;
+            font-family: Theme.label-font;
+            font-size: Theme.t-xs;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+
+    // Previous, play/pause and next along the Now Playing card's foot: after the card, so they take their own taps;
+    // the strip under them, beside them and between them takes no tap, so no sliver of the card is a target.
+    if np.playing: Rectangle {
+        x: root.rx;
+        y: np.ctl-y;
+        width: root.rw;
+        height: np.height - np.ctl-y;
+        property <length> w: (self.width - root.p * 2 - root.g * 2) / 3;
+        TouchArea { }
+        for c[i] in [
+            { id: ButtonId.card-prev, icon: Icons.prev },
+            { id: ButtonId.card-play, icon: Icons.play },
+            { id: ButtonId.card-next, icon: Icons.next },
+        ]: Btn {
+            x: root.p + i * (parent.w + root.g);
+            width: parent.w;
+            height: np.ctl-h;
+            icon: i == 1 && Live.media-playing ? Icons.pause : c.icon;
+            primary: i == 1;
+            focused: root.focused == c.id;
+            clicked => { root.clicked(c.id); }
+        }
+    }
+
+    // R114: the bottom row, from the app registry: each listed app's small card (Phone, Vehicle today), at most
+    // three, sharing the row; a later feature adds its card here without a redesign. O-19: compact, the headline on
+    // top (the card's whole width, so a phone's name isn't cut), then its icon, a line of state and, at the right, the
+    // essentials (the phone's signal bars and battery). Two cards: the phone's takes three fifths, for its name.
+    property <int> n: root.cards.length;
+    property <length> cw: (root.rw - root.g * (root.n - 1)) / max(1, root.n);
+    property <length> first-w: root.n == 2 ? (root.rw - root.g) * 60% : root.cw;
+    property <length> cp: 14px * Theme.u;
+    for card[i] in root.cards: Card {
+        x: root.rx + (i == 0 ? 0px : root.first-w + root.g + (i - 1) * (root.cw + root.g));
+        y: root.by;
+        width: i == 0 ? root.first-w : root.n == 2 ? root.rw - root.first-w - root.g : root.cw;
+        height: root.bh;
+        focused: root.focused == card.id;
+        clicked => { root.clicked(card.id); }
+        property <length> row2-y: root.cp * 0.8 + 30px * Theme.u;
+        property <length> bars-w: card.bars >= 0 ? 26px * Theme.u : 0px;
+        property <length> note-w: card.note != "" ? 40px * Theme.u : 0px;
+        Text {
+            x: root.cp;
+            y: root.cp * 0.8;
+            width: parent.width - root.cp * 2;
+            height: 28px * Theme.u;
+            text: card.value;
+            color: Theme.text;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: Theme.race ? Theme.t-l : Theme.t-m;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Glyph {
+            x: root.cp;
+            y: parent.row2-y;
+            width: 22px * Theme.u;
+            height: self.width;
+            source: card.icon;
+            tint: Theme.accent;
+        }
+        Text {
+            x: root.cp + 28px * Theme.u;
+            y: parent.row2-y;
+            width: parent.width - self.x - root.cp - parent.bars-w - parent.note-w;
+            height: 22px * Theme.u;
+            text: card.line;
+            color: card.note == "" && !card.ok ? Theme.warn : Theme.dim;
+            font-size: Theme.t-s;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        // The phone's signal (its hands-free indicator): five bars.
+        for b[j] in card.bars >= 0 ? 5 : 0: Rectangle {
+            x: parent.width - root.cp - parent.note-w - parent.bars-w + 2px * Theme.u + j * 5px * Theme.u;
+            y: parent.row2-y + (15 - j * 2.5) * 1px * Theme.u;
+            width: 3px * Theme.u;
+            height: (4 + j * 2.5) * 1px * Theme.u;
+            background: j < card.bars ? Theme.text : Theme.off;
+        }
+        // The phone's battery, the warning colour when low.
+        if card.note != "": Text {
+            x: parent.width - root.cp - self.width;
+            y: parent.row2-y;
+            width: parent.note-w;
+            height: 22px * Theme.u;
+            text: card.note;
+            color: card.ok ? Theme.text : Theme.warn;
+            font-family: Theme.data-font;
+            font-weight: 600;
+            font-size: Theme.t-s;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// R114: the launcher: one tile an app of the registry (ui::apps), as listed now, never a dead or "coming soon" one;
+// five columns from 1280 px wide, four below. A tall page: no bottom bar.
+export component AppsPage inherits Rectangle {
+    in property <[AppTile]> apps;
+    in property <int> cols: 4;
+    in property <ButtonId> focused;
+    callback clicked(ButtonId);
+    property <length> g: Theme.gap;
+    property <length> tw: (root.width - root.g * (root.cols - 1)) / root.cols;
+    property <length> th: (root.height - root.g * 2) / 3;
+    for app[i] in root.apps: Panel {
+        x: Math.mod(i, root.cols) * (root.tw + root.g);
+        y: Math.floor(i / root.cols) * (root.th + root.g);
+        width: root.tw;
+        height: root.th;
+        fill: touch.pressed ? Theme.raised : Theme.panel;
+        focused: root.focused == app.id;
+        Glyph {
+            x: (parent.width - self.width) / 2;
+            y: parent.height * 0.46 - self.height;
+            width: 28px * Theme.u;
+            height: self.width;
+            source: app.icon;
+            tint: Theme.accent;
+        }
+        Text {
+            x: 8px * Theme.u;
+            y: parent.height * 0.54;
+            width: parent.width - 16px * Theme.u;
+            height: 26px * Theme.u;
+            text: Theme.race ? app.name.to-uppercase() : app.name;
+            color: Theme.text;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: Theme.t-m;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        touch := TouchArea {
+            clicked => { root.clicked(app.id); }
+        }
+    }
+}
+
+// A category of the settings page: the chosen one lit, the focused one outlined.
+component Category inherits Panel {
+    in property <string> name;
+    in property <bool> chosen;
+    callback clicked;
+    small: true;
+    behind: Theme.panel;
+    fill: touch.pressed ? Theme.pressed : root.chosen ? Theme.raised : transparent;
+    border-width: root.focused ? Theme.focus-w : 0px;
+    Text {
+        x: 16px * Theme.u;
+        width: root.width - 24px * Theme.u;
+        text: Theme.race ? root.name.to-uppercase() : root.name;
+        color: root.chosen ? Theme.accent : Theme.dim;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-m;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// A settings row that opens a page (Pair phone, Music sources, Diagnostics): its name and note, and a chevron.
+component LinkRow inherits Panel {
+    in property <SettingRow> setting;
+    callback clicked;
+    small: true;
+    fill: touch.pressed ? Theme.pressed : Theme.raised;
+    Text {
+        x: 18px * Theme.u;
+        y: root.setting.note == "" ? 0 : root.height * 10%;
+        width: root.width - 64px * Theme.u;
+        height: root.setting.note == "" ? root.height : root.height * 48%;
+        text: root.setting.text;
+        color: Theme.text;
+        font-size: Theme.t-m;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.setting.note != "": Text {
+        x: 18px * Theme.u;
+        y: root.height * 56%;
+        width: root.width - 64px * Theme.u;
+        height: root.height * 34%;
+        text: root.setting.note;
+        color: Theme.faint;
+        font-size: Theme.t-xs;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+    Glyph {
+        x: root.width - self.width - 14px * Theme.u;
+        y: (root.height - self.height) / 2;
+        width: 28px * Theme.u;
+        height: self.width;
+        source: Icons.chevron;
+        tint: Theme.dim;
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// The settings page (R39, R114): the categories on the left, the chosen one's rows on the right. A category has at
+// most five rows, Display six (ui::SETTINGS_ROWS), so none needs scrolling at 800×480 (Display's 65 px tall there). A row steps (its left half down, its right
+// half up; Left and Right on the knob) or opens a page. A tall page: no bottom bar.
+export component SettingsPage inherits Rectangle {
+    in property <[AppTile]> categories;
+    in property <ButtonId> category;
+    in property <[SettingRow]> settings;
+    in property <ButtonId> focused;
+    callback clicked(ButtonId);
+    callback step-setting(ButtonId, int);
+    property <length> g: Theme.gap;
+    property <length> s: 4px * Theme.u;
+    property <length> lw: root.width * 30%;
+    property <length> cat-h: (root.height - root.s * 2 - root.s * (root.categories.length - 1)) / max(1, root.categories.length);
+    property <length> rx: root.lw + root.g;
+    property <int> n: max(5, root.settings.length);
+    // Whole pixels: six rows of 65.33 summed in f32 ran a pixel past the page, under no panel (b2-split).
+    property <length> row-h: Math.floor(min((root.height - root.s * (root.n - 1)) / root.n, Theme.tap * 1.3) / 1px) * 1px;
+    Panel {
+        x: 0;
+        y: 0;
+        width: root.lw;
+        height: root.height;
+        for c[i] in root.categories: Category {
+            x: root.s;
+            y: root.s + i * (root.cat-h + root.s);
+            width: root.lw - root.s * 2;
+            height: root.cat-h;
+            name: c.name;
+            chosen: root.category == c.id;
+            focused: root.focused == c.id;
+            clicked => { root.clicked(c.id); }
+        }
+    }
+    for row[i] in root.settings: Rectangle {
+        x: root.rx;
+        y: i * (root.row-h + root.s);
+        width: root.width - root.rx;
+        height: root.row-h;
+        if !row.link: Stepper {
+            width: parent.width;
+            height: parent.height;
+            setting: row;
+            focused: root.focused == row.id;
+            step(by) => { root.step-setting(row.id, by); }
+        }
+        if row.link: LinkRow {
+            width: parent.width;
+            height: parent.height;
+            setting: row;
+            focused: root.focused == row.id;
+            clicked => { root.clicked(row.id); }
+        }
+    }
+}
+
+// R125: the pairing panel over the page area: the code to compare, Confirm and Cancel; or, while the window waits
+// for a phone, Cancel (it closes the window); or Back under a note. Its buttons keep their places: Confirm 8-48 %,
+// Cancel 52-92 %, the one button 30-70 % across.
+export component PairPanel inherits Rectangle {
+    in property <bool> request;
+    // The window is open; or not, and `note` says why Pair phone could not open it (T7 M6).
+    in property <bool> pairing;
+    in property <string> note;
+    in property <[string]> digits;
+    in property <string> secs;
+    in property <ButtonId> focused;
+    callback clicked(ButtonId);
+    background: Theme.ground;
+    property <length> button-h: max(64px, root.height / 8);
+    TouchArea { } // the page under the panel takes no taps
+    Glyph {
+        x: (root.width - self.width) / 2;
+        y: root.height * 4%;
+        width: 40px * Theme.u;
+        height: self.width;
+        source: Icons.bluetooth-l;
+        tint: Theme.accent;
+    }
+    Text {
+        y: root.height * 12%;
+        width: 100%;
+        height: root.height * 9%;
+        text: root.request ? "Check the code on your phone" : "Pair phone";
+        color: Theme.text;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: root.height / 14;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.width * 6%;
+        y: root.height * 21%;
+        width: root.width * 88%;
+        height: root.height * 8%;
+        text: root.request ? "The same code on the phone? Confirm here, and Pair there." : root.pairing ? "On your phone, open Bluetooth and pair with this car" : "";
+        color: Theme.dim;
+        font-size: root.height / 26;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    // The code, as large as fits, readable from the driver's seat: one box a digit.
+    property <length> box: min(root.width * 11%, root.height * 24%);
+    property <length> box-gap: root.box * 0.16;
+    property <length> code-w: root.box * 6 + root.box-gap * 5;
+    if root.request: Rectangle {
+        x: (root.width - root.code-w) / 2;
+        y: root.height * 31%;
+        width: root.code-w;
+        height: root.box * 1.15;
+        for d[i] in root.digits: Panel {
+            x: i * (root.box + root.box-gap);
+            width: root.box;
+            height: parent.height;
+            small: true;
+            fill: Theme.raised;
+            border-width: 0px;
+            Text {
+                text: d;
+                color: Theme.accent;
+                font-family: Theme.data-font;
+                font-weight: 700;
+                font-size: root.box * 0.78;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+    if !root.request: Text {
+        x: root.width * 6%;
+        y: root.height * 33%;
+        width: root.width * 88%;
+        height: root.height * 22%;
+        text: root.pairing ? "Waiting for your phone" : root.note;
+        color: root.pairing ? Theme.faint : Theme.dim;
+        wrap: word-wrap;
+        font-family: Theme.head-font;
+        font-size: root.height / 14;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        y: root.height * 59%;
+        width: 100%;
+        height: root.height * 10%;
+        text: root.pairing ? root.secs : "";
+        color: Theme.dim;
+        font-family: Theme.label-font;
+        font-size: root.height / 22;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.request: Btn {
+        x: root.width * 8%;
+        y: root.height * 72%;
+        width: root.width * 40%;
+        height: root.button-h;
+        label: "Confirm";
+        primary: true;
+        focused: root.focused == ButtonId.pair-confirm;
+        clicked => { root.clicked(ButtonId.pair-confirm); }
+    }
+    if root.request: Btn {
+        x: root.width * 52%;
+        y: root.height * 72%;
+        width: root.width * 40%;
+        height: root.button-h;
+        label: "Cancel";
+        focused: root.focused == ButtonId.pair-cancel;
+        clicked => { root.clicked(ButtonId.pair-cancel); }
+    }
+    if !root.request: Btn {
+        x: root.width * 30%;
+        y: root.height * 72%;
+        width: root.width * 40%;
+        height: root.button-h;
+        label: root.pairing ? "Cancel" : "Back";
+        focused: root.focused == (root.pairing ? ButtonId.pair-close : ButtonId.back);
+        clicked => { root.clicked(root.pairing ? ButtonId.pair-close : ButtonId.back); }
+    }
+}
+
+// R163, O-11, the media screens. Every one but Now Playing: Back top left, the page's title, its buttons, and the
+// chip (what plays and from where) top right; then Media home's sources and a source's ways in as tiles, or a list.
+// A library page has its search field beside the title (in the title's place while searching).
+export component MediaPage inherits Rectangle {
+    in property <Screen> screen;
+    in property <ButtonId> focused;
+    in property <string> list-title;
+    in property <[MediaRow]> rows;
+    in property <string> list-empty;
+    in property <int> first-row;
+    in property <int> focused-row: -1;
+    in property <bool> can-play-all;
+    in property <bool> has-track;
+    in property <string> np-title;
+    in property <string> np-artist;
+    in property <string> np-album;
+    in property <string> np-format;
+    in property <string> np-position;
+    in property <string> np-duration;
+    in property <float> np-progress;
+    in property <bool> np-paused;
+    in property <bool> np-shuffle;
+    in property <string> np-repeat;
+    in property <bool> np-repeat-on;
+    in property <image> np-art;
+    in property <bool> np-has-art;
+    // O-11: the local track's source ("SanDisk Ultra Fit") and length in seconds (the seek bar's preview).
+    in property <string> np-source;
+    in property <int> np-total-s;
+    // O-11: Media home's tiles, or a source's (`lib-hub`); the first `tile-strips` are Continue's short ones.
+    in property <[MediaTile]> tiles;
+    in property <int> tile-strips;
+    in property <bool> lib-hub;
+    // The library's search results are shown (the field takes the title's place). The queue can be saved (R161).
+    in property <bool> lib-search;
+    in property <bool> can-save;
+    // The on-screen keyboard (Task 25) is up, typing into the field: its keys and the one the arrows reached.
+    in property <bool> typing;
+    in property <string> entry-text;
+    in property <string> entry-placeholder;
+    in property <[KeyCap]> kb-keys;
+    in property <int> kb-focus: -1;
+    callback clicked(ButtonId);
+    callback row-clicked(int);
+    callback seek(float);
+    // A key of the on-screen keyboard, by its place in `kb-keys`.
+    callback key-pressed(int);
+    property <length> g: Theme.gap;
+    property <length> button-h: Theme.tap;
+    property <length> back-w: root.width * 17%;
+    property <length> header-x: root.back-w + root.g;
+    property <bool> now-playing: root.screen == Screen.now-playing;
+    property <bool> tiled: root.screen == Screen.media || (root.screen == Screen.library && root.lib-hub);
+    property <bool> listing: !root.tiled && (root.screen == Screen.browse || root.screen == Screen.queue || root.screen == Screen.library);
+    // The chip: on every Media screen but Now Playing while there is music to drive (the local player's or the
+    // phone's); out of the way of the keyboard.
+    property <bool> chip: Live.media-target != 0 && !root.now-playing && !root.typing;
+    property <bool> local: Live.media-target == 1;
+    property <length> chip-w: root.width * 30%;
+    property <length> right-end: root.chip ? root.width - root.chip-w - root.g : root.width;
+    property <bool> play-all-button: root.screen == Screen.browse && root.can-play-all;
+    property <bool> save-button: root.screen == Screen.queue && root.can-save && !root.typing;
+    property <length> action-w: root.width * 17%;
+    property <length> action-x: root.right-end - root.action-w;
+    // The text field: the library's search (always on its pages), or what the keyboard types.
+    property <bool> field: root.typing || root.screen == Screen.library;
+    property <bool> wide-field: root.typing || root.lib-search;
+    property <length> field-w: root.wide-field ? root.right-end - root.header-x : root.width * (root.chip ? 21% : 27%);
+    property <length> field-x: root.wide-field ? root.header-x : root.right-end - root.field-w;
+    property <length> title-end: root.field ? root.field-x - root.g : root.play-all-button || root.save-button ? root.action-x - root.g : root.right-end;
+    property <length> list-top: root.button-h + root.g;
+    // The keyboard: four rows at the page's foot while typing; the list keeps the whole rows above it.
+    property <length> kb-top: root.height - root.button-h * 4;
+    Btn {
+        x: 0;
+        y: 0;
+        width: root.back-w;
+        height: root.button-h;
+        label: "Back";
+        icon: Icons.back;
+        focused: root.focused == ButtonId.back;
+        clicked => { root.clicked(ButtonId.back); }
+    }
+    if !root.now-playing && !root.wide-field: Text {
+        x: root.header-x + root.g;
+        y: 0;
+        width: max(0px, root.title-end - self.x);
+        height: root.button-h;
+        text: Theme.race ? root.list-title.to-uppercase() : root.list-title;
+        color: Theme.text;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-xl;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.field: EntryField {
+        x: root.field-x;
+        y: 0;
+        width: root.field-w;
+        height: root.button-h;
+        text: root.entry-text;
+        placeholder: root.entry-placeholder;
+        typing: root.typing;
+        focused: root.focused == ButtonId.entry;
+        clicked => { root.clicked(ButtonId.entry); }
+    }
+    if root.field && !root.typing && root.entry-text == "": Glyph {
+        x: root.field-x + root.field-w - self.width - root.button-h / 4;
+        y: (root.button-h - self.height) / 2;
+        width: 24px * Theme.u;
+        height: self.width;
+        source: Icons.search;
+        tint: Theme.faint;
+    }
+    if root.play-all-button || root.save-button: Btn {
+        x: root.action-x;
+        y: 0;
+        width: root.action-w;
+        height: root.button-h;
+        label: root.play-all-button ? "Play all" : "Save";
+        icon: root.play-all-button ? Icons.play : Icons.queue;
+        focused: root.focused == (root.play-all-button ? ButtonId.play-all : ButtonId.save);
+        clicked => { root.clicked(root.play-all-button ? ButtonId.play-all : ButtonId.save); }
+    }
+    // The chip: the art, the title, and its artist and source under it; a tap opens Now Playing (the phone's
+    // music: the projection, ui::action).
+    if root.chip: chip := Panel {
+        x: root.width - root.chip-w;
+        y: 0;
+        width: root.chip-w;
+        height: root.button-h;
+        small: true;
+        fill: chip-touch.pressed ? Theme.pressed : Theme.raised;
+        focused: root.focused == ButtonId.now-playing;
+        property <length> art: self.height - 12px * Theme.u;
+        property <bool> has-art: root.local ? root.np-has-art : Live.aa-has-art;
+        Rectangle {
+            x: 6px * Theme.u;
+            y: 6px * Theme.u;
+            width: chip.art;
+            height: chip.art;
+            border-radius: Theme.race ? 0px : 6px * Theme.u;
+            background: Theme.off;
+            clip: true;
+            if chip.has-art: Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.local ? root.np-art : Live.aa-art;
+                image-fit: contain;
+            }
+            if !chip.has-art: Glyph {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 28px * Theme.u;
+                height: self.width;
+                source: Icons.media;
+                tint: Theme.faint;
+            }
+        }
+        Text {
+            x: chip.art + 14px * Theme.u;
+            y: parent.height * 12%;
+            width: parent.width - self.x - 8px * Theme.u;
+            height: parent.height * 40%;
+            text: root.local ? root.np-title : Live.aa-title != "" ? Live.aa-title : "Android Auto";
+            color: Theme.text;
+            font-size: Theme.t-m;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: chip.art + 14px * Theme.u;
+            y: parent.height * 52%;
+            width: parent.width - self.x - 8px * Theme.u;
+            height: parent.height * 36%;
+            property <string> who: root.local ? root.np-artist : Live.aa-artist;
+            property <string> from: root.local ? root.np-source : Live.aa-app != "" ? Live.aa-app : "Phone";
+            text: (self.who != "" ? self.who + " · " : "") + self.from;
+            color: (root.local ? !root.np-paused : Live.aa-playing) ? Theme.accent : Theme.faint;
+            font-size: Theme.t-s;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        chip-touch := TouchArea {
+            clicked => { root.clicked(ButtonId.now-playing); }
+        }
+    }
+    if root.tiled: TileGrid {
+        y: root.list-top;
+        height: root.height - root.list-top;
+        tiles: root.tiles;
+        strips: root.tile-strips;
+        focused-tile: root.focused == ButtonId.row ? root.focused-row : -1;
+        empty: root.list-empty;
+        clicked(i) => { root.row-clicked(i); }
+    }
+    // Whole rows only: the list's height is a multiple of the row's, so no target is cut below 64 px at rest.
+    if root.listing: RowList {
+        y: root.list-top;
+        height: max(0, Math.floor(((root.typing ? root.kb-top - root.g : root.height) - root.list-top) / root.button-h)) * root.button-h;
+        rows: root.rows;
+        row-height: root.button-h;
+        focused-row: root.focused == ButtonId.row ? root.focused-row : -1;
+        empty: root.list-empty;
+        first-row: root.first-row;
+        clicked(i) => { root.row-clicked(i); }
+    }
+    if root.typing: Keyboard {
+        y: root.kb-top;
+        height: root.button-h * 4;
+        key-height: root.button-h;
+        keys: root.kb-keys;
+        focused-key: root.kb-focus;
+        pressed(i) => { root.key-pressed(i); }
+    }
+
+    // Now Playing (O-11): Back, where it plays from, Queue; the art large on the left, the page's height under the
+    // header; on the right the track's text, the seek bar, then shuffle, previous, play/pause (wider), next, repeat.
+    property <length> np-top: root.button-h + root.g;
+    property <length> art-size: min(root.height - root.np-top, root.width * 40%);
+    property <length> rx: root.art-size + root.g * 2;
+    property <length> rw: root.width - root.rx;
+    property <length> control-y: root.height - root.button-h;
+    property <length> seek-y: root.control-y - root.g - root.button-h;
+    property <length> line: (root.seek-y - root.g - root.np-top) / 4;
+    if root.now-playing: Text {
+        x: root.header-x + root.g;
+        y: 0;
+        width: root.width - root.back-w * 2 - root.g * 4;
+        height: root.button-h;
+        text: root.np-source != "" && root.has-track ? "From " + root.np-source : "";
+        color: Theme.dim;
+        font-size: Theme.t-m;
+        overflow: elide;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.now-playing: Btn {
+        x: root.width - root.back-w;
+        y: 0;
+        width: root.back-w;
+        height: root.button-h;
+        label: "Queue";
+        icon: Icons.queue;
+        focused: root.focused == ButtonId.queue;
+        clicked => { root.clicked(ButtonId.queue); }
+    }
+    if root.now-playing: Rectangle {
+        x: 0;
+        y: root.np-top;
+        width: root.art-size;
+        height: root.art-size;
+        border-radius: Theme.radius-s;
+        background: Theme.raised;
+        clip: true;
+        if root.np-has-art: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.np-art;
+            image-fit: contain;
+        }
+        if !root.np-has-art: Glyph {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 56px * Theme.u;
+            height: self.width;
+            source: Icons.media-l;
+            tint: Theme.off;
+        }
+    }
+    if root.now-playing: Text {
+        x: root.rx;
+        y: root.np-top;
+        width: root.rw;
+        height: root.line * 1.3;
+        text: root.np-title;
+        color: Theme.text;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: min(Theme.t-xl * 1.2, root.line * 0.9);
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.now-playing: Text {
+        x: root.rx;
+        y: root.np-top + root.line * 1.3;
+        width: root.rw;
+        height: root.line;
+        text: root.np-artist;
+        color: Theme.dim;
+        font-size: min(Theme.t-l, root.line * 0.7);
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.now-playing: Text {
+        x: root.rx;
+        y: root.np-top + root.line * 2.3;
+        width: root.rw;
+        height: root.line * 0.85;
+        text: root.np-album;
+        color: Theme.faint;
+        font-size: min(Theme.t-m, root.line * 0.6);
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.now-playing: Text {
+        x: root.rx;
+        y: root.np-top + root.line * 3.15;
+        width: root.rw;
+        height: root.line * 0.85;
+        text: root.np-format;
+        color: Theme.accent;
+        font-family: Theme.label-font;
+        font-size: min(Theme.t-s, root.line * 0.55);
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.now-playing && root.has-track: SeekBar {
+        x: root.rx;
+        y: root.seek-y;
+        width: root.rw;
+        height: root.button-h;
+        progress: root.np-progress;
+        position: root.np-position;
+        duration: root.np-duration;
+        total-s: root.np-total-s;
+        focused: root.focused == ButtonId.seek;
+        seek(f) => { root.seek(f); }
+    }
+    // Five controls in the right column, play/pause half as wide again as the others.
+    property <length> unit: (root.rw - root.g * 4) / 5.5;
+    if root.now-playing: Rectangle {
+        x: root.rx;
+        y: root.control-y;
+        width: root.rw;
+        height: root.button-h;
+        for c[i] in [
+            { id: ButtonId.shuffle, icon: Icons.shuffle },
+            { id: ButtonId.prev, icon: Icons.prev },
+            { id: ButtonId.play-pause, icon: Icons.play },
+            { id: ButtonId.next, icon: Icons.next },
+            { id: ButtonId.repeat, icon: Icons.repeat },
+        ]: Btn {
+            x: i * (root.unit + root.g) + (i > 2 ? root.unit / 2 : 0px);
+            width: i == 2 ? root.unit * 1.5 : root.unit;
+            height: root.button-h;
+            icon: i == 2 && !root.np-paused && root.has-track ? Icons.pause : c.icon;
+            label: i == 4 && root.np-repeat == "Repeat 1" ? "1" : "";
+            on: (i == 0 && root.np-shuffle) || (i == 4 && root.np-repeat-on);
+            primary: i == 2;
+            focused: root.focused == c.id;
+            clicked => { root.clicked(c.id); }
+        }
+    }
+}
+
+// The diagnostics page (R44): the values on the left, the log's tail on the right, Back under them.
+export component DiagPage inherits Rectangle {
+    in property <string> info;
+    in property <string> log;
+    in property <ButtonId> focused;
+    callback clicked(ButtonId);
+    property <length> g: Theme.gap;
+    property <length> button-h: Theme.tap;
+    Panel {
+        x: 0;
+        y: 0;
+        width: root.width * 52%;
+        height: root.height - root.button-h - root.g;
+        Text {
+            x: 12px * Theme.u;
+            y: 10px * Theme.u;
+            width: parent.width - 24px * Theme.u;
+            height: parent.height - 20px * Theme.u;
+            text: root.info;
+            color: Theme.text;
+            font-family: Theme.label-font;
+            font-size: max(10px, Theme.t-xs);
+            wrap: word-wrap; // a long line (the throttle flags, a long road name) goes on, not off the page
+            overflow: elide;
+        }
+    }
+    // The log wraps; bottom-aligned and clipped, so the oldest lines are the ones that go off the top.
+    Panel {
+        x: root.width * 52% + root.g;
+        width: root.width * 48% - root.g;
+        height: root.height;
+        clip: true;
+        Text {
+            x: 10px * Theme.u;
+            y: 8px * Theme.u;
+            width: parent.width - 20px * Theme.u;
+            height: parent.height - 16px * Theme.u;
+            text: root.log;
+            color: Theme.dim;
+            font-size: max(9px, Theme.t-xs * 0.9);
+            wrap: word-wrap;
+            vertical-alignment: bottom;
+        }
+    }
+    Btn {
+        x: 0;
+        y: root.height - root.button-h;
+        width: root.width * 30%;
+        height: root.button-h;
+        label: "Back";
+        icon: Icons.back;
+        focused: root.focused == ButtonId.back;
+        clicked => { root.clicked(ButtonId.back); }
+    }
+}
+
+// The phone page: how it is connected and the way to connect or pair one; calls stay on Android Auto.
+export component PhonePage inherits Rectangle {
+    in property <bool> phone;
+    in property <string> wireless-line;
+    in property <[PairedPhone]> paired;
+    in property <string> paired-note;
+    in property <ButtonId> focused;
+    in property <int> focused-row: -1;
+    // w1-calls: the right card's tab (0 paired phones, 1 keypad, 2 recent calls), or the call while one is dialled,
+    // rings or runs (the keypad sending tones when `call-tones`); the keypad's number; the recents shown.
+    in property <int> tab;
+    in property <bool> call-shown;
+    in property <string> call-who;
+    in property <string> call-number;
+    in property <string> call-line;
+    in property <bool> call-muted;
+    in property <bool> call-in-car;
+    in property <bool> call-tones;
+    in property <string> dial-digits;
+    in property <[RecentRow]> recents;
+    in property <int> recents-list;
+    in property <string> recents-note;
+    callback clicked(ButtonId);
+    callback row-clicked(int);
+    property <length> g: Theme.gap;
+    property <length> p: 20px * Theme.u;
+    property <length> lw: (root.width - root.g) * 50%;
+    property <length> button-h: Theme.tap;
+    Panel {
+        x: 0;
+        y: 0;
+        width: root.lw;
+        height: root.height;
+        CardHead {
+            x: root.p;
+            y: root.p * 0.8;
+            width: parent.width - root.p * 2;
+            text: "PHONE";
+            note: root.phone ? "CONNECTED · " + Live.link.to-uppercase() : "NOT CONNECTED";
+            note-color: root.phone ? Theme.ok : Theme.faint;
+        }
+        Glyph {
+            x: root.p;
+            y: root.p + 34px * Theme.u;
+            width: 56px * Theme.u;
+            height: self.width;
+            source: Icons.phone-l;
+            tint: root.phone ? Theme.accent : Theme.faint;
+        }
+        Text {
+            x: root.p + 70px * Theme.u;
+            y: root.p + 34px * Theme.u;
+            width: parent.width - self.x - root.p;
+            height: 56px * Theme.u;
+            text: root.phone ? Live.phone-name : "No phone";
+            color: Theme.text;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: Theme.t-xl;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        // w1-calls: the right card's tabs (the links' states are the status bar's); hidden while a call takes it.
+        for t[i] in [
+            { t: "Phones", id: ButtonId.tab-phones },
+            { t: "Keypad", id: ButtonId.tab-keypad },
+            { t: "Recents", id: ButtonId.tab-recents },
+        ]: Btn {
+            x: root.p * 0.6 + i * ((parent.width - root.p * 1.2 - root.g * 2) / 3 + root.g);
+            y: root.p + 92px * Theme.u;
+            width: (parent.width - root.p * 1.2 - root.g * 2) / 3;
+            height: root.button-h;
+            label: t.t;
+            on: root.tab == i;
+            visible: !root.call-shown;
+            focused: root.focused == t.id;
+            clicked => { root.clicked(t.id); }
+        }
+        Text {
+            x: root.p;
+            y: root.p + 100px * Theme.u + root.button-h;
+            width: parent.width - root.p * 2;
+            height: max(0px, parent.height - self.y - root.button-h - root.p);
+            text: root.wireless-line;
+            color: Theme.faint;
+            font-size: Theme.t-s;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+        Btn {
+            x: root.p * 0.6;
+            y: parent.height - root.button-h - root.p * 0.6;
+            width: (parent.width - root.p * 1.2 - root.g) / 2;
+            height: root.button-h;
+            label: root.phone ? "Android Auto" : "Connect";
+            icon: Icons.auto;
+            primary: true;
+            focused: root.focused == (root.phone ? ButtonId.android-auto : ButtonId.connect);
+            clicked => { root.clicked(root.phone ? ButtonId.android-auto : ButtonId.connect); }
+        }
+        Btn {
+            x: root.p * 0.6 + (parent.width - root.p * 1.2 - root.g) / 2 + root.g;
+            y: parent.height - root.button-h - root.p * 0.6;
+            width: (parent.width - root.p * 1.2 - root.g) / 2;
+            height: root.button-h;
+            label: "Pair phone";
+            icon: Icons.bluetooth;
+            focused: root.focused == ButtonId.pair-phone;
+            clicked => { root.clicked(ButtonId.pair-phone); }
+        }
+    }
+    if root.call-shown && !root.call-tones: CallCard {
+        x: root.lw + root.g;
+        width: root.width - root.lw - root.g;
+        height: root.height;
+        who: root.call-who;
+        number: root.call-number;
+        line: root.call-line;
+        muted: root.call-muted;
+        in-car: root.call-in-car;
+        focus-id: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+    if (root.call-shown && root.call-tones) || (!root.call-shown && root.tab == 1): Keypad {
+        x: root.lw + root.g;
+        width: root.width - root.lw - root.g;
+        height: root.height;
+        digits: root.dial-digits;
+        tones: root.call-shown;
+        focus-id: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+    if !root.call-shown && root.tab == 2: RecentsCard {
+        x: root.lw + root.g;
+        width: root.width - root.lw - root.g;
+        height: root.height;
+        recents: root.recents;
+        list: root.recents-list;
+        note: root.recents-note;
+        focus-id: root.focused;
+        focused-row: root.focused-row;
+        clicked(b) => { root.clicked(b); }
+        row-clicked(i) => { root.row-clicked(i); }
+    }
+    if !root.call-shown && root.tab == 0: Panel {
+        x: root.lw + root.g;
+        width: root.width - root.lw - root.g;
+        height: root.height;
+        // The paired phones, newest first: a tap chooses one; Connect next and Forget act on it.
+        CardHead {
+            x: root.p;
+            y: root.p * 0.8;
+            width: parent.width - root.p * 2;
+            text: "PAIRED PHONES";
+        }
+        if root.paired.length == 0: Text {
+            x: root.p;
+            y: root.p + 30px * Theme.u;
+            width: parent.width - root.p * 2;
+            height: parent.height - self.y - root.p;
+            text: "No phone paired yet. Pair phone adds one; it then connects by itself.";
+            color: Theme.dim;
+            font-size: Theme.t-m;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+        // Each phone: its name and where it is, then Connect (Open for the one running Android Auto), Music (O-3: "Use
+        // for music", on or off) and Forget, which asks on the row (Forget, Keep). Three knob stops a row: `row` 3i,
+        // 3i + 1 and 3i + 2.
+        for ph[i] in root.paired: Panel {
+            x: root.p * 0.6;
+            y: root.p + 30px * Theme.u + i * (root.button-h + 6px * Theme.u);
+            width: parent.width - root.p * 1.2;
+            height: root.button-h;
+            small: true;
+            fill: Theme.raised;
+            property <length> bw: 78px * Theme.u;
+            property <length> tw: self.width - self.bw * 3 - 36px * Theme.u;
+            Text {
+                x: 12px * Theme.u;
+                y: parent.height * 14%;
+                width: parent.tw;
+                height: parent.height * 40%;
+                text: ph.name;
+                color: Theme.text;
+                font-family: Theme.head-font;
+                font-weight: Theme.head-weight;
+                font-size: Theme.t-m;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Text {
+                x: 12px * Theme.u;
+                y: parent.height * 52%;
+                width: parent.tw;
+                height: parent.height * 34%;
+                text: ph.status;
+                color: ph.ok ? Theme.dim : Theme.warn;
+                font-size: Theme.t-s;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Btn {
+                x: parent.width - parent.bw * 3 - 18px * Theme.u;
+                y: 0;
+                width: parent.bw;
+                height: parent.height;
+                label: ph.action;
+                primary: !ph.armed;
+                focused: root.focused == ButtonId.row && root.focused-row == i * 3;
+                clicked => { root.row-clicked(i * 3); }
+            }
+            Btn {
+                x: parent.width - parent.bw * 2 - 12px * Theme.u;
+                y: 0;
+                width: parent.bw;
+                height: parent.height;
+                label: ph.music;
+                focused: root.focused == ButtonId.row && root.focused-row == i * 3 + 1;
+                clicked => { root.row-clicked(i * 3 + 1); }
+            }
+            Btn {
+                x: parent.width - parent.bw - 6px * Theme.u;
+                y: 0;
+                width: parent.bw;
+                height: parent.height;
+                label: ph.armed ? "Keep" : "Forget";
+                focused: root.focused == ButtonId.row && root.focused-row == i * 3 + 2;
+                clicked => { root.row-clicked(i * 3 + 2); }
+            }
+        }
+        // Why a Connect failed, in full.
+        if root.paired-note != "": Text {
+            x: root.p;
+            y: root.p + 30px * Theme.u + min(root.paired.length, 3) * (root.button-h + 6px * Theme.u) + 4px * Theme.u;
+            width: parent.width - root.p * 2;
+            height: parent.height - self.y - root.p * 0.6;
+            text: root.paired-note;
+            color: Theme.warn;
+            font-size: Theme.t-s;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+    }
+}
+
+// Simulated data is always marked as such (the Vehicle page without an adapter).
+component Badge inherits Rectangle {
+    background: Theme.accent;
+    border-radius: Theme.race ? 0px : 6px * Theme.u;
+    Text {
+        text: "SIMULATED";
+        color: Theme.on-accent;
+        font-family: Theme.head-font;
+        font-weight: 700;
+        font-size: root.height * 0.55;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// A Vehicle tile: the name, the number and its unit, and a bar; faint when the value is not current.
+component GaugeTile inherits Panel {
+    in property <Gauge> gauge;
+    small: true;
+    property <color> ink: root.gauge.fresh ? Theme.text : Theme.faint;
+    Label {
+        x: root.width * 7%;
+        y: root.height * 6%;
+        width: root.width * 86%;
+        height: root.height * 26%;
+        text: root.gauge.name.to-uppercase();
+        font-size: min(Theme.t-xs, root.height * 0.2);
+    }
+    HorizontalLayout {
+        x: root.width * 7%;
+        y: root.height * 30%;
+        width: root.width * 86%;
+        height: root.height * 48%;
+        spacing: 4px * Theme.u;
+        Text {
+            text: root.gauge.value;
+            color: root.ink;
+            font-family: Theme.data-font;
+            font-weight: 700;
+            font-size: root.height * 0.42;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+        Text {
+            text: root.gauge.unit;
+            color: Theme.faint;
+            font-family: Theme.label-font;
+            font-size: min(Theme.t-xs, root.height * 0.2);
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+    }
+    Rectangle {
+        x: root.width * 7%;
+        y: root.height * 82%;
+        width: root.width * 86%;
+        height: max(2px, root.height * 6%);
+        background: Theme.off;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.gauge.fill;
+            height: 100%;
+            background: root.gauge.fresh ? Theme.accent : Theme.faint;
+        }
+    }
+}
+
+// The Vehicle page (OBD-II, tier 3): the source and status, the twelve tiles four to a row, the slow values and the
+// trip, then Drive (R114), Codes, Log and Reset trip. The trouble codes panel covers it when open. Connect at start is
+// in Settings (Vehicle); Back is the knob's (and the rail's Home).
+export component VehiclePage inherits Rectangle {
+    in property <[Gauge]> gauges;
+    in property <bool> simulated;
+    in property <string> status;
+    in property <string> info;
+    in property <string> trip;
+    in property <string> log-label;
+    in property <bool> codes-open;
+    in property <string> codes-text;
+    in property <bool> clear-armed;
+    in property <ButtonId> focused;
+    callback clicked(ButtonId);
+    property <length> g: Theme.gap;
+    property <length> button-h: Theme.tap;
+    property <length> line-h: 18px * Theme.u;
+    property <length> head-h: 28px * Theme.u;
+    property <length> grid-y: root.head-h + root.g;
+    property <length> grid-h: root.height - root.grid-y - root.g - 2 * root.line-h - root.g - root.button-h;
+    property <length> tw: (root.width - 3 * root.g) / 4;
+    property <length> th: (root.grid-h - 2 * root.g) / 3;
+    property <length> bw: (root.width - 3 * root.g) / 4;
+    if root.simulated: Badge {
+        x: 0;
+        y: (root.head-h - self.height) / 2;
+        width: 96px * Theme.u;
+        height: 22px * Theme.u;
+    }
+    Text {
+        x: root.simulated ? 104px * Theme.u : 0;
+        y: 0;
+        width: root.width - self.x;
+        height: root.head-h;
+        text: root.status;
+        color: root.simulated ? Theme.accent : Theme.dim;
+        font-size: Theme.t-s;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    for gauge[i] in root.gauges: GaugeTile {
+        x: Math.mod(i, 4) * (root.tw + root.g);
+        y: root.grid-y + Math.floor(i / 4) * (root.th + root.g);
+        width: root.tw;
+        height: root.th;
+        gauge: gauge;
+    }
+    Text {
+        x: 0;
+        y: root.grid-y + root.grid-h + root.g;
+        width: root.width;
+        height: root.line-h;
+        text: root.info;
+        color: Theme.faint;
+        font-size: Theme.t-xs;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 0;
+        y: root.grid-y + root.grid-h + root.g + root.line-h;
+        width: root.width;
+        height: root.line-h;
+        text: root.trip;
+        color: Theme.text;
+        font-size: Theme.t-s;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    for b[i] in [
+        { id: ButtonId.drive, label: "Drive", icon: Icons.gauge },
+        { id: ButtonId.codes, label: "Codes", icon: Icons.warn },
+        { id: ButtonId.log, label: root.log-label, icon: Icons.queue },
+        { id: ButtonId.reset-trip, label: "Reset trip", icon: Icons.repeat },
+    ]: Btn {
+        x: i * (root.bw + root.g);
+        y: root.height - root.button-h;
+        width: root.bw;
+        height: root.button-h;
+        label: b.label;
+        icon: b.icon;
+        primary: i == 0;
+        focused: root.focused == b.id;
+        clicked => { root.clicked(b.id); }
+    }
+
+    // The trouble codes, over the page: read on opening; Clear codes asks for a second press.
+    if root.codes-open: Panel {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        fill: Theme.ground;
+        TouchArea { } // the page under the panel takes no taps
+        CardHead {
+            x: 16px * Theme.u;
+            y: 12px * Theme.u;
+            width: root.width - 32px * Theme.u;
+            text: "TROUBLE CODES";
+            note: root.simulated ? "SIMULATED" : "";
+            note-color: Theme.accent;
+        }
+        Text {
+            x: 16px * Theme.u;
+            y: 44px * Theme.u;
+            width: root.width - 32px * Theme.u;
+            height: root.height - self.y - root.button-h - 56px * Theme.u;
+            text: root.codes-text;
+            color: Theme.text;
+            font-size: Theme.t-l;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+        Text {
+            x: 16px * Theme.u;
+            y: root.height - root.button-h - 50px * Theme.u;
+            width: root.width - 32px * Theme.u;
+            height: 44px * Theme.u;
+            text: root.clear-armed ? "Tap Clear codes again to clear them. This also resets the emission readiness monitors."
+                : "Clear codes erases the stored codes and resets the emission readiness monitors: ignition on, engine off.";
+            color: root.clear-armed ? Theme.accent : Theme.faint;
+            font-size: Theme.t-s;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: bottom;
+        }
+        for b[i] in [
+            { id: ButtonId.read-codes, label: "Read again" },
+            { id: ButtonId.clear-codes, label: root.clear-armed ? "Tap again to clear" : "Clear codes" },
+            { id: ButtonId.codes-back, label: "Back" },
+        ]: Btn {
+            x: i * (root.width + root.g) / 3;
+            y: root.height - root.button-h;
+            width: (root.width - 2 * root.g) / 3;
+            height: root.button-h;
+            label: b.label;
+            primary: i == 1 && root.clear-armed;
+            focused: root.focused == b.id;
+            clicked => { root.clicked(b.id); }
+        }
+    }
+}
+
+// One of the connect flow's two ways: a big target.
+component Option inherits Panel {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> body;
+    in property <string> badge;
+    callback clicked;
+    small: true;
+    behind: Theme.panel;
+    fill: touch.pressed ? Theme.pressed : Theme.raised;
+    property <length> p: 18px * Theme.u;
+    Glyph {
+        x: root.p;
+        y: root.p;
+        width: 40px * Theme.u;
+        height: self.width;
+        source: root.icon;
+        tint: Theme.accent;
+    }
+    if root.badge != "": Label {
+        x: root.width - root.p - self.width;
+        y: root.p;
+        width: root.width - root.p * 2 - 48px * Theme.u;
+        height: 20px * Theme.u;
+        text: root.badge;
+        color: Theme.accent;
+        horizontal-alignment: right;
+    }
+    Text {
+        x: root.p;
+        y: root.p + 52px * Theme.u;
+        width: root.width - root.p * 2;
+        height: 32px * Theme.u;
+        text: root.title;
+        color: Theme.text;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-l;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.p;
+        y: root.p + 88px * Theme.u;
+        width: root.width - root.p * 2;
+        height: root.height - self.y - root.p * 0.5;
+        text: root.body;
+        color: Theme.dim;
+        font-size: Theme.t-s;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// Android Auto's connect flow: choose wireless or a cable, then that way's steps. Wireless pairing opens the
+// pairing window, whose panel (PairPanel) shows the code over this page.
+export component ConnectPage inherits Rectangle {
+    in property <Screen> screen;
+    in property <bool> phone;
+    in property <bool> cert-missing;
+    in property <bool> cert-mismatch;
+    in property <bool> pairing;
+    in property <string> wireless-line;
+    // The wireless side's step: 0 ready, 1 pairing, 2 a code to check, 3 connecting, 4 connected.
+    in property <int> wireless-step;
+    in property <ButtonId> focused;
+    callback clicked(ButtonId);
+    property <length> g: Theme.gap;
+    property <length> p: 22px * Theme.u;
+    property <length> sw: root.width * 32%;
+    property <length> button-h: Theme.tap;
+    property <bool> wired: root.screen == Screen.connect-wired;
+    property <bool> wireless: root.screen == Screen.connect-wireless;
+    property <bool> cert-bad: root.cert-missing || root.cert-mismatch;
+    Steps {
+        x: 0;
+        y: 0;
+        width: root.sw;
+        height: root.height;
+        title: "ANDROID AUTO SETUP";
+        items: root.wired ? ["Cable", "Plug in the phone", "Allow on the phone", "Android Auto"]
+            : root.wireless ? ["Wireless", "Pair by Bluetooth", "Check the code", "Android Auto"]
+            : ["Choose how", "Connect the phone", "Allow or pair", "Android Auto"];
+        current: root.wired ? (root.phone ? 3 : 1) : root.wireless ? min(3, root.wireless-step + 1) : 0;
+        note: root.wireless ? "Wireless needs Bluetooth for the handshake, then the car's Wi-Fi for the video."
+            : "A cable charges the phone and has the lowest delay. Use a data cable, not a charge-only one.";
+    }
+    Panel {
+        x: root.sw + root.g;
+        width: root.width - root.sw - root.g;
+        height: root.height;
+        property <length> iw: self.width - root.p * 2;
+        Text {
+            x: root.p;
+            y: root.p * 0.7;
+            width: parent.iw;
+            height: 40px * Theme.u;
+            text: root.wired ? "Connect with a cable" : root.wireless ? "Connect wirelessly" : "How do you want to connect?";
+            color: Theme.text;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: Theme.t-xl;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: root.p;
+            y: root.p * 0.7 + 40px * Theme.u;
+            width: parent.iw;
+            height: 26px * Theme.u;
+            text: root.wired || root.wireless ? root.wired ? "Your phone runs Android Auto and shows it on this screen." : root.wireless-line
+                : "Android Auto runs on your phone and shows here.";
+            color: Theme.dim;
+            font-size: Theme.t-s;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        // Choose: two big options.
+        property <length> oy: root.p * 0.7 + 78px * Theme.u;
+        property <length> ow: (self.iw - root.g) / 2;
+        property <length> oh: self.height - self.oy - root.p * 0.7;
+        if !root.wired && !root.wireless: Option {
+            x: root.p;
+            y: parent.oy;
+            width: parent.ow;
+            height: parent.oh;
+            icon: Icons.wireless-l;
+            title: "Wireless";
+            body: "Pair once over Bluetooth. It reconnects when you start the car.";
+            badge: "RECOMMENDED";
+            focused: root.focused == ButtonId.connect-wireless;
+            clicked => { root.clicked(ButtonId.connect-wireless); }
+        }
+        if !root.wired && !root.wireless: Option {
+            x: root.p + parent.ow + root.g;
+            y: parent.oy;
+            width: parent.ow;
+            height: parent.oh;
+            icon: Icons.cable-l;
+            title: "USB cable";
+            body: "The lowest delay, and it charges the phone. Use a data cable.";
+            focused: root.focused == ButtonId.connect-wired;
+            clicked => { root.clicked(ButtonId.connect-wired); }
+        }
+        // A way's steps, its state, and its buttons.
+        if root.wired || root.wireless: Text {
+            x: root.p;
+            y: parent.oy;
+            width: parent.iw;
+            height: parent.oh - root.button-h - root.g;
+            text: root.wired
+                ? (root.cert-mismatch ? "Certificate and key don't match. Copy the headunit.key made with headunit.crt to the card's boot partition."
+                    : root.cert-missing ? "No Android Auto certificate. Copy headunit.crt and headunit.key to the card's boot partition."
+                    : "1. Plug the phone into the car's USB port.\n2. Unlock it and allow Android Auto.\n3. Android Auto starts on this screen.")
+                : "1. Tap Pair phone.\n2. On the phone, open Bluetooth and pair with this car.\n3. Check the code matches on both screens.\n4. Android Auto connects over the car's Wi-Fi.";
+            color: root.wired && root.cert-bad ? Theme.warn : Theme.text;
+            font-size: Theme.t-m;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+        if root.wired: Text {
+            x: root.p;
+            y: parent.height - root.button-h - root.p * 0.7;
+            width: parent.iw * 0.6;
+            height: root.button-h;
+            text: root.phone ? "Phone connected" : "Waiting for a phone on USB";
+            color: root.phone ? Theme.ok : Theme.faint;
+            font-family: Theme.label-font;
+            font-size: Theme.t-s;
+            vertical-alignment: center;
+        }
+        if root.wireless: Btn {
+            x: root.p;
+            y: parent.height - root.button-h - root.p * 0.7;
+            width: (parent.iw - root.g) / 2;
+            height: root.button-h;
+            label: "Pair phone";
+            icon: Icons.bluetooth;
+            primary: true;
+            focused: root.focused == ButtonId.pair-phone;
+            clicked => { root.clicked(ButtonId.pair-phone); }
+        }
+        if root.wired || root.wireless: Btn {
+            x: root.p + parent.iw - (parent.iw - root.g) / 2;
+            y: parent.height - root.button-h - root.p * 0.7;
+            width: (parent.iw - root.g) / 2;
+            height: root.button-h;
+            label: "Back";
+            icon: Icons.back;
+            focused: root.focused == ButtonId.back;
+            clicked => { root.clicked(ButtonId.back); }
+        }
+    }
+}
+
+
+// Local video (R163, Task 20, O-13): full screen and transparent over the video plane, which scales the picture to the
+// screen (letterboxed); not a page of the shell, whose rail and bars would cover it. A touch on the bare picture shows the controls
+// (ui::Ui::input: it presses nothing); a touch on the picture outside a control hides them; playing, they hide by
+// themselves after a few seconds. Top: Back, the file's name, Start over (a resumed video), Android Auto (a phone
+// connected). Foot: the seek bar (drag it: the time under the finger shows), then previous file, −10 s, play/pause,
+// +10 s, next file, the audio track and the subtitles. The cue (R155) sits above the controls.
+export component VideoPage inherits Rectangle {
+    in property <bool> controls;
+    in property <string> cue;
+    in property <bool> heavy;
+    in property <bool> start-over;
+    in property <bool> phone;
+    in property <string> title;
+    in property <string> audio;
+    in property <string> subs;
+    in property <string> np-position;
+    in property <string> np-duration;
+    in property <float> np-progress;
+    in property <int> np-total-s;
+    in property <bool> np-paused;
+    in property <ButtonId> focused;
+    callback clicked(ButtonId);
+    callback seek(float);
+    property <length> pad: Theme.pad * 2;
+    property <length> g: Theme.gap;
+    property <length> button-h: Theme.tap;
+    property <length> wide: root.width * 22%;
+    property <length> bar-y: root.height - root.pad - root.button-h;
+    property <length> seek-y: root.bar-y - root.g - root.button-h;
+    property <length> cue-line: root.height / 18;
+    // The picture itself, under the controls: a touch there (not on a control) hides them (`ButtonId.none`).
+    if root.controls: TouchArea {
+        clicked => { root.clicked(ButtonId.none); }
+    }
+    // The cue's width on one line, unwrapped: the backing fits it, up to 90 % of the screen. In a box of its own, so
+    // the measure is no part of the layout.
+    Rectangle {
+        width: 0px;
+        height: 0px;
+        measure := Text {
+            visible: false;
+            text: root.cue;
+            font-size: root.cue-line;
+        }
+    }
+    // Dark bands under the controls, top and foot, so they read over any picture.
+    if root.controls: Rectangle {
+        y: 0;
+        height: root.pad * 2 + root.button-h;
+        background: @linear-gradient(180deg, #000000c0 0%, #00000000 100%);
+    }
+    if root.controls: Rectangle {
+        y: root.seek-y - root.g * 3;
+        height: root.height - self.y;
+        background: @linear-gradient(180deg, #00000000 0%, #000000c8 30%);
+    }
+    if root.cue != "": Rectangle {
+        property <length> line: root.cue-line;
+        x: (root.width - self.width) / 2;
+        y: (root.controls ? root.seek-y - root.g * 4 : root.height * 95%) - self.height;
+        width: min(root.width * 90%, measure.preferred-width + self.line);
+        height: cue.preferred-height + self.line / 2;
+        background: #000000b0;
+        border-radius: self.line / 4;
+        cue := Text {
+            x: parent.line / 2;
+            width: parent.width - parent.line;
+            text: root.cue;
+            color: white;
+            font-size: parent.line;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    if root.heavy: Rectangle {
+        x: root.width * 15%;
+        y: root.pad;
+        width: root.width * 70%;
+        height: root.button-h;
+        background: #000000c0;
+        border-radius: Theme.radius-s;
+        Text {
+            width: 100%;
+            height: 100%;
+            text: "This video is too heavy for the Pi";
+            color: Theme.warn;
+            font-size: Theme.t-l;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    property <length> back-w: root.width * 17%;
+    property <length> aa-x: root.width - root.pad - root.wide;
+    property <length> over-x: (root.controls && root.phone ? root.aa-x - root.g : root.width - root.pad) - root.wide;
+    if root.controls: Btn {
+        x: root.pad;
+        y: root.pad;
+        width: root.back-w;
+        height: root.button-h;
+        label: "Back";
+        icon: Icons.back;
+        focused: root.focused == ButtonId.back;
+        clicked => { root.clicked(ButtonId.back); }
+    }
+    if root.controls: Text {
+        x: root.pad + root.back-w + root.g * 2;
+        y: root.pad;
+        width: (root.start-over ? root.over-x : root.phone ? root.aa-x : root.width - root.pad) - root.g * 2 - self.x;
+        height: root.button-h;
+        text: root.title;
+        color: white;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-l;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.start-over: Btn {
+        x: root.over-x;
+        y: root.pad;
+        width: root.wide;
+        height: root.button-h;
+        label: "Start over";
+        focused: root.focused == ButtonId.start-over;
+        clicked => { root.clicked(ButtonId.start-over); }
+    }
+    if root.controls && root.phone: Btn {
+        x: root.aa-x;
+        y: root.pad;
+        width: root.wide;
+        height: root.button-h;
+        label: "Android Auto";
+        icon: Icons.auto;
+        focused: root.focused == ButtonId.android-auto;
+        clicked => { root.clicked(ButtonId.android-auto); }
+    }
+    if root.controls: SeekBar {
+        x: root.pad;
+        y: root.seek-y;
+        width: root.width - root.pad * 2;
+        height: root.button-h;
+        progress: root.np-progress;
+        position: root.np-position;
+        duration: root.np-duration;
+        total-s: root.np-total-s;
+        focused: root.focused == ButtonId.seek;
+        seek(f) => { root.seek(f); }
+    }
+    property <length> control-w: (root.width - root.pad * 2 - root.g * 6) / 7;
+    property <image> no-icon;
+    if root.controls: Rectangle {
+        x: root.pad;
+        y: root.bar-y;
+        width: root.width - root.pad * 2;
+        height: root.button-h;
+        for c[i] in [
+            { id: ButtonId.prev, label: "", icon: Icons.prev },
+            { id: ButtonId.seek-back, label: "−10 s", icon: root.no-icon },
+            { id: ButtonId.play-pause, label: "", icon: Icons.play },
+            { id: ButtonId.seek-forward, label: "+10 s", icon: root.no-icon },
+            { id: ButtonId.next, label: "", icon: Icons.next },
+            { id: ButtonId.audio-track, label: "Audio", icon: root.no-icon },
+            { id: ButtonId.subtitles, label: "Subtitles", icon: root.no-icon },
+        ]: Btn {
+            x: i * (root.control-w + root.g);
+            width: root.control-w;
+            height: root.button-h;
+            label: c.label;
+            icon: i == 2 && !root.np-paused ? Icons.pause : c.icon;
+            note: i == 5 ? root.audio : i == 6 ? root.subs : "";
+            primary: i == 2;
+            focused: root.focused == c.id;
+            clicked => { root.clicked(c.id); }
+        }
+    }
+}

@@ -1,0 +1,58 @@
+# OneAuto Buildroot image (R70): Pi OS's settings for this firmware (pi-gen stage1 config.txt) and phase 1's fast-boot
+# keys (legacy/image/config.txt.append, same overclock). Files are named explicitly so the firmware does not search for them,
+# and p1 holds only these (genimage.cfg).
+arm_64bit=1
+kernel=Image
+device_tree=bcm2711-rpi-4-b.dtb
+# No initramfs: the SD, squashfs and ext4 drivers are built in.
+auto_initramfs=0
+# vc4-kms-v3d-pi4 is what overlay_map.dtb maps vc4-kms-v3d to on a Pi 4. Its default CMA (508 MiB) is Pi OS's.
+dtoverlay=vc4-kms-v3d-pi4
+# The firmware leaves HDMI to vc4 (m4c-research F1): no framebuffer, so no firmware EDID read and no firmware mode.
+# vc4 turns off any output it finds at bind (vc4_crtc_disable_at_boot), so a firmware mode only cost the monitor a
+# second lock. vc4 detects the monitor itself (HPD, then a DDC probe). Other hdmi_* keys: KMS ignores them (m4-research
+# §1); a monitor vc4 can't see is forced with video=HDMI-A-1:1920x1080@60D in cmdline.txt instead.
+max_framebuffers=0
+disable_fw_kms_setup=1
+# H-1: the firmware leaves HDMI alone; else it held vc4's first bind 0.05-0.8 s (first frame 1.29 or 2.07 s; 1.26-1.30)
+hdmi_ignore_hotplug=1
+disable_overscan=1
+arm_boost=1
+# The 3.5 mm jack (R65).
+dtparam=audio=on
+# No disable-bt or disable-wifi (R111): both chips stay powered for M5's Bluetooth and AP, and no driver binds them
+# before oneauto-wireless loads the radio modules, after the first frame. Bluetooth keeps the PL011, so the dev image's
+# serial console is the mini UART, ttyS0, on GPIO 14/15 (post-image.sh adds enable_uart=1 there, R127).
+# R136: mmcnr, the Wi-Fi chip's SDIO host, is left to its own driver, a module, so it isn't probed during boot
+# (board/oneauto/oneauto-mmcnr.dtso, compiled by post-image.sh).
+dtoverlay=oneauto-mmcnr
+# Power and clock (docs/design/power-clock.md): owner options, off until the parts are fitted. Each one's driver is a module
+# that loads after the first frame (/etc/oneauto/modules).
+# An I2C RTC module (DS3231; ds1307 for a DS1307) on the header's I2C pins, GPIO 2 and 3:
+#dtoverlay=i2c-rtc,ds3231
+# GPIO 3 is also the wake-from-halt pin. For both, the RTC goes on I2C6 (GPIO 22 and 23) instead, with these two:
+#dtoverlay=i2c6
+#dtoverlay=i2c-rtc,ds3231,i2c6
+# drive: the sensors (docs/user/drive-sensors.md): the header's I2C bus 1 for an MPU-6050 IMU (strapped to 0x69, beside an
+# RTC's 0x68) and a DS18B20 probe on GPIO 4 (w1-gpio's default pin). Their drivers are modules loaded after the first
+# frame. A GNSS module on uart5 (GPIO 12 and 13) is the maintainer's option: its PL011 driver is built in, so it would probe
+# during boot; a USB receiver needs no line. (The dev image's boot sector is 511 of its 512 bytes with these.)
+dtparam=i2c_arm=on
+dtoverlay=w1-gpio
+#dtoverlay=uart5
+# A backlight's PWM input on GPIO 18 (the backlight setting "pwm").
+#dtoverlay=pwm,pin=18,func=2
+# An external power board, told that the Pi is off: GPIO 26 driven high at the very end of a power-off.
+#dtoverlay=gpio-poweroff,gpiopin=26
+# Phase 1 (legacy/image/config.txt.append):
+[pi4]
+over_voltage=6
+arm_freq=2000
+gpu_freq=750
+[all]
+disable_splash=1
+boot_delay=0
+camera_auto_detect=0
+display_auto_detect=0
+force_eeprom_read=0
+disable_poe_fan=1

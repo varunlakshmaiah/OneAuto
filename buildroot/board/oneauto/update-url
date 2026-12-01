@@ -1,0 +1,3 @@
+# N-2 (docs/design/ota-design.md D7): the signed index, per image kind ({kind} is car or dev). GitHub's latest-release alias
+# redirects to the newest full release's asset; change this line to move the host.
+https://github.com/varunlakshmaiah/OneAuto/releases/latest/download/oneauto-{kind}.idx

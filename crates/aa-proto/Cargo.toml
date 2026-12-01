@@ -1,0 +1,15 @@
+[package]
+name = "aa-proto"
+description = "Android Auto protobuf definitions for OneAuto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+prost = "0.14"
+
+[build-dependencies]
+prost-build = "0.14"
+protox = "0.9"

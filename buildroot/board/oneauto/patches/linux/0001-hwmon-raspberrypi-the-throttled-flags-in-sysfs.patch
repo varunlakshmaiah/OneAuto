@@ -1,0 +1,46 @@
+From: OneAuto <noreply@oneauto.invalid>
+Subject: [PATCH] hwmon: raspberrypi: the throttled flags in sysfs
+
+S-M3: OneAuto read the firmware's GET_THROTTLED flags through /dev/vcio, which
+passes any property tag to the firmware, one-time-programmable writes included.
+The driver already polls the flags every 2 s (clearing the sticky bits): this
+shows the last value as hwmonN/throttled, read-only, so OneAuto needs no
+mailbox at all.
+---
+--- a/drivers/hwmon/raspberrypi-hwmon.c
++++ b/drivers/hwmon/raspberrypi-hwmon.c
+@@ -97,6 +97,25 @@
+ 	.info = rpi_info,
+ };
+ 
++/*
++ * OneAuto: the firmware's throttling flags as last polled, so that user space
++ * reads them here instead of through the whole firmware mailbox (/dev/vcio).
++ */
++static ssize_t throttled_show(struct device *dev,
++			      struct device_attribute *attr, char *buf)
++{
++	struct rpi_hwmon_data *data = dev_get_drvdata(dev);
++
++	return sysfs_emit(buf, "%#x\n", READ_ONCE(data->last_throttled));
++}
++static DEVICE_ATTR_RO(throttled);
++
++static struct attribute *rpi_hwmon_attrs[] = {
++	&dev_attr_throttled.attr,
++	NULL
++};
++ATTRIBUTE_GROUPS(rpi_hwmon);
++
+ static int rpi_hwmon_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+@@ -113,7 +132,7 @@
+ 	data->hwmon_dev = devm_hwmon_device_register_with_info(dev, "rpi_volt",
+ 							       data,
+ 							       &rpi_chip_info,
+-							       NULL);
++							       rpi_hwmon_groups);
+ 	if (IS_ERR(data->hwmon_dev))
+ 		return PTR_ERR(data->hwmon_dev);
+ 

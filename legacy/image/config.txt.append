@@ -1,0 +1,17 @@
+# --- OneAuto ---
+[pi4]
+over_voltage=6
+arm_freq=2000
+gpu_freq=750
+[all]
+disable_splash=1
+boot_delay=0
+camera_auto_detect=0
+display_auto_detect=0
+force_eeprom_read=0
+disable_poe_fan=1
+kernel=kernel8.img
+device_tree=bcm2711-rpi-4-b.dtb
+# Under KMS, display_auto_detect=0 above is what stops the firmware loading a DSI display's overlay by itself; a DSI
+# touchscreen needs its own dtoverlay= line (e.g. dtoverlay=vc4-kms-dsi-7inch). ignore_lcd=1 is a legacy (non-KMS) key
+# and is not needed. dtparam=audio=off is left out: it removes the 3.5 mm jack, a plausible car audio output.

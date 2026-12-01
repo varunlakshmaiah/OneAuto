@@ -1,0 +1,94 @@
+# R134, R142: every module the kernel has. oneauto-modules loads the plain lines with modprobe after ui-up, in this
+# order, when ui-up says wireless=on and the radio is the access point's (in the dev image, with wireless off or with
+# wifi.txt keeping the radio for the client, R127, just the Wi-Fi ones, for oneauto-wifi).
+# The kernel loads none by itself (an empty modprobe path), so this also names what it would ask for by name:
+# nft_ct, the default RNG's parts and the rest of Bluetooth pairing's crypto, RFCOMM, and brcmfmac's CYW part (the
+# 43455's vendor code). modprobe adds each one's dependencies from modules.dep, but not what a module's init asks for
+# by name, so the order matters: jitterentropy_rng's init needs sha3-256 (sha3_generic), the default RNG (drbg) needs
+# it and sha512, and ECDH the RNG. mmcnr's host comes last, after the CYW part, so the Wi-Fi chip never probes before
+# its vendor code is in (R136). A "!" line is built but not loaded from this list: the storage set, which
+# oneauto-modules loads by name before the radios (M6, R142, R143, R164: exfat, ntfs3, sd_mod, uas, usb-storage, which
+# bring in scsi_mod and scsi_common), and ones never loaded: Kconfig needs IPv6 for the inet table, but the firewall doesn't
+# (R121), and the 43455 uses neither other vendor part.
+# tools/br.sh check-kernel checks that these are exactly the kernel's modules.
+nfnetlink
+nf_tables
+nf_defrag_ipv4
+nf_defrag_ipv6
+nf_conntrack
+nft_ct
+sha3_generic
+sha512
+jitterentropy_rng
+drbg
+ecc
+ecdh_generic
+cmac
+bluetooth
+rfcomm
+btbcm
+hci_uart
+cfg80211
+brcmutil
+brcmfmac
+brcmfmac-cyw
+bcm2835-mmc
+!brcmfmac-wcc
+!brcmfmac-bca
+!ipv6
+!libsha1
+!exfat
+!ntfs3
+!scsi_common
+!scsi_mod
+!sd_mod
+!uas
+!usb-storage
+# docs/design/power-clock.md: the clock's and the backlight's, built but not loaded from this list, which loads only with
+# wireless on: oneauto-modules loads them by name, whatever the wireless setting, before it locks module loading, in
+# this order: the header's I2C host and the RTC driver (DS3231 and DS1307; its regmap-i2c is built in), then the PWM
+# block. It starts oneauto-power after them.
+!i2c-bcm2835
+!rtc-ds1307
+!pwm-bcm2835
+# The Vehicle screen's USB serial OBD-II adapters (tier 3): built but not loaded from this list, which loads only with
+# wireless on: oneauto-modules loads them by name after the power set, whatever the wireless setting, before it locks
+# module loading; they bind only to an adapter plugged in. mdev.conf gives their ttyUSB and ttyACM nodes to oneauto.
+!usbserial
+!ftdi_sio
+!ch341
+!cp210x
+!pl2303
+!cdc-acm
+# drive: the sensors' buses (tier 3): built but not loaded from this list: oneauto-modules loads them by name after the
+# OBD set, whatever the wireless setting, before it locks module loading. i2c-dev's node for bus 1 alone is the
+# sensor process's (mdev.conf); the 1-Wire master binds only with config.txt's w1-gpio line (GPIO 4).
+!i2c-dev
+!wire
+!w1-gpio
+!w1_therm
+# Local video's HEVC block (M6, R153, tier 3): built but not loaded from this list: oneauto-modules loads it by name
+# after the OBD set, whatever the wireless setting, before it locks module loading.
+!rpi-hevc-dec
+# 0.12 (f-install): the reverse camera's USB capture (tier 3): built but not loaded from this list: oneauto-modules loads
+# them by name after the sensor set, whatever the wireless setting, before it locks module loading; they bind only to a
+# camera or capture stick plugged in. em28xx asks for its decoder and tuner by name, which the kernel can't load by
+# itself (R134), so saa7115 and tuner are loaded with it.
+!videobuf2_vmalloc
+!uvc
+!uvcvideo
+!usbtv
+!tveeprom
+!em28xx
+!em28xx_v4l
+!saa7115
+!tuner
+!stk1160
+# 0.12 (f-vehnet): CAN (tier 3): built but not loaded from this list: oneauto-modules loads them by name after the
+# camera set, before it locks module loading. spi-bcm2835 and mcp251x bind only when oneauto-canup applies the CAN HAT's
+# overlay (OneAuto's first CAN request).
+!can
+!can_raw
+!can_dev
+!spi_bcm2835
+!mcp251x

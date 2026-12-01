@@ -1,0 +1,40 @@
+VERSION "OneAuto's invented test car: no real car's identifiers or scaling. For the tests and the simulator only."
+
+NS_ :
+
+BS_:
+
+BU_: ECU BCM IPC
+
+BO_ 128 STEERING: 8 ECU
+ SG_ SteeringAngle : 0|16@1- (0.1,0) [-900|900] "deg" Vector__XXX
+ SG_ Alive : 56|4@1+ (1,0) [0|15] "" Vector__XXX
+
+BO_ 512 WHEEL_SPEEDS: 8 ECU
+ SG_ WheelFL : 7|16@0+ (0.01,0) [0|655.35] "km/h" Vector__XXX
+ SG_ WheelFR : 23|16@0+ (0.01,0) [0|655.35] "km/h" Vector__XXX
+ SG_ WheelRL : 39|16@0+ (0.01,0) [0|655.35] "km/h" Vector__XXX
+ SG_ WheelRR : 55|16@0+ (0.01,0) [0|655.35] "km/h" Vector__XXX
+
+BO_ 784 BODY: 2 BCM
+ SG_ DoorFL : 0|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ DoorFR : 1|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ DoorRL : 2|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ DoorRR : 3|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ Boot : 4|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ Lights : 8|1@1+ (1,0) [0|1] "" Vector__XXX
+
+BO_ 800 CLUSTER: 4 IPC
+ SG_ FuelLevel : 0|8@1+ (0.5,0) [0|100] "%" Vector__XXX
+ SG_ AmbientTemp : 8|8@1+ (0.5,-40) [-40|87.5] "degC" Vector__XXX
+
+BO_ 816 ENGINE_MUX: 2 ECU
+ SG_ Page M : 0|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ OilTemp m0 : 8|8@1+ (1,-40) [-40|215] "degC" Vector__XXX
+ SG_ CoolantTemp m1 : 8|8@1+ (1,-40) [-40|215] "degC" Vector__XXX
+
+BO_ 240 NOISE: 3 ECU
+ SG_ Counter : 0|4@1+ (1,0) [0|15] "" Vector__XXX
+ SG_ Checksum : 16|8@1+ (1,0) [0|255] "" Vector__XXX
+
+CM_ BO_ 240 "An alive counter and a checksum: what the sniffer's ranking must not take for a signal.";

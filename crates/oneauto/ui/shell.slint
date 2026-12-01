@@ -1,0 +1,361 @@
+// The shell (w2-ui-shell, R114): the app rail on the left, the status bar along the top, the bottom bar under the page.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId, StatusSlot } from "types.slint";
+import { Live } from "live.slint";
+import { Panel, Glyph, Key, Label, ShiftLights } from "parts.slint";
+
+// R114: Home, Android Auto, Media, Phone, the one pinnable slot (an app of the registry, Vehicle by default), Apps,
+// and the voice key (the phone's Assistant). `collapsed` (a map-class page): the icons alone, in a narrower rail.
+export component Rail inherits Panel {
+    // Which of the first six is the page shown: 0 Home ... 4 the pinned app, 5 Apps, -1 none.
+    in property <int> active;
+    in property <ButtonId> focus-id;
+    in property <image> pinned-icon;
+    in property <string> pinned-name;
+    in property <bool> collapsed;
+    // b2-split: Android Auto inside the shell: its key is Full (the projection on the whole screen for now).
+    in property <bool> full-key;
+    callback clicked(ButtonId);
+    property <length> slot: root.height / 7;
+    for item[i] in [
+        { id: ButtonId.rail-home, icon: Icons.home, caption: "Home" },
+        { id: ButtonId.rail-auto, icon: root.full-key ? Icons.expand : Icons.auto, caption: root.full-key ? "Full" : "Auto" },
+        { id: ButtonId.rail-media, icon: Icons.media, caption: "Media" },
+        { id: ButtonId.rail-phone, icon: Icons.phone, caption: "Phone" },
+        { id: ButtonId.rail-pinned, icon: root.pinned-icon, caption: root.pinned-name },
+        { id: ButtonId.rail-apps, icon: Icons.apps, caption: "Apps" },
+        { id: ButtonId.voice, icon: Icons.voice, caption: "Voice" },
+    ]: Key {
+        x: 0;
+        y: i * root.slot;
+        width: root.width;
+        height: root.slot;
+        inset: (root.collapsed ? 6px : 8px) * Theme.u;
+        glyph: 28px * Theme.u;
+        icon: item.icon;
+        caption: root.collapsed ? "" : item.caption;
+        // The voice key is always lit: a round accent button (OneAuto) or an accent key (Race).
+        active: i == root.active || i == 6;
+        round: i == 6;
+        focused: root.focus-id == item.id;
+        clicked => { root.clicked(item.id); }
+    }
+}
+
+// The small wordmark in the status bar.
+component SmallMark inherits HorizontalLayout {
+    in property <length> size;
+    alignment: center;
+    Text {
+        text: "One";
+        color: Theme.text;
+        font-family: "Chakra Petch";
+        font-weight: 700;
+        font-size: root.size;
+        vertical-alignment: center;
+    }
+    Text {
+        text: "Auto";
+        color: #FFB020;
+        font-family: "Chakra Petch";
+        font-weight: 700;
+        font-size: root.size;
+        vertical-alignment: center;
+    }
+}
+
+// The time and date; the page's name, or on Home the wordmark (OneAuto) or the shift lights (Race); the slots of the
+// features there are (GPS, radio, vehicle data, a call); the phone's links, its name where there is room, and where
+// the audio goes. One row: the middle gives way first, so the names keep their length (R114 item 8). A long press on
+// the clock opens Settings; nothing else here is a target.
+export component StatusBar inherits Rectangle {
+    in property <string> clock;
+    // w1-sys: false while the clock has no reliable source: a small "?" after the time.
+    in property <bool> clock-verified: true;
+    in property <string> date;
+    in property <string> title;
+    in property <string> phone;
+    in property <string> audio;
+    // w1-dsp: "Bit-perfect" (the good colour) or "DSP" (the accent) after the audio's name; empty: nothing shown.
+    in property <string> audio-mode;
+    in property <[StatusSlot]> slots;
+    // Each link: 0 off, 1 on, 2 in use.
+    in property <int> usb;
+    in property <int> wireless;
+    in property <int> bluetooth;
+    in property <int> wifi;
+    // N-1: Wi-Fi internet's client link (0: off, no icon).
+    in property <int> internet;
+    in property <int> lights;
+    // The clock pressed (true) and let go (false): ui::Ui times the hold.
+    callback clock-held(bool);
+    property <length> icon: 20px * Theme.u;
+    property <bool> roomy: root.width > 740px * Theme.u;
+    pure function tint(state: int) -> color {
+        return state == 2 ? Theme.accent : state == 1 ? Theme.dim : Theme.off;
+    }
+    row := HorizontalLayout {
+        x: 4px * Theme.u;
+        y: 0;
+        width: root.width - 8px * Theme.u;
+        height: root.height;
+        spacing: 10px * Theme.u;
+        HorizontalLayout {
+            spacing: 2px * Theme.u;
+            Text {
+                text: root.clock;
+                color: Theme.text;
+                font-family: Theme.data-font;
+                font-weight: Theme.race ? 700 : 600;
+                font-size: root.height * 0.66;
+                vertical-alignment: center;
+            }
+            // A "?", not a dimmed time: it reads at a glance whatever the theme or the light, and the digits keep their
+            // contrast, since a saved time after a short stop is often right.
+            if !root.clock-verified: Text {
+                text: "?";
+                color: Theme.dim;
+                font-family: Theme.data-font;
+                font-weight: 700;
+                font-size: root.height * 0.4;
+                vertical-alignment: top;
+            }
+        }
+        Text {
+            text: root.date;
+            color: Theme.faint;
+            font-family: Theme.label-font;
+            font-size: Theme.t-s;
+            vertical-alignment: center;
+        }
+        middle := Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0;
+            if root.title != "": Text {
+                width: parent.width;
+                height: parent.height;
+                text: Theme.race ? "/ " + root.title.to-uppercase() : root.title;
+                color: Theme.race ? Theme.accent : Theme.text;
+                font-family: Theme.race ? Theme.label-font : Theme.head-font;
+                font-weight: Theme.race ? 400 : 600;
+                font-size: Theme.race ? Theme.t-s : Theme.t-m;
+                letter-spacing: Theme.race ? 2px * Theme.u : 0px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            // O-19: only where it fits whole (about 4.1 of its size wide): with a long phone name and its battery the
+            // middle gives way, and the mark ran under the links' icons on the maintainer's 1920x1080 screen.
+            if root.title == "" && !Theme.race && parent.width >= root.height * 0.42 * 4.3: SmallMark {
+                width: parent.width;
+                height: parent.height;
+                size: root.height * 0.42;
+            }
+            if root.title == "" && Theme.race: ShiftLights {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: min(parent.width, 12 * 13px * Theme.u);
+                height: 8px * Theme.u;
+                small: true;
+                lit: root.lights;
+            }
+        }
+        for slot in root.slots: HorizontalLayout {
+            spacing: 4px * Theme.u;
+            Glyph {
+                width: root.icon;
+                source: slot.icon;
+                tint: slot.ok ? Theme.ok : Theme.dim;
+            }
+            Text {
+                text: slot.text;
+                color: slot.ok ? Theme.ok : Theme.dim;
+                font-family: Theme.label-font;
+                font-size: Theme.t-s;
+                vertical-alignment: center;
+            }
+        }
+        for state[i] in [root.usb, root.wireless, root.bluetooth, root.wifi]: Glyph {
+            width: root.icon;
+            source: i == 0 ? Icons.usb : i == 1 ? Icons.wireless : i == 2 ? Icons.bluetooth : Icons.wifi;
+            tint: root.tint(state);
+        }
+        if root.internet > 0: Glyph {
+            width: root.icon;
+            source: Icons.globe;
+            tint: root.tint(root.internet);
+        }
+        // The phone's name where the bar has room for it (Home's Phone card and the Phone page always have it).
+        if root.phone != "" && root.roomy: Text {
+            text: root.phone;
+            color: Theme.dim;
+            font-family: Theme.label-font;
+            font-size: Theme.t-s;
+            vertical-alignment: center;
+        }
+        Glyph {
+            width: 22px * Theme.u;
+            source: Icons.speaker;
+            tint: Theme.faint;
+        }
+        // w1-dsp: where the bar has no room for "Bit-perfect" too (as for the phone's name), the card's name says it in
+        // the good colour; "DSP" is short and always shows.
+        Text {
+            text: root.audio;
+            color: root.audio-mode == "Bit-perfect" && !root.roomy ? Theme.ok : Theme.dim;
+            font-family: Theme.label-font;
+            font-size: Theme.t-s;
+            vertical-alignment: center;
+        }
+        if root.audio-mode == "DSP" || (root.audio-mode != "" && root.roomy): Text {
+            text: Theme.race ? root.audio-mode.to-uppercase() : root.audio-mode;
+            color: root.audio-mode == "DSP" ? Theme.accent : Theme.ok;
+            font-family: Theme.label-font;
+            font-weight: Theme.label-weight;
+            font-size: Theme.t-s;
+            vertical-alignment: center;
+        }
+    }
+    // The long press: over the clock and the date, from the screen's top to the page's.
+    TouchArea {
+        x: 0;
+        y: -Theme.pad;
+        width: row.x + middle.x;
+        height: root.height + Theme.pad + Theme.gap;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.clock-held(true);
+            } else if e.kind == PointerEventKind.up {
+                root.clock-held(false);
+            }
+        }
+    }
+}
+// The volume (down, the level, up), the audio source, and the quick toggles: day/night and mute. No climate:
+// the maintainer's car has manual AC.
+export component BottomBar inherits Panel {
+    in property <int> volume;
+    in property <bool> muted;
+    in property <bool> night;
+    in property <string> source;
+    in property <string> source-note;
+    in property <ButtonId> focus-id;
+    callback clicked(ButtonId);
+    property <length> key: max(Theme.tap, root.height);
+    // With music to drive, its three keys sit before day/night, and the level and the source text make room.
+    property <bool> controls: Live.media-target != 0;
+    property <length> level-w: (root.controls ? 80px : 150px) * Theme.u;
+    property <length> controls-w: root.controls ? root.key * 3 + 8px * Theme.u : 0px;
+    property <int> lit: root.muted ? 0 : Math.round(root.volume / 10);
+    Key {
+        x: 4px * Theme.u;
+        width: root.key;
+        height: root.height;
+        icon: Icons.minus;
+        glyph: 24px * Theme.u;
+        tint: Theme.text;
+        focused: root.focus-id == ButtonId.vol-down;
+        clicked => { root.clicked(ButtonId.vol-down); }
+    }
+    // The level: ten bars, filled to the volume; none while muted.
+    Rectangle {
+        x: 4px * Theme.u + root.key + 6px * Theme.u;
+        width: root.level-w;
+        height: root.height;
+        for i in 10: Rectangle {
+            x: i * root.level-w / 10;
+            y: (parent.height - self.height) / 2 + (Theme.race ? 0px : (9 - i) * 1.2px * Theme.u);
+            width: root.level-w / 10 - 3px * Theme.u;
+            height: Theme.race ? 14px * Theme.u : 12px * Theme.u + i * 2.4px * Theme.u;
+            border-radius: Theme.race ? 0px : 2px * Theme.u;
+            background: i < root.lit ? (Theme.race && i >= 8 ? #FF3B30 : Theme.race && i >= 6 ? #FFB020 : Theme.race ? Theme.text : Theme.accent) : Theme.off;
+        }
+    }
+    Key {
+        x: 4px * Theme.u + root.key + 12px * Theme.u + root.level-w;
+        width: root.key;
+        height: root.height;
+        icon: Icons.plus;
+        glyph: 24px * Theme.u;
+        tint: Theme.text;
+        focused: root.focus-id == ButtonId.vol-up;
+        clicked => { root.clicked(ButtonId.vol-up); }
+    }
+    property <length> source-x: 4px * Theme.u + root.key * 2 + 24px * Theme.u + root.level-w;
+    if !root.controls: Glyph {
+        x: root.source-x;
+        y: (root.height - self.height) / 2;
+        width: root.muted ? 24px * Theme.u : 22px * Theme.u;
+        height: self.width;
+        source: root.muted ? Icons.mute : Icons.speaker;
+        tint: root.muted ? Theme.accent : Theme.faint;
+    }
+    property <length> text-x: root.source-x + (root.controls ? 0px : 32px * Theme.u);
+    Text {
+        x: root.text-x;
+        y: root.source-note == "" ? root.height * 30% : root.height * 14%;
+        width: root.width - self.x - root.key * 2 - 16px * Theme.u - root.controls-w;
+        height: root.height * 40%;
+        text: root.muted ? "Muted" : root.source;
+        color: Theme.text;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-m;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.text-x;
+        y: root.height * 50%;
+        width: root.width - self.x - root.key * 2 - 16px * Theme.u - root.controls-w;
+        height: root.height * 36%;
+        text: root.source-note;
+        color: Theme.faint;
+        font-family: Theme.label-font;
+        font-size: Theme.t-xs;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.controls: Rectangle {
+        x: root.width - root.key * 5 - 12px * Theme.u;
+        width: root.key * 3;
+        height: root.height;
+        for c[i] in [
+            { id: ButtonId.bar-prev, icon: Icons.prev },
+            { id: ButtonId.bar-play, icon: Icons.play },
+            { id: ButtonId.bar-next, icon: Icons.next },
+        ]: Key {
+            x: i * root.key;
+            width: root.key;
+            height: root.height;
+            icon: i == 1 && Live.media-playing ? Icons.pause : c.icon;
+            glyph: 24px * Theme.u;
+            tint: Theme.text;
+            focused: root.focus-id == c.id;
+            clicked => { root.clicked(c.id); }
+        }
+    }
+    Key {
+        x: root.width - root.key * 2 - 4px * Theme.u;
+        width: root.key;
+        height: root.height;
+        icon: root.night ? Icons.moon : Icons.sun;
+        glyph: 24px * Theme.u;
+        tint: Theme.text;
+        focused: root.focus-id == ButtonId.day-night;
+        clicked => { root.clicked(ButtonId.day-night); }
+    }
+    Key {
+        x: root.width - root.key - 4px * Theme.u;
+        width: root.key;
+        height: root.height;
+        icon: Icons.mute;
+        glyph: 24px * Theme.u;
+        tint: Theme.text;
+        active: root.muted;
+        round: false;
+        focused: root.focus-id == ButtonId.mute;
+        clicked => { root.clicked(ButtonId.mute); }
+    }
+}

@@ -1,0 +1,554 @@
+# Changelog
+
+## v0.12.1 — 1 December 2026
+
+First public release. Same features as 0.12.0; the tree is prepared for publication: documents reorganised under
+`docs/` (user, dev, protocol, design with ADRs, security, research), internal working notes removed, the Raspberry Pi
+OS path moved to `legacy/`, test fixtures regenerated with documented recipes, attribution for LIVI and aasdk in
+`NOTICE`, and README, SECURITY, CONTRIBUTING, CODE_OF_CONDUCT and GitHub templates added.
+
+## v0.12.0 — 1 December 2026
+
+0.12.0-pre1's six features, with every finding of the security review of them dealt with, the map reader and the
+Bluetooth music decoder in their own restricted processes, and a batch of small gaps. Verified on the maintainer's Pi
+(dev image, over-the-air from 0.12.0-pre1, build 2359149): boot, first frame 1.33 s, Bluetooth music's SBC and AAC
+endpoints registered. The new features themselves are still software-only until their parts arrive.
+
+### Security (`docs/security/review-0.12.0-new-features.md`)
+- **C1:** only the CAN interface named in `oneauto-canbus.txt` on the boot partition may ever transmit; with no file
+  every interface is listen-only. OneAuto and the network helper can no longer open CAN sockets.
+- **H1:** root's helpers never write, chown or chmod below a directory a restricted user owns.
+- **M1:** an ignition reading that is missing counts as off after 60 s; root's own backstop (opt-in,
+  `oneauto-ignition.txt` on the boot partition) powers off after 2 hours with the ignition off.
+- **M2–M4:** reverse view and channel choices never taken from untrusted sources while driving; a puncture alert needs
+  two low readings 30 s apart; every time source is checked against the last trusted time.
+- **M5:** Bluetooth music (RTP, SBC, AAC) decodes in `oneauto-btaudio` (own user, memory and descriptor limits, no
+  files, no exec, a watchdog). Local files' AAC and opt-in mSBC calls still decode in OneAuto.
+- **L1:** map files are read and decoded in `oneauto-maps` (own user, no network, bounded). **L2–L8** fixed.
+
+### Added and changed
+- Each USB serial port's role (automatic, mesh radio, OBD-II) under Devices, so CH340 mesh boards work.
+- Map: a drag moves the last picture; GPX tracks are kept on the data partition, with an optional copy to a USB drive.
+- Messenger: Share my position saved; mesh nodes on the Map without opening Messages; a Home card for unread messages.
+- The voice assistant pauses the radio; Drive tiles for doors, parking sensors, steering and wheel speeds; media search
+  grouped under headings, Recently played, covers in Folders.
+- Canbox keys act only once taught, at most 5 presses a second, never Select on security pages.
+- Flaky timing tests made robust; clippy clean for `oneauto`. Tests: 1688 passed, 26 shell suites.
+
+### Maintainer decisions (1 December 2026)
+- Dev image in the car until the repository is public; one RTL-SDR; the unit does not announce itself for call history.
+
+## v0.12.0-pre1 — 1 December 2026, six features merged (software only: nothing hardware-verified)
+
+The final feature push's six branches, merged into `int` and joined; every feature is tested against simulators,
+fixtures and fakes. The image changes they need are written or listed, not built: CHANGELOG.md is
+the one check list for the next image build, and the hardware checks in the order parts arrive.
+
+### Added
+- **Reverse camera, in-dash display and installation** (`f-install`): the reverse camera (`oneauto-camera`) and the
+  Camera app; display mode and touch calibration; ignition, power latch and the amplifier; held and double-pressed
+  keys; the network helper's hardening (M1, L1, L2, L3); soak tools and the support bundle; dropbear's limits.
+- **Vehicle networks** (`f-vehnet`): the CAN process (`oneauto-can`, listen-only on the car's buses), a DBC subset,
+  the live sniffer, the private sensor bus, the canbox reader (Raise, HiWorld), OBD freeze frame and identifier table,
+  learnt gear ratios, Oil, Oil pressure and EGT tiles.
+- **Bluetooth music** (`f-btmusic`): A2DP sink with SBC and AAC, AVRCP and absolute volume, the Phone page's
+  "Use for music", mSBC falling back to CVSD.
+- **Mesh messenger** (`f-mesh`): `oneauto-mesh` (Meshtastic), the Messages app, SOS, the alert strip.
+- **Offline map** (`f-maps`): `oneauto-maps` (PMTiles raster), the Map app, places, the drive's track, GPX, layers.
+- **Radio** (`f-radio`): `oneauto-radio` (the RTL-SDR's one owner: tyres, FM with RDS, AM and shortwave, spectrum,
+  calibration, pause and record, general coverage), the Radio page and the Emergency app.
+
+### Joined at the merge
+- Mesh nodes and the radio's aircraft and ships are the Map page's layers; the canbox's reverse shows the reverse
+  camera; the radio is one more source under the music arbiter's rule (the newest to start has the music: local,
+  Android Auto, Bluetooth, radio); the clock from RDS is the lowest source, held to the network time's bounds.
+- Renumbered: the mesh's power request is `n` (`m` is the amplifier's), the radio user is 1011 (the mesh has 1010).
+- Radio recordings are capped at 24 MiB together while they live on the data partition.
+
+## v0.11.0 — 1 December 2026
+
+The first release on `main` since 0.6.0. It gathers 0.7 to 0.11.0-pre2: see the entries below for each.
+
+**Verified on the maintainer's Pi (dev image):** boot (first frame about 1.28 s after the kernel starts), wired and
+wireless Android Auto inside the UI, calls, local music and video, the media library, the watchdog and safe mode,
+and over-the-air updates (install, trial, confirm, and fallback after a crash, a power cut and a hang).
+
+**In this release but not yet verified on hardware:** the Drive displays against real sensors, the Devices page's
+detection of real devices, tyre sensors over the RTL-SDR, joining a Wi-Fi network with the rebuilt hotspot hand-over,
+the External DSP output profile with the maintainer's amplifier, OBD-II with a real adapter, and the whole car image
+(it has only run in the emulator). The maintainer's re-test of the two fix rounds is also still open.
+
+**Known open items:** security review findings M1 (in part), L1, L2 and L3; a Wi-Fi network on a radar channel
+(52–144) can't be joined; freeze-frame fault data; SSH on the dev image stalls for some minutes after a large file
+copy (cause unknown).
+
+## v0.11.0-pre2 — 1 December 2026, Devices: detect and add the hardware (hardware checks pending)
+
+### Added
+- **Settings › Vehicle › Devices** (also from the Drive Sensors view). There is one row for each kind of device:
+  OBD-II adapter, motion sensor, GNSS, temperature probes, tyre sensors (RTL-SDR), clock module, ignition and power
+  latch, reverse and lights inputs, sound devices, control knob, and analogue inputs (ADS1115). Each row shows its
+  state and why.
+  - **Detect hardware** probes each device in turn, by reads alone. **Add all found** adds what it found, and the
+    summary says what still needs one more step. Running it again never removes or resets anything.
+  - Each device has a panel with its live values, settings and calibration. What is added starts by itself at every
+    start, after the first frame.
+  - Connect at start is the OBD-II adapter's Add now.
+- **rtl_433** and **librtlsdr**, the rtl-sdr-blog fork's newest release (V1.4.0: V3, V4 with the R828D, V4L with the R828S), are in the image. The
+  tyre pairing lists each sensor heard with its protocol and pressure. Tyre units (bar, kPa, psi) are a setting.
+- **Run-time bring-up by root:**
+  - The clock module's driver: `new_device`. It is read at start and written when GNSS sets the clock.
+  - The GNSS module's UART5: a configfs overlay. To verify on the Pi.
+  - The GPIO inputs and outputs: sysfs.
+  - None of this needs a config.txt line.
+- **The ignition, wired:** the power machine follows a GPIO input once it is added. After a clean power-off, the
+  keep-power and amplifier outputs are released (inittab). With nothing added, the simulated input works as before.
+- **New channels:** `body.ignition`, `body.reverse`, `body.lights`, `cabin.temp_c`, `analog.0` to `analog.3` (named and
+  scaled by the maintainer, shown as Engine tiles), `fuel.level_pct` (PID 0x2F) and `fuel.left_l` (estimated, with
+  Fill-up).
+- The lights input can switch the day and night brightness.
+- `docs/user/pi4-pin-plan.md`: the header, USB, HDMI and camera plan. `hardware/knob-pico/`: CircuitPython firmware for a
+  Pico knob (untested).
+
+### Changed
+- The tyre tiles' pressures fill their cells, and the Track day note fits.
+
+## v0.11.0-pre1 — 1 December 2026, the Drive displays (hardware checks pending)
+
+### Added
+- **The Drive displays** (docs/user/drive-sensors.md, the canvas "OneAuto Drive displays"). The Drive page has seven
+  views: Main (the rpm bar, the gear and speed, six tiles including the four tyres, the trip), Touring, Engine (only
+  what this diesel reports), Diagnostics (the codes, with Clear on a second press), Track day (the friction circle
+  with peak hold, and a lap timer whose line is set by "Mark here", with best, last and the delta to best), Night and
+  Sensors. A swipe or the strip's keys change the view. It opens from Vehicle and from Apps.
+- **One store of named channels** that the OBD-II telemetry, the sensor process and the demo publish to. Each value
+  is fresh, stale (dimmed, with its age) or absent: an absent tile collapses or a substitute takes its place, never a
+  zero. The gear comes from speed and engine speed against a ratio table (a setting; its defaults still need
+  calibrating on the car).
+- **Alerts:** a strip (tier 1), a block for 2.5 s (tier 2), and a takeover until Acknowledge (tier 3). They come from
+  coolant, battery voltage, tyre pressure and a new fault code, with thresholds in Settings › Vehicle › Drive displays
+  and a "Test alert" row. A ringing call and Android Auto outrank the strip and the block. The takeover leaves the
+  projection.
+- **A demo drive** (Settings › Vehicle › Drive displays): a synthetic drive through every channel, with tyres,
+  G-forces and a timed lap.
+- **The sensor process** `oneauto-sensors` (uid `sensors`, sandboxed, started by root on the first Drive view). It
+  reads an MPU-6050 IMU on I2C bus 1, NMEA GNSS on a UART or a u-blox USB receiver (and sets the clock once from a
+  good fix, through root), a DS18B20 on 1-Wire, and, later, TPMS through rtl_433. Each sensor has a simulator and is
+  found with no setting. Its state shows on the Sensors view and on Diagnostics.
+
+### Changed
+- The UI draws only the regions that changed in the last two frames (Slint's swapped buffers over the display's two
+  UI buffers). It draws a whole frame only for a blank buffer or after a failed commit.
+- config.txt turns on I2C bus 1 and the 1-Wire bus on GPIO 4. Their drivers are late modules.
+
+## v0.9.0-rc1 — 30 November 2026, hardware verification pending
+
+The four wave branches merged into one release: w1-sys (0.9.0-pre2, below: the 2 GiB A/B-ready layout, `dev-push
+--image`, the backlight row, the clock's "?"), w1-dsp (the audio DSP and Settings › Sound's pages, in 0.9.0-pre1's list
+below), w1-lib and w1-calls. **This flash moves the music drive and resets the data partition: copy the music off,
+pair the phone again** (docs/user/install.md, "0.9.0-rc1: read this before you flash"). Cards must be 8 GB or larger.
+
+### Added
+- **Bluetooth hands-free calls** (w1-calls): the incoming-call panel on the overlay layer, over every screen (the
+  projection and a local video included); the call card, a keypad with tones in a call, the Phone page's tabs
+  (Phones, Keypad, Recents over CPBR); call audio over the controller's SCO route (the board overlay's RB1 property);
+  local music or video paused for a call and played again after it. Narrowband (CVSD) only: `libsbc` is in no image.
+- **The media library** (w1-lib): Artists, Albums, Songs, Videos, Playlists and Search tabs, built at the first use
+  (tier 3); local album art on Home's Now Playing card and beside the projection; the on-screen keyboard (with a
+  symbols layer); saved playlists (Save the queue, Play, Delete).
+
+### Changed
+- **A call goes around the DSP**: the DSP is media's; a call's samples are added after the stage.
+- The pairing fixes (w1-calls): a phone that refuses the car's bond is no longer paged into a lockout; its row says to
+  remove OneAuto on the phone and pair again; Forget and a new bond clear old state; a pairing that never finishes says so.
+- "p3" in the code and docs is "the data partition" now; the crate `oneauto-p3` is `oneauto-data`.
+
+### Fixed
+- Local H.264 video showed no picture (its plain NV12 frames are hardware frames).
+- **A phone whose sessions keep failing no longer makes the watchdog reset the Pi** (bug audit C1): the back-off
+  between failed sessions grows to 30 s, the session loop's whole watchdog limit, so a missing or rejected certificate
+  or an unanswered consent dialog reset the head unit every 1.5–2 minutes. The wait is idle for the watchdog now.
+
+## v0.9.0-pre2 (w1-sys) — 29 November 2026, not released on its own
+
+**One re-flash, and the music on the card goes with it** (copy it off first): the card's layout changes once, for
+good (ruling R116). From then on a re-flash keeps the music again, and updates never need one for room.
+
+### Changed
+- **The card layout (R116):** two 2 GiB system slots (root A in use, root B for the coming A/B updates), a 128 MiB
+  data partition, and the music drive from 4300 MiB to the card's end (less its last MiB, which Raspberry Pi Imager
+  zeroes). MBR: p1 boot (4–68 MiB), p2 an extended partition holding p5 data and p6 root A, p3 root B, p4 media.
+  The image file still ends after the system (about 236 MiB), so flashing is as quick as before. Cards must be 8 GB
+  or larger; on a smaller one the Pi boots but makes no music drive, and says so on the Media screen.
+- The data partition mounts by device, not by label, so the boot probes no other partition.
+- The storage helper knows the new table, never reads the old music drive's place (inside root A now), and leaves
+  the EBRs and the card's last MiB alone.
+
+### Added
+- **`tools/dev-push.sh --image DIR [--boot]`**: a whole dev build over the network, written over the running system
+  (found on the Pi, size-checked), checked on the Pi before writing, read back before the reboot, and checked again
+  after it; `--boot` also writes the kernel, device tree, overlays and `config.txt`, keeping the card's `root=` and
+  never touching your files on the boot partition. A dropped connection says `connection lost; nothing was written`.
+- **Settings › Display › Backlight**: the software dim or PWM on GPIO 18. To keep Display's rows at R114's 64 px,
+  **Android Auto layout moves to Settings › Media**, beside Video and DPI, the other two that shape the phone's picture.
+- **The status bar's clock** gets a small `?` while no reliable source (an RTC, the network, the phone) has set it.
+
+## v0.9.0-pre1 (stage A integration) — 29 November 2026, hardware verification pending
+
+Wireless Android Auto (M5, through 0.7.0-pre3's access-point and reconnect fixes), M6 Phase 1's local music (0.8.0, below) and five
+wave-2 modules in one tree, built and tested in QEMU on the x86_64 server. Nothing here has run on the Pi yet; the
+hardware items are in the hardware test plan (M6-1 to M6-15, 37, PC-1 to PC-10, and the modules' own).
+
+### Added
+- **Reliability:** a hardware watchdog fed by OneAuto's loops from tier 2, crash and restart counts on p3, safe mode
+  after 3 crashes in 10 minutes (wireless and resume off until a power cycle), a health model, and a fuzz suite.
+- **Power and clock:** the clock restored from p3's saved time (then an RTC, or the dev image's NTP), the ignition grace
+  period and clean power-off through root's `oneauto-power`, a software dim, the clock in Diagnostics.
+- **Vehicle (OBD-II):** an ELM327 over USB serial or Bluetooth (or a simulator), the Vehicle screen from Home, trouble
+  codes, a trip and CSV logs.
+- **Updates:** the `oneauto-update` crate (signed A/B update files, tryboot slots, rollback) and its design; no layout
+  change yet.
+- **Dev image:** the USB-C port as a network link to a Mac (`oneauto-usb`), `tools/dev-push.sh --script`, safer boot
+  partition writes, `tools/ui-preview.sh`.
+- **The UI shell and two themes** (w2-ui-shell, reshaped to the maintainer's design R114): every page but the splash and the projection sits in a shell. The **rail**: Home, Android Auto, Media, Phone, one pinnable slot (Vehicle by default; the `pinned` setting picks Vehicle, Settings or Diagnostics), Apps, and a voice key (the phone's Assistant). The **status bar**: the time in the `time_zone` setting's zone (a long press opens Settings), the date, the page's name, slots for the features there are (today the vehicle's OBD-II once its polling runs; GPS, radio and a call are reserved), the USB, wireless, Bluetooth and Wi-Fi links, the phone's own name (from its service discovery) and where the audio goes. The **bottom bar** (volume, the source, day/night, mute) on the normal pages. **One app registry** feeds the **Apps page** (five columns from 1280 px wide, four at 800×480; an app shows only when it is usable, never a dead tile), Home's cards and the pinned slot. **Home**: the next turn and Now Playing, large, then a row of up to three small cards (Phone, Vehicle with the live speed). **Settings by category** (Display, Sound, Phone and wireless, Media, Vehicle, System), at most five rows each, with new rows for the grace period, what its end does, the time zone, brightness by day and night, the pinned app and the theme. A **knob focus** on every screen: the arrows or a rotary encoder move an accent outline over every target, Enter presses, Back goes up; a touch clears the outline. The **Drive** page (from Vehicle): speed, rpm and the shift lights, four figures and the trip, in both themes. Reserved: a map-class page type (the rail collapses to its icons) and an overlay layer for a reverse camera. The `theme` setting (`oneauto`, the default: rounded cards on black, amber, Chakra Petch; or `race`: squared panels with chamfers, orange, Barlow Condensed and Share Tech Mono) changes the look, never the layout. Icons are original drawings (`crates/oneauto/ui/icons/icons.txt`) rasterised at build time. Load tier 2: the first frame is still the text splash alone; the icons and the two Race fonts (SIL OFL 1.1, `crates/oneauto/ui/fonts/race/`) load 400 ms after it, then a boot animation of at most 0.8 s, which any input skips. The projection is untouched and nothing repaints during it.
+- **Android Auto inside the shell** (b2-split, with w2-aa-split's regions; the maintainer's feedback from the Pi): by default
+  the projection fills the shell's page area, the rail and the status bar around it (no bottom bar), and the phone is
+  offered that area exactly (both margins) so it draws it 1:1. The `aa_layout` setting (Settings › Display): `shell`
+  (the default), `full` (as before), `split` (a side column on the right) or `strip` (a band along the foot), applied at
+  once (the HVS rescales) and laid out by the phone at its next connection. The side shows the clock, the next turn and
+  Now Playing with play/pause and next, Home and Full. The rail's Auto key (and the side's Full) puts Android Auto on
+  the whole screen for now; F2/Menu gives the layout back. F2/Menu also gives the shell the knob during the projection,
+  Back returns it to the phone. Pages opened from the projection's rail leave it as Home does.
+- **Audio DSP and its screens** (w2-dsp, w1-dsp): off by default, and off nothing of it exists and the output is
+  bit-perfect at every rate. On: a 10-band parametric EQ with presets (Flat, Bass, Vocal, Night, and up to 8 of the
+  user's, saved as "User 1" and on), each channel's level, delay (time alignment) and LR4 high- and low-pass, loudness
+  that follows the volume, and a 0 dBFS limiter; every change crossfades. Settings › Sound: Sound processing on or off
+  ("Off keeps the output bit-perfect"), the Equaliser and Speakers pages (sliders by touch, or by the knob: push to hold,
+  turn to change, push to keep, Back to undo), Loudness. The status bar says "Bit-perfect" or "DSP" beside the DAC, and
+  Now Playing's line says "DSP" in place of "bit-perfect" while it runs. Tier 3: the DSP stage is made at the first audio
+  played with it on.
+- **Local video** (M6 Phase 2, stage B3): videos in Media's folders play on a full-screen Video screen (a tap shows
+  the controls for 4 s: −10 s, play/pause, +10 s, the seek bar, the audio track, subtitles, Start over after a
+  resume). H.264 on the Pi's H.264 block, 8-bit HEVC on its HEVC block (`rpi-hevc-dec`, a late module, through a
+  rebuilt v4l2codecs; software when it fails, with one log line), MPEG-4 ASP (Xvid, DivX), MPEG-1/2, VP8 and VP9 in
+  software; MP4, MOV, MKV/WebM, AVI, FLV, TS and PS. Not supported, by ruling R115 (the 32 MiB system partition):
+  VC-1/WMV, Flash's own codecs, MS-MPEG4 (DivX 3), Theora, and AV1 for now; such a file is skipped and the screen says
+  "format not supported: … video". The sound goes through the mixer as the
+  clock; SRT and ASS beside the file or inside it. While the Video screen is up it holds the decoders and the plane:
+  the phone's request for the screen waits until the video is paused, and leaving the screen pauses it. Tier 3: none
+  of it loads before the first video. A video is never resumed at start; it starts where it stopped when played again.
+- **Builds fail without the head-unit certificate** pair in `secrets/` (or with files the build can't read), unless
+  `ONEAUTO_NO_CERT=1` (CI, QEMU).
+
+### Changed
+- **One late-module loader:** `oneauto-modules` loads every late module after the first frame (storage, power and
+  clock, USB serial, the radios, the dev gadget), locks module loading once (the car keeps a 90 s backstop), then
+  starts the storage helper, `oneauto-power`, `oneauto-usb` (dev) and the wireless launcher. Nothing it starts polls
+  before the first frame.
+- **Files on p3** go through one helper (`oneauto-p3`) in every crate: no open waits on a FIFO or follows a link, and a
+  directory planted where a file goes is moved aside.
+
+## v0.8.0 (M6 Phase 1: local music) — 29 November 2026, hardware verification pending
+
+The first phase of M6, local media (plan the m6-media plan, rulings R140–R164 in
+docs/design/adr/). It also ships the unreleased work below it. Built and tested in QEMU on the x86_64 server; the
+hardware items are M6-1 to M6-15 in the hardware test plan.
+
+### Added
+- **Music on the card:** the first boot makes an `ONEAUTO` exFAT partition from the card's free space, after Home is up;
+  the Mac fills it, the Pi reads it, and a reflash keeps it (R146). A power cut during that first format is safe: the
+  next boot formats again.
+- **USB drives:** exFAT, FAT, ext4 and NTFS (R164) sticks, card readers and disks appear in Media as they're plugged in,
+  always read-only, `nodev,nosuid,noexec`. Mac OS Extended and APFS drives get a note saying to format them exFAT.
+- **Playback:** MP3, AAC, FLAC, ALAC, WAV, AIFF, Ogg Vorbis, Opus, WMA, APE, AC-3, E-AC-3 and DTS through GStreamer and
+  an LGPL, decode-only FFmpeg (R140, R162). Home's Media tile, the sources, a folder browser, Now Playing (seek,
+  previous, next, shuffle, repeat) and the queue (R163).
+- **Bit-perfect USB DAC** at the file's own rate (44.1–192 kHz) while no phone is connected, gapless between tracks of
+  the same rate; 48 kHz while a phone is connected (R150).
+- **One music source with Android Auto:** local music pauses the phone's (an unsolicited focus loss, then the pause
+  key), the phone takes it back with play; prompts duck local music to 30 %, the assistant pauses it (R149). Media keys
+  follow the music's owner (R159).
+- **Resume:** music playing when the power goes resumes at the next boot, where it was, skipping a file that crashed
+  OneAuto (R148, R157).
+- **Nothing before the first frame:** the storage and filesystem modules load after `ui-up` through one loader
+  (`oneauto-modules`, which then turns module loading off, R142); GStreamer and the codecs load at the first play or a
+  due resume (R158).
+- **The brand wordmark and title font:** the splash is the "OneAuto" wordmark ("One" white, "Auto" amber `#FFB020`, Chakra Petch Bold) centred on black, and Home has it as its title above the status line. Page titles and buttons use Chakra Petch SemiBold; the status line, settings values and Diagnostics text keep the default font. The two TTFs (SIL OFL 1.1, `crates/oneauto/ui/fonts/`, see `NOTICE`) are embedded in the binary by Slint's font import, so they need no fontconfig lookup: the release binary grows by 153,336 bytes.
+- **The FAT debug log** (both images): with a file named `oneauto-debug` on the boot partition, OneAuto logs at debug level and the logs (OneAuto's, GStreamer's, dmesg) are copied to `ONEAUTO-LOG/<boot>/` on that partition every 10 s and at shutdown, capped at 20 MiB. Without the file, p1 is only looked at and unmounted. The boot partition is now 64 MiB (was 32). See `docs/user/install.md` §7.
+- **Dev image Wi-Fi from `wifi.txt`** on the boot partition (ssid, psk, optional country), with brcmfmac built into the dev kernel only; Diagnostics shows `ip: wlan0 <ip>` for SSH. The car image keeps both radios off.
+- **The live development loop** (dev image only, R103): `tools/dev-push.sh <ip>` builds OneAuto alone (`tools/br.sh app dev`), copies it to a running dev image over SSH as root and restarts it, with no re-flash; `--revert`, `--restart-only`, `--logs`, and `--config-txt`, `--cmdline` and `--kernel` (`tools/br.sh kernel dev`) for the boot partition, keeping `.bak`s. `--boot-times` prints the boot's time before the kernel, `/sbin/init`, `oneauto started` and the first frame; `--ab-config <file> [--boots N]` boots N times with a candidate `config.txt` and prints the medians, then puts the old one back. The pushed binary lives in `/run`, so a reboot goes back to the image's own. The dev key now logs in as root too (key-only), and the dev image keeps its SSH host key on p3. `oneauto --version` prints the version and git describe (in both images' binary); the car image's other files are unchanged. See `docs/user/install.md` §7.
+- **One USB-C cable from a Mac** (dev image only): the Pi's USB-C port becomes a USB network adapter (CDC NCM, no driver needed on macOS) a few seconds after the first frame, so the Mac both powers the Pi and reaches it by SSH at `10.55.0.1` (the Mac gets `10.55.0.2` from the Pi, with no route or DNS). Diagnostics' `ip:` line shows `usb0 10.55.0.1` beside Wi-Fi's. It needs `dtoverlay=dwc2,dr_mode=peripheral`, which the dev image's `config.txt` now has; without it nothing loads. Not yet tried on hardware; mind the Mac port's power (`docs/user/install.md` §7).
+- `tools/dev-push.sh <ip> --script oneauto-wifi|oneauto-usb` runs the repo's copy of that script in place of the image's until a reboot (dev images built from now on), and `--clean-p1` removes what older dev-push runs left on the boot partition. `tools/ui-preview.sh` renders every UI screen to PNGs with the Pi's renderer, in Docker, and opens them on the Mac.
+- `Image.gz` on the boot partition beside `Image`: `kernel=Image.gz` in `config.txt` boots it instead, for timing both. `tools/boot-trace.sh` collects a boot trace from the dev image over SSH.
+
+### Changed
+- **Boot (m4c quick levers):** the firmware no longer drives HDMI (`max_framebuffers=0`, and `DISABLE_HDMI=1` in the bootloader's EEPROM settings), so the monitor locks once, when vc4 sets the mode. `oneauto-dev-perms` sets the owners of the nodes OneAuto opens before it starts, and mdev's full scan runs beside OneAuto instead of before it. About 20 unused built-in kernel features are off (KVM, NFS, SCSI and USB storage, NVMe, F2FS, MD, USB gadget and network adapters, netfilter and others): the car `Image` is 16,288,256 B, down from 19,212,800 B.
+- **Image trims (spec 7.10):** only the five GStreamer plugins the pipeline uses are kept (app, coreelements, videoparsersbad, video4linux2, pbtypes), with no tracer hooks; libstdc++ and unused GStreamer libraries, GLib and PCRE2 tools, and all DejaVu faces but Sans and Sans Bold are dropped. The car root filesystem is 15,601,664 B, down from 19,087,360 B.
+- **Audio:** auto output now falls through to the next card when one is present but won't open (HDMI 0 without a monitor). S16 and S24 output rounds instead of truncating.
+- Video caps are logged only when they change, and each decoder restart logs one line with its reason.
+- The certificate import refuses a file over 64 KiB and its outcome shows in OneAuto's log (Diagnostics). The build fails on a `secrets/` certificate and key that don't match. `pieeprom.upd` has a fixed default timestamp. The legal tar includes the Rust standard library's notices.
+- **Audio output (R97):** the `audio_out` setting is now auto, usb, hdmi or headphones (Settings cycles it; auto is the default). Auto plays on a USB audio card first, then HDMI 0, HDMI 1, then the 3.5 mm jack, chosen again at each device open, so a DAC plugged in later is used from the next audio start. The card opens as `hw:` at 48 kHz in the widest format it takes (S32_LE, S24_LE, S24_3LE, S16_LE); the mix, volume and ducking run above 16 bits, so at 100% the phone's PCM reaches the DAC bit-perfect. A card that refuses 48 kHz or those formats falls back to `plughw:` (vc4 HDMI: `hdmi:`, which builds its IEC958 frames), with a warning. Diagnostics shows the line, such as `audio: USB Audio DAC (usb) 48000 Hz S32_LE bit-perfect`. `ONEAUTO_AUDIO_OUT` still overrides, for debugging; the launcher and unit no longer set it.
+
+### Fixed
+- **Wireless Android Auto after a reboot (0.7.0-pre3, hardware run 2):** the phone's Bluetooth came back at 4.7 s, but the AP only at 14.7 s, WPP gave up at 14 s, and nothing was ever tried again.
+  - The AP comes up fast: hostapd's neighbour scan before 40 and 80 MHz (and brcmfmac's 3 s channel survey after it) is skipped with `noscan=1`, from OpenWrt's hostapd patch, which the image now carries; the launcher's 5 s wait for channel 36 is gone (iw 6.9 prints `5180.0 MHz`, so its check never matched), and hostapd starts once cfg80211 has the country, up to 1 s, so its own 5 s country step doesn't wait. Trade-off in `docs/protocol/wireless.md` §3.2.
+  - WPP holds the AA link quiet until the AP is up, then runs VersionRequest and StartRequest straight through.
+  - A phone left on Bluetooth with no AA link (a page of it was a no-op), or one BlueZ answered InProgress, is disconnected and paged again once the AP is up: 2 s after it is seen stuck, then 4, 8, 16, 32, then every 60 s.
+  - A trusted phone that pairs again closes the pairing window.
+  - For "working but slow": every 30 s, a `wireless: station …` line (signal, rates, failed frames, width, power save) and a `session: …` line (frames in, shown, late, dropped, queue depths, audio underruns). hostapd's relayed lines carry their own times, and a station hostapd never had (logged `disassociated` every 20 s) is relayed once.
+- **Wireless Android Auto's access point (0.7.0-pre2, R145):** on the maintainer's Pi, 0.7.0-pre1's hostapd refused its config at every width ("Failed to initialize interface"), because `noscan` is an OpenWrt patch that upstream hostapd 2.12 doesn't know. It is gone, and the QEMU smoke now has the image's hostapd read each width's file.
+  - The launcher sets the country once `wlan0` exists, and waits up to 5 s for channel 36 to be usable for an AP.
+  - It tries 80, 40, then 20 MHz a second apart, then 20 MHz once more at debug level.
+  - A failure puts every line of hostapd's output in the kernel log (so in the FAT debug log), with the passphrase and the SSID's digits replaced, then `iw reg get`, the 5 GHz channel flags and `iw dev wlan0 info`. Home says why.
+  - `ap-ready` gives the AP's real frequency.
+- **Bluetooth firmware (dev image):** the chip ran its ROM firmware because `BCM4345C0.hcd` was missing from the dev image. The dev build area had installed the firmware package before its Bluetooth option was set, and Buildroot never reinstalls a package for that. The build now fails if any radio firmware file it keeps is missing.
+- **Car boot:** the car kernel has no Ethernet driver (GENET), whose synchronous probe (with its MDIO bus) took 0.19 s on the maintainer's Pi before the SD card's and USB's drivers. The dev image keeps Ethernet.
+- **No setuid BusyBox (R141):** `/bin/busybox` is no longer setuid root in either image. Root runs `su`, `passwd` and `ping` as before; on the dev image the `dev` user's `su` (to root, whose serial-console password is empty), `passwd` and `ping` now refuse.
+- **`tools/dev-push.sh` and the boot partition (hardware, 2026-11-28):** p1 was found 100 % full of a hidden `.off/` folder holding copies of its own files. A hand-typed command in that session made it, but dev-push itself kept `.new` and `.bak` copies on p1 (up to 47 MB of 64 for a kernel). Now the old file is saved on the Mac (`dist/dev-push/p1-backup/`) and only the file being changed is written on the card, in place, after a free-space check; nothing else there is read or copied, never `wifi.txt`. An interrupted `--ab-config` puts the old `config.txt` back. Delete the `.off` folder on the Mac, or with `--clean-p1`.
+- **Dev image Wi-Fi drops (hardware, 2026-11-28):** every join ended after 10 s, then the network was paused for minutes. brcmfmac let the chip run the WPA2 handshake but never reported the port authorized, which wpa_supplicant 2.12 waits for. `oneauto-wifi` now loads brcmfmac with `feature_disable=0x2000`, so wpa_supplicant runs the handshake, sees the join, and turns power save off. The config also has `disable_btm=1`, so the AP's band steering no longer sends the Pi to a DFS channel it can't join. udhcpc tries again after 3 s instead of 20, so the address no longer comes up to 23 s after the join. On the maintainer's Pi: 6 minutes with no drop, and SSH worked first time on every try. `tools/dev-push.sh --ab-config` retries a dropped SSH connection and re-sends a reboot that never arrived.
+- **Dev image Wi-Fi (R104):** 5 GHz joins now. cfg80211 is built in and asked for `regulatory.db` before `/` was mounted, then never again, so `country=` was ignored; `oneauto-wifi` reloads it with `iw reg reload`. Power save goes off after each join (brcmfmac's made the link drop in and out). Diagnostics has a `wifi:` line (`scanning`, `network not found`, `wrong password`, `network is WPA3-only`, `connected <ip>`, `wifi.txt unreadable (line N)` and more), and each change goes to the kernel log, never with the network's name or password. `wifi.txt` may have spaces around values, `#` comments and TextEdit's curly quotes.
+- Home names a certificate and key that don't match, apart from a missing certificate.
+- The dev kernel's Wi-Fi: cfg80211 and brcmfmac were silently left out (a fragment comment named a symbol, and rfkill as a module capped cfg80211 at a module).
+- A head-unit key that does not match its certificate fails at load again, with `head-unit certificate … / key …: the key does not match the certificate`, by comparing the key's public key with the certificate's SubjectPublicKeyInfo bytes (no webpki, so X.509 v1 is fine).
+
+## v0.6.0 (M4b) — 28 November 2026
+
+The sixth milestone, the OneAuto Buildroot image: a 256 MiB card that boots a minimal kernel straight into OneAuto, with BusyBox init, a read-only squashfs root, a private data partition and no GPU stack. Flash it and plug in the phone (`docs/user/install.md`). Plan: the m4b plan. Build and measurements: `docs/dev/buildroot.md`.
+
+**Status: code complete, hardware verification pending.** On the maintainer's Pi 4 (2026-11-28), the image boots to Home, Settings and Diagnostics work, the USB AOAP switch works, and the TLS session runs with the baked certificate; audio PCM and the navigation and media status arrive. **Video on the screen does not work yet** and is being fixed separately. Power-on to Home was about 13 s by eye, against G1's 6 s target; boot tuning is a separate track. The rest is in the hardware test plan, items 28 to 36. Boot-tested in QEMU (`tools/qemu-smoke.sh`).
+
+### Added
+- **The Buildroot image** (`buildroot/`, `tools/br.sh`): Buildroot 2025.02.20 in Docker, a pinned 6.18 kernel with no modules, pinned firmware, and the fast-boot `config.txt`. Three partitions: the FAT boot partition, the squashfs root and an ext4 data partition for OneAuto's settings, log and caches. Two profiles: **car** (no network, SSH or login) and **dev** (Ethernet, key-only SSH as `dev`, the serial console, triage tools).
+- **Init and launcher:** BusyBox init and mdev only, and `oneauto-run`, which runs OneAuto as `oneauto` with no new privileges and a 2 GiB data limit (R73, R82a).
+- **The cross-built app** (`tools/build-br-app.sh`), checked to need only the target's libraries (R74).
+- **The release** (`tools/br.sh release [dev]`): `.img.xz`, its `.sha256` and a legal-info tar with Buildroot's and OneAuto's sources and the vendored crates. It refuses a dirty tree or an image without OneAuto.
+- **The certificate in the image** (R89): the maintainer's builds bake `secrets/headunit.{crt,key}` into `/etc/oneauto`. Copying a pair onto the boot partition overrides it: the first boot moves it to the data partition and deletes it from FAT (R84). OneAuto picks the pair at each connection.
+- **The EEPROM self-apply** (R83): the card carries the bootloader with R59's settings, applied once on the first boot.
+- **The build-time font cache** (R85a), so no boot scans fonts.
+- **Home names a missing certificate** (R88): "No Android Auto certificate. Copy headunit.crt and headunit.key to the card's boot partition."
+- **The QEMU smoke test** (`tools/qemu-smoke.sh`): two boots of each profile in `raspi4b`, the p3-less boot and the certificate import.
+- `docs/user/install.md`, the maintainer's install guide, and `COPYING` (GPL-3.0).
+
+### Fixed
+- **Throttling on the Diagnostics page** comes from the firmware mailbox, with the hwmon alarm as a fallback (R80).
+- **TLS:** OneAuto accepts the phone's certificate and handshake signature, which can't be verified (R90), and loads X.509 v1 head-unit certificates (R91). Both were found on hardware.
+- **Video:** the SPS level is clamped for the Pi 4's decoder, and decoder errors name the reason (R92).
+
+### Rulings
+R69 to R92 are in the plan and the M4b ledger. The main ones: R70 to R75 (the image's shape), R77, R84 and R89 (where the certificate comes from), R83 (the EEPROM), R85a (the font cache) and R88 (Home's message).
+
+### Note
+**Don't publish the release images.** They contain the head-unit certificate's private key (the publicly available Desktop Head Unit key).
+
+### Next
+Video on hardware, then boot tuning toward G1's 6 s; then M5, wireless Android Auto.
+
+## v0.5.0 (M4) — 28 November 2026
+
+The fifth milestone, a fast-boot, power-cut-safe Raspberry Pi OS Lite image (G1 phase 1, G6): a read-only root with a small writable data partition for OneAuto's settings and log, a first-boot finaliser, a boot-partition seed for the `dev` profile, a conversion of a deployed dev card to the `car` profile, tuned firmware and kernel command line, a unit that starts early, and the tools to measure both goals. Plan: the m4 plan. Research: `docs/research/boot-and-buildroot.md`. Decisions: docs/design/adr/.
+
+**Status: code complete, hardware verification pending.** Nothing in M4 has run on the Pi yet, and neither has M0 to M3. Every test that needs the hardware (the first boot and its reboot, the EEPROM config, the boot time for G1, 50 power pulls for G6, the car profile and the deploy on a read-only root) is a step in the hardware test plan, items 23 to 27, with its command and the expected output. The shell suites run in Docker against a fake root and a disk image, including one run of the whole first boot (`m4_end_to_end_dry_run`).
+
+### Added
+- **`image/m4-tune.sh`:** the first-boot finaliser, nine steps with markers (plus the early reservation of p3) so a re-run skips finished ones: reserves a data partition (p3) at the end of the card and grows p2 up to it (`--early`, from cloud-init's bootcmd), services per profile, EEPROM config (old one saved to `/var/lib/oneauto/eeprom-before.conf`), p3 formatting, fstab, volatile journal, machine id, tmpfs links, the final command line and cloud-init off. The read-only switch waits for the steps it needs. `--to-car` turns a finished, deployed dev card into a car card (no SSH, no network): it redoes only the services step and reboots read-only. `--dry-run` runs it on a fake root and a disk image.
+- **`image/prepare-bootfs.sh`:** `--profile dev`; `--profile car` is refused with a pointer to `m4-tune.sh --to-car`, because OneAuto arrives only by `tools/deploy.sh` over SSH. It removes ` resize` so p3 fits; the fast-boot command line; copies `m4-tune.sh` to the boot partition.
+- **`image/config.txt.append`:** the fast-boot firmware keys, with the camera and display probes off.
+- **`system/oneauto.service`:** `DefaultDependencies=no` and `PrivateTmp=disconnected`, so it starts early.
+- **`tools/deploy.sh`:** remounts a read-only root read-write around the deploy and restores it, also when the build fails.
+- **`tools/g6-check.sh`:** the check to run after each power pull, one PASS or FAIL line per check, plus a boot count.
+- **`tools/boot-report.sh`:** the R55 columns (power-on to first commit, estimated; kernel to first commit).
+- **`oneauto --check-settings [PATH]`:** a strict settings parse; exits 1 on any fallback or clamp (R66).
+
+### Rulings
+In full in docs/design/adr/; the plan has R55 to R61.
+- **R55:** the firmware takes 3.3 to 3.5 s, so G1 is timed power-on to first commit, with kernel to first commit beside it.
+- **R57, R58, R59:** the fstab, p3 and the `resize` removal, and the EEPROM values.
+- **R60a:** `PrivateTmp=disconnected`, because `yes` adds mount dependencies that defeat the early start.
+- **R56a, R57a:** the car profile is a conversion of a deployed dev card; p3's device timeout is 10 s.
+- **R62 to R67:** where `--profile` lives, `fsck.repair=yes` kept, no `ignore_lcd` or `audio=off`, `--check-settings`, and the G6 check's details.
+
+### Tests
+- Shell suites in Docker (`bash tools/ci-shell.sh`, with shellcheck): the finaliser's steps, idempotence, resuming, the partition pins, the profiles, the end-to-end dry run, the seed, the unit, the deploy and the G6 check.
+- The Rust tests (`bash tools/ci.sh`), with `--check-settings` added.
+
+### Next
+**M4b:** a Buildroot image (minimal kernel, BusyBox init, no GPU stack), target 6 s or less from power-on to the UI.
+
+## v0.4.0 (M3) — 28 November 2026
+
+The fourth milestone, complete wired Android Auto (G5): night mode and driving status that follow the settings; the phone's navigation and now-playing metadata; a settings file and a settings page; a diagnostics page; a minimal home screen, reached from Android Auto's own exit and left with an "Android Auto" button; keyboard keys to the phone; and the log in RAM and in a capped file. It also fixes M2's residuals. Plan: the m3 plan. Protocol notes: `docs/protocol/sensors-navigation-and-media.md`. Decisions: docs/design/adr/.
+
+**Status: code complete, hardware verification pending.** Nothing in M3 has run on the Pi or against a phone yet, and neither has M1 or M2. Every test that needs the hardware (night mode, bench mode, the metadata on the diagnostics page, Android Auto's exit and the way back, keyboard keys, settings across a reboot, the diagnostics page's sensors, and the boot time again for G1) is a step in the hardware test plan, items 15 to 22, with its command and the expected output. The open protocol questions for that run are in `docs/protocol/sensors-navigation-and-media.md` §9.
+
+### Added
+- **`aa-proto`:** the navigation status, media status and key event messages of `docs/protocol/sensors-navigation-and-media.md`, with byte-literal wire tests.
+- **`aa-channels`:**
+  - The sensor channel (1) offers night mode and driving status only, answers each subscription with the current value, and pushes a batch when night or bench mode changes mid-session (m3-protocol §2).
+  - The navigation status (12) and media status (13) channels: next turn, distance, route state and position, playback and track, logged per message id at the 1st, 2nd, 4th, ... arrival. A 0x8006 or 0x8007 body over 64 KiB is dropped before decoding (R48).
+  - The input channel offers the keycodes of m2-protocol §5.5 (R42). The video channel answers a native focus request native, `08 02 10 00` (R45).
+- **`oneauto`:**
+  - Settings (R37, R38): `/var/lib/oneauto/settings.toml`, read at start (timed and logged: `settings loaded in <n> ms`) and written atomically on each change. A bad file or field gives the defaults with a log line. Bench mode lives in memory only and is off at every boot.
+  - Settings take effect (R39): night and bench at once, as a sensor push; volume at once, as the mixer's gain; display mode at once, by reopening the display at that 60 Hz size; video tier and DPI at the phone's next connection.
+  - The home screen (R40): "Connect your phone" or "Phone connected", with **Settings** and **Diagnostics**, plus **Android Auto** while a phone is connected. Android Auto's exit shows it; the **Android Auto** button gives the screen back to the phone (`08 01 10 01`). `ONEAUTO_NATIVE_FOCUS=0` keeps M1's always-projected answer.
+  - Input routing (R41): touch, mouse and keys go to the phone in projection and to OneAuto's pages otherwise. **F2** (or Menu) toggles the home screen from anywhere and tells the phone (R50).
+  - Keyboard keys (R42): arrows, Enter, Escape, Backspace, Home, search and the media keys to the phone; the volume keys step OneAuto's own volume. Devices with media keys count as keyboards, and a held key's autorepeat moves the focus but never steps a setting (R51).
+  - The settings page (R39): display mode (the display's 60 Hz sizes), video tier, DPI, volume, day/night and bench mode, by touch, mouse or keys.
+  - The diagnostics page (R44): boot times, display mode, the last G2 minute, temperature, throttling, navigation, media and the last 30 log lines. A helper thread reads sysfs about once a second, and only while the page is shown.
+  - Logging (R43): a `log` backend with the same stderr lines as before, a RAM ring of the last 500 lines, and a 1 MiB capped file with one rotation at `/var/lib/oneauto/oneauto.log`, opened on its own thread. It never blocks the caller.
+- **`system/`:** `oneauto.service` gets `StateDirectory=oneauto` for the settings and the log file.
+
+### Fixed (M2 residuals, R36)
+- The outbox is renewed at the input channel's open before the open's reply is written.
+- An undecodable `SensorStartRequest` still gets an OK, as LIVI does.
+- A device that panics every time it is opened can no longer block the input scan.
+- `tools/deploy.sh` runs `apt-get update` when an install fails on stale package lists.
+
+### Rulings
+In full in docs/design/adr/.
+- **R36:** M2's residuals go into M3 Task 1.
+- **R37:** the settings file and the capped log live in `/var/lib/oneauto` (`StateDirectory=oneauto`).
+- **R38:** the settings keys and ranges; bench mode is never stored.
+- **R39:** when each setting takes effect.
+- **R40:** the home screen, native focus, and the `ONEAUTO_NATIVE_FOCUS=0` fallback.
+- **R41:** input routing by screen, and F2 or Menu for the home screen.
+- **R42:** the keycodes offered and the keyboard map. The rotary encoder waits for hardware.
+- **R43:** logging to stderr, a RAM ring and a capped file, never blocking.
+- **R44:** where the diagnostics page's values come from.
+- **R45–R53:** the focus indication bytes, the settings page's mode list, where the hub is created, the 64 KiB cap before decoding, F2 telling the phone, autorepeat, screen renders for review, and the video tier in the session config.
+
+### Tests
+- The Rust tests run in Docker (`bash tools/ci.sh`). New in M3: the settings file (bad files, ranges, atomic save), the hub, the sensor pushes, the navigation and media status channels against hostile payloads, the metadata snapshot, the logger (env_logger's exact format, the ring, rotation, never blocking), the home, settings and diagnostics pages, input routing, the key map, and the display mode choice.
+- End to end, with the TLS fake phone: the phone opens the sensors, navigation and media status; its next turn and song reach the metadata, a night toggle reaches it as a sensor batch, its native focus request is answered native, and the Android Auto button's projected message reaches it (`fake_phone_g5_round_trip`).
+- `#[ignore]`d: `render_screens_to_png` draws Home (with and without a phone), Settings and Diagnostics at 800x480 and 1920x1080 with the real software renderer, into PNGs under `$ONEAUTO_RENDER_DIR` (R52).
+
+### Next
+**M4:** boot tuning on Pi OS Lite, a read-only root and power-cut safety.
+
+## v0.3.0 (M2) — 28 November 2026
+
+The third milestone: touch and mouse input to the phone, with a mouse cursor on the KMS cursor plane; the phone's media, guidance and system audio, mixed in-process with guidance ducking the music, through ALSA to the HDMI monitor; and a USB microphone for the voice assistant. It also fixes M1's residuals. Plan: the m2 plan. Protocol notes: `docs/protocol/input-audio-and-focus.md`. Decisions: docs/design/adr/.
+
+**Status: code complete, hardware verification pending.** Nothing in M2 has run on the Pi or against a phone yet, and neither has M1. Every test that needs the hardware (the cursor plane, audio and ducking, the microphone, mouse and touch, click to photon for G4, and the boot time again for G1) is a step in the hardware test plan, items 9 to 14, with its command and the expected output. The open protocol questions for that run are in `docs/protocol/input-audio-and-focus.md` §10.
+
+### Added
+- **`aa-proto`:** the audio, microphone, input and voice-session messages of `docs/protocol/input-audio-and-focus.md`, with byte-literal wire tests.
+- **`aa-channels`:**
+  - The media (4), speech (5) and system (6) audio channels, and the microphone channel (9). Phones below 5.0 get one ack per media message.
+  - The input channel (8) sized to the phone's content area, touch messages, and the key-binding reply (R34).
+  - Projection geometry: the content area (the video tier minus its margins), and screen pixels mapped to touch coordinates.
+- **`aa-session`:** audio and microphone events, `Session::is_open`, an answer (a loss) to an undecodable audio-focus request, and voice-session lines in the log.
+- **`aa-transport`:** a 10 ms USB read timeout, so a touch waits about 10 ms at most for an idle read (R20).
+- **`oneauto`:**
+  - The session outbox (R20): the input and mic threads queue ready-made messages, and the session drains them on every loop pass. It sends only on channels the phone opened, and nothing from an old session reaches the next one.
+  - `AudioSink`: the session's audio to the audio thread, bounded by count and by bytes (4 MiB), and never blocking the session.
+  - The mixer (R18, R23): jitter buffers that start a stream at 40 ms and cap it at 250 ms, 16 kHz upsampled to 48 kHz, and media ducked to 30% while guidance or system audio plays, 100 ms down and 1000 ms up.
+  - The audio thread: one ALSA playback PCM on `ONEAUTO_AUDIO_OUT` (48 kHz stereo). It opens at a session's first audio, retries every 5 s, and logs errors once a minute.
+  - The microphone: 10 ms periods of 16 kHz mono from `ONEAUTO_MIC` or the first sound card that can capture, opened and closed as the phone asks and closed when the session ends. No mic data follows the answer to the phone's close.
+  - Input: evdev touchscreens (multi-touch protocol B, 10 fingers) and mice (one finger), looked for every 2 s and mapped through the session's projection (R31). A press outside the content is dropped, a drag off it is clamped, and every press sent gets a release. After `SYN_DROPPED`, every pointer is lifted.
+  - The mouse cursor on the KMS cursor plane (R22): an arrow, hidden 10 s after the last movement. The display tries it with a test commit when it opens. A position the driver rejects hides the pointer there, without losing a frame or reopening the display.
+  - The video plane is cropped to the phone's content area, so its UI fills the screen (R19). The session config takes the real display size (R21).
+  - Audio, mic and input start after the display's first commit, or after 3 s without one (G1). The phone search doesn't wait.
+- **`system/`:** `oneauto.service` gets device access to ALSA and input devices (`DeviceAllow=char-alsa`, `char-input`) and `ONEAUTO_AUDIO_OUT=hdmi:CARD=vc4hdmi0,DEV=0`, the Pi's HDMI 0 port.
+- **`image/`:** `libasound2-dev` and `alsa-utils` in the first-boot seed.
+
+### Fixed (M1 residuals)
+- `CarInfo` field numbers, and the video and input channel ids (3 and 8), now match LIVI (R17).
+- The version exchange waits 60 s, for the phone's first-connect consent dialog; TLS keeps 10 s (R16).
+- The pacer shows a single frame once it has waited a prebuffer timeout, so a still screen's one update isn't held back (R15). The decoder and restart state are cleared at a Stop (R16).
+
+### Fixed in the final review (for a hardware run with no developer present)
+- The log answers `docs/protocol/input-audio-and-focus.md` §10: each audio channel's start (with its session id) and stop, every audio focus request with our answer, the first 3 media messages per channel per session (size and timestamp), the phone's mic acks counted at each close, and the mixer's and the queue's drop counts at each session's end. Checklist items 10 and 11 list the exact lines.
+- A busy ALSA device is logged as `busy (another program has it open?)` and retried, where the blocking open used to hang without a word. A device that won't run at exactly 48 kHz (output) or 16 kHz (mic) is an error, not wrong-speed audio.
+- A thread's panic is logged as `<thread> thread panicked: <message> at <location>`. The audio, mic and input-scan threads restart themselves 1 s later, rather than taking the video down.
+- The documented fallbacks can be switched on without a developer: `ONEAUTO_DUCK=focus` (LIVI's focus-type-3 ducking) and `ONEAUTO_MIC_CLOCK=wall` (wall-clock mic timestamps), each set in a drop-in given in the checklist.
+- A press held when the phone opens the input channel is dropped until it lifts, so the phone never gets moves or an Up without the Down.
+- The mic's commands go over a bounded channel, and the latest command always wins. `tools/deploy.sh` installs `libasound2-dev` and `alsa-utils` on a Pi seeded before M2.
+
+### Rulings
+In full in docs/design/adr/.
+- **R17:** M1 errata: `CarInfo` renumbered 1–9, video on channel 3 and input on 8.
+- **R18:** mixing is done in-process into one ALSA PCM, not through `dmix`.
+- **R19:** the video plane's source rect is the content area, and touch space is the content area.
+- **R20:** a session outbox, and a 10 ms USB read timeout for G4.
+- **R21:** the session config takes the real display size, and 1920x1080 until it is known.
+- **R22:** the mouse cursor is an ARGB arrow on the KMS cursor plane. The mouse works without it.
+- **R23:** ducking ramps take 100 ms down and 1000 ms up, and the jitter buffers start at 40 ms and cap at 250 ms.
+- **R24:** keyboard and rotary keys move to M3, and the input channel offers no keycodes.
+- **R25–R30:** test-only corrections to the plan: the decoder restart-storm window, `to_touch` expectations from the real fit, mic flags 0x0b, the upsampling test's start threshold, the null PCM's unpaced timestamps, and the mouse starting at the screen centre.
+- **R31:** the session's projection is the single source for the crop and for the touch mapping.
+- **R32:** `SessionIo` carries the session's projection, outbox, audio and mic.
+- **R33:** `tools/ci.sh` builds with line-table debug info and 6 link jobs, so the links fit in the 8 GB Docker VM.
+- **R34:** the input channel answers a key-binding request with status 0.
+
+### Tests
+- The Rust tests run in Docker (`bash tools/ci.sh`). New in M2: the audio, mic and input channels against hostile payloads, the outbox, the mixer (stalls, bursts, ducking, upsampling), the audio thread and the mic on ALSA's null device, touch and mouse gestures from synthetic evdev events, and the projection geometry.
+- End to end, with the TLS fake phone: media audio reaches the audio thread, and the mic and a touch reach the phone (`fake_phone_audio_mic_touch_round_trip`). A touch reaches the phone within 20 ms whether the link is idle or streaming continuously (`queued_message_reaches_the_phone_within_20ms`, `outbox_drains_while_the_phone_streams`).
+- Pi-only, `#[ignore]`d and in the hardware test plan: `kms_pi cursor_moves` joins `decode_pi`, `kms_pi` and `ui_bench`.
+
+### Next
+**M3:** a settings file (TOML), the diagnostics page with the phone's metadata, and keyboard and rotary keys (R24).
+
+## v0.2.0 (M1) — 27 November 2026
+
+The second milestone: the Android Auto session over TLS, and the phone's H.264 video decoded in hardware, paced to the display's vblanks and shown on two KMS planes at native 1080p60, under a Slint UI with a splash and a "Connect your phone" screen. Plan: the m1 plan. Protocol notes: `docs/protocol/transport-and-session.md`.
+
+**Status: code complete, hardware verification pending.** Nothing in M1 has run on the Pi or against a phone yet. Every test that needs the hardware (decoder, display, UI benchmark, the 5-minute video acceptance for G2 and G3, unplugging, and the boot time for G1) is a step in the hardware test plan, with its command and the expected output. The M0 boot-time baseline is still to be recorded too (checklist item 7).
+
+### Added
+- **`aa-proto`:** protobuf definitions for M1 (version, TLS, service discovery, channel open, AV setup and media, ping), with byte-literal wire tests.
+- **`aa-session`:**
+  - Per-channel message reassembly, with bounded memory.
+  - A TLS client (rustls) with the head-unit certificate, carried inside `SslHandshake` messages.
+  - A session with the control channel (service discovery, channel open, ping) and pluggable channel handlers.
+- **`aa-channels`:** the video, sensor and input channels; the video channel offers 1080p60 H.264 and reports the config the phone accepted.
+- **`aa-transport`:** a 500 ms USB read timeout, so the session can send pings while the phone is quiet, and a 2 s write timeout, so a phone that stops reading ends the session.
+- **`oneauto`:**
+  - The M1 session: version exchange and TLS (10 s each at most), service discovery, then the video events to a `VideoSink`.
+  - A frame pacer: a FIFO jitter buffer with depth control and latency catch-up (rulings R8–R10), with G2 simulation tests.
+  - A V4L2 H.264 decoder (`v4l2h264dec`) to NV12 dmabufs, that never blocks the session, and restarts with the cached codec config and frames since the last IDR (the frames once per IDR).
+  - A KMS display on the first DRM card with a display connected: the connector's 60 Hz mode, the video on the primary plane and the UI on an overlay above it (ruling R13), or, if test commits show the driver rejects that, the video on an overlay above a black primary (R14); one atomic commit per vblank.
+  - The UI: Slint's software renderer drawing into the display's UI buffer (splash, "Connect your phone", and a transparent projection screen).
+  - The display thread, started before USB discovery so the splash comes first. It decodes, paces and commits, draws both UI buffers after a screen change, and turns the video off (with the pacer flushed first) when the video stops. It retries every 5 s when the display does not open (logging it once a minute), reopens it after 3 failed page flips in a row (a frame it cannot import is skipped instead), drops the decoder at a Stop and for 5 s when it fails again within 1 s of a restart, and logs `first frame on screen` (G1) and, once a minute, `video: shown … idle … (… % bad)` (G2), where vblanks with nothing new from the phone are idle, not repeats.
+  - `PipelineSink`: a channel to the display thread, bounded by count and by bytes (32 MiB), that drops frames, never Start or Stop, and never blocks the session. `ONEAUTO_CAPTURE=1` also writes the stream to `/run/oneauto/capture.h264` for debugging.
+- **`system/`:** `oneauto.service` gets `RuntimeDirectory=oneauto`, device access to DRM, V4L2 and dmabuf heaps (`DeviceAllow=char-drm`, `char-video4linux`, `char-dma_heap`), and `MemoryMax=512M`.
+- **`image/`:** GStreamer and font packages in the first-boot seed.
+- **`tools/`:** `ci.sh`, which runs the tests in a Debian Trixie arm64 Docker image (ruling R11).
+
+### Tests
+- The Rust tests run in Docker (`bash tools/ci.sh`): the protocol and session crates, the pacer simulations, the decoder against software stand-ins, the display's mode choice, the UI screens, the display thread's controller, and `PipelineSink`.
+- Pi-only tests are `#[ignore]`d and listed in the hardware test plan: `decode_pi`, `kms_pi` and `ui_bench`.
+
+### Next
+**M2:** touch and mouse input, audio (media, guidance and system) through ALSA, and the microphone.
+
+## v0.1.0 (M0) — 27 November 2026
+
+The first milestone of OneAuto, a from-scratch Android Auto head unit for the Raspberry Pi 4. Design: `docs/design/overview.md`. Plan: the m0 plan.
+
+**Status: code complete, not hardware-verified.** Nothing has run on the Pi or against a phone yet. The 1080p60 feasibility check and the boot-time baseline (`docs/dev/boot-times.md`) are still to do, and so is the first USB session. The protocol constants are unconfirmed defaults (`docs/protocol/checked-values.md`).
+
+### Added
+- **`aa-session`:** the Android Auto frame codec (header, fragment total length, flags), with `MAX_MESSAGE` set to 8 MiB for untrusted input. Also a stream `FrameReader` that copes with frames split or joined across reads, and the version request and response messages.
+- **`aa-transport`:**
+  - Android Open Accessory (AOAP) rules: accessory IDs, hub skipping, GET_PROTOCOL parsing and the identification strings.
+  - A USB link built on `nusb` 0.2. It switches the phone into accessory mode, retries during the udev window after the phone re-enumerates, and ends each write with a zero-length packet.
+  - A probe cache, so non-phones aren't queried every second.
+  - Errors whose log messages say what to fix.
+- **`oneauto`:**
+  - A service binary that logs `oneauto started N.NNs after boot`, sends the version hello and logs every frame from the phone.
+  - It waits between rounds (1 s, or 5 s after a permission error), and recovers when the phone is unplugged.
+- **`image/prepare-bootfs.sh`:**
+  - A cloud-init seed for Raspberry Pi OS Lite (64-bit), with a developer user `dev` (SSH key only) and a `oneauto` service user.
+  - US keyboard, SSH turned on, and the Pi 4 overclock (2.0 GHz CPU, 750 MHz GPU) with the CPU kept at full speed.
+  - Optional Wi-Fi; the password is scrubbed from the boot partition after first boot.
+- **`system/`:**
+  - A hardened `oneauto.service`: unprivileged, no network address families, a closed device policy with USB only, no capabilities, and no start limit.
+  - A udev rule for non-hub USB devices.
+- **`tools/`:** `deploy.sh`, which builds on the Pi and installs the service, and `boot-report.sh`, which prints a `docs/dev/boot-times.md` row.
+
+### Tests
+- 25 Rust tests: framing, hostile and random input, AOAP rules, error mapping, the probe cache, zero-length packets, the session loop, unplugging, retry delays and logging.
+- Shell checks for the boot-partition seed, the service unit and the udev rule, and a boot-report self-test.
+
+### Next
+**M1:** TLS, service discovery and the video channel, then H.264 video on a KMS plane at native 1080p60 with frame pacing. The first step is the hardware check M0 skipped.

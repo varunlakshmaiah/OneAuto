@@ -1,0 +1,7 @@
+# OneAuto's manufacturer values (UDS 0x22 ReadDataByIdentifier), read by the OBD adapter on the default header (the
+# engine's PCM answers). Copy this file to /var/lib/oneauto/did.table on the data partition and add one line a value:
+#   <DID, 4 hex digits> | <name> | <formula over the answer's bytes A..H> | <unit> | <OneAuto channel, or empty>
+# for example (the WWH-OBD mirror of PID 0C, if the PCM has it; verify first):
+#   F40C | Engine speed | (A*256+B)/4 | rpm | engine.rpm
+# Empty on purpose: no Ford identifier is invented. CHANGELOG.md says how to find them (FORScan and a
+# second, listen-only interface). Reads only: the broker forwards 22 with exactly these identifiers, nothing else.

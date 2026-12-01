@@ -1,0 +1,89 @@
+[package]
+name = "oneauto"
+description = "OneAuto head unit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+aa-channels = { path = "../aa-channels" }
+aa-proto = { path = "../aa-proto" }
+aa-session = { path = "../aa-session" }
+aa-transport = { path = "../aa-transport" }
+aa-wireless = { path = "../aa-wireless" }
+# O-3: Bluetooth music's feed, which the mixer plays (tier 3: nothing of it runs until a phone streams).
+oneauto-btmusic = { path = "../oneauto-btmusic" }
+oneauto-btaudio = { path = "../oneauto-btaudio" }
+oneauto-data = { path = "../oneauto-data" }
+oneauto-obd = { path = "../oneauto-obd" }
+# drive: the normalised channels, the synthetic drive and the IMU maths (tier 3); the sensor process is its binary.
+oneauto-mesh = { path = "../oneauto-mesh" }
+oneauto-sensors = { path = "../oneauto-sensors" }
+# vehnet: the vehicle networks' line protocol and settings (the CAN process is its own binary).
+oneauto-can = { path = "../oneauto-can" }
+# f-radio: the radio's protocol, its arbiter's settings and, for the simulator, its engine (tier 3).
+oneauto-radio = { path = "../oneauto-radio" }
+# O-18 and N-2: About's slot line (slots::booted), the Software update page, its check and download, and the trial's
+# healthy report (tier 3).
+oneauto-update = { path = "../oneauto-update" }
+# N-1: Wi-Fi internet: the network helper's commands and status, and the HTTPS client features share (tier 3).
+oneauto-net = { path = "../oneauto-net" }
+# f-install: the reverse camera (tier 3).
+oneauto-camera = { path = "../oneauto-camera" }
+# f-install: the in-dash display's setup (touch calibration, night by the clock; tier 3).
+oneauto-screen = { path = "../oneauto-screen" }
+# As aa-wireless's: the OBD adapters' BlueZ profile (src/vehicle/bluez.rs).
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+# f-maps: the offline map's tiles, maths, places and layers (tier 3: the Map page's first showing).
+oneauto-maps = { path = "../oneauto-maps" }
+# The audio DSP (w2-dsp): tier 3, made only at the first audio with its setting on.
+oneauto-dsp = { path = "../oneauto-dsp" }
+# std: logging.rs installs its logger with set_boxed_logger.
+log = { version = "0.4", features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+thiserror = "2"
+prost = "0.14"
+gstreamer = "0.25"
+gstreamer-app = "0.25"
+gstreamer-video = "0.25"
+gstreamer-allocators = "0.25"
+drm = "0.15"
+# termios for the USB serial adapters, process and thread for the OBD thread's nice value.
+rustix = { version = "1", features = ["event", "fs", "time", "termios", "process", "thread"] }
+alsa = "0.9"
+# MIT/Apache; the library's tag reader (R156). Default features: 0.25.5 does not build without them.
+lofty = "0.25"
+# MIT/Apache/Zlib; album art's JPEGs (Task 24), pure Rust: no SIMD features, so none of its unsafe code is built.
+zune-jpeg = { version = "0.5", default-features = false, features = ["std"] }
+# MIT/Apache; album art's PNGs, and the data partition cache of the rows' thumbnails. tests/render.rs saves the screens with it (R52).
+png = "0.18"
+# The library scan's thread priority: setpriority and the ioprio_set syscall (R156).
+libc = "0.2"
+alsa-sys = "0.3"
+evdev = "0.13"
+# The time zone's POSIX rule (clock.rs), already in the lock through env_logger's jiff: no tz database, no file reads.
+jiff-core = { version = "1.0.2", default-features = false, features = ["alloc"] }
+# MIT/Apache, pure Rust (png, zune-jpeg; already in the lock through Slint's build side): the phone's album art,
+# decoded on demand off the session and UI threads (tier 3, round 2).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# GPLv3 (spec 7.5, 7.12). Only the software renderer: we own the display, so no winit or GL backend. unstable-fontique-012:
+# the Race fonts are registered at tier 2, after the first frame (w2-ui-shell); it adds no code, the renderer has fontique.
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-software", "unstable-fontique-012"] }
+
+[build-dependencies]
+slint-build = "1.19"
+
+[dev-dependencies]
+# A pty stands in for a USB serial adapter (tests/vehicle.rs).
+rustix = { version = "1", features = ["pty"] }
+env_logger = "0.11"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rcgen = "0.13"
+# The storage helper's note for a card it kept, rendered on Media home (tests/render.rs).
+oneauto-storage = { path = "../oneauto-storage" }
+# g-mapproc: the map reader served from a thread in the Map page's tests, and their fixture map files (OneAuto itself
+# never links it: the reader is its own process).
+oneauto-mapread = { path = "../oneauto-mapread" }

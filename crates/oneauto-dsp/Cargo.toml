@@ -1,0 +1,11 @@
+[package]
+name = "oneauto-dsp"
+description = "OneAuto's audio DSP: parametric EQ, crossovers, time alignment, loudness and a limiter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

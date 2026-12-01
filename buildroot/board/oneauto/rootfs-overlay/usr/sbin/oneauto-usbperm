@@ -1,0 +1,57 @@
+#!/bin/sh
+# S-M2: OneAuto's raw USB access, narrowed. mdev.conf gives every non-hub USB device's node root:root 600 and runs this,
+# as root, once the node is made (@); an Android accessory (18d1:2d00 to 2d05) is OneAuto's by mdev.conf's own rule.
+# OneAuto opens a device raw only to ask it for Android Auto (AOAP: control transfers on endpoint 0), so a device
+# becomes root:oneauto 660 only when it may be a phone: never one with an audio, HID, printer, smart-card, video or
+# DFU interface, a CDC ACM serial port, mass storage alone, or a USB serial chip (FTDI, WCH, Silicon Labs, Prolific:
+# the OBD adapters). OneAuto reads drives through root's mounts, plays to DACs through ALSA, takes keys through
+# evdev and talks to OBD adapters through their tty, so none of those needs raw access.
+# The interfaces exist only once the kernel has configured the device, after the event that runs this, so it waits
+# for them (5 s at most) in the background, and mdev goes on at once. oneauto-dev-perms uses usb_policy for the
+# devices there at boot. $1: a root to work under, for the test.
+r=${1:-}
+
+# usb_policy DIR: a USB device's sysfs directory. Prints "grant", "deny WHY", or "wait" (not configured yet, or not all
+# its interfaces there). Builtins only: oneauto-dev-perms runs it before OneAuto.
+usb_policy() {
+  # No local in POSIX sh: up_-prefixed names, so a script that sources this keeps its own.
+  up_phone=''
+  read -r up_v <"$1/idVendor" 2>/dev/null || { echo wait; return; }
+  case $up_v in 0403 | 1a86 | 10c4 | 067b) echo "deny a USB serial chip ($up_v)"; return ;; esac
+  read -r up_c <"$1/bDeviceClass" 2>/dev/null; [ "$up_c" != 09 ] || { echo "deny a hub"; return; }
+  read -r up_n <"$1/bConfigurationValue" 2>/dev/null; [ -n "$up_n" ] || { echo wait; return; }
+  read -r up_n <"$1/bNumInterfaces" 2>/dev/null || up_n=0
+  case $up_n in '' | *[!0-9]*) up_n=0 ;; esac
+  up_k=0
+  for up_i in "$1"/*:*; do
+    [ -r "$up_i/bInterfaceClass" ] || continue
+    read -r up_ic <"$up_i/bInterfaceClass"; read -r up_is <"$up_i/bInterfaceSubClass"; read -r up_ip <"$up_i/bInterfaceProtocol"
+    up_k=$((up_k + 1))
+    case $up_ic:$up_is:$up_ip in
+      01:* | 03:* | 07:* | 0b:* | 0e:* | 10:* | fe:*) echo "deny an interface of class $up_ic (audio, HID, printer, smart card, video or DFU)"; return ;;
+      02:02:ff) up_phone=1 ;; # RNDIS, as older phones show it
+      02:02:*) echo "deny a CDC ACM modem or serial port"; return ;;
+      08:*) ;;
+      ff:* | 06:* | e0:* | ef:* | 02:* | 0a:*) up_phone=1 ;;
+    esac
+  done
+  [ "$up_k" -ge "$up_n" ] || { echo wait; return; }
+  # Configured with no interface at all: only the control endpoint, which the probe uses, and nothing to guard.
+  if [ "$up_k" = 0 ] || [ -n "$up_phone" ]; then echo grant; else echo "deny mass storage or interfaces no phone has"; fi
+}
+
+[ "${0##*/}" = oneauto-usbperm ] || return 0 2>/dev/null || exit 0
+case ${ACTION:-}:${MDEV:-} in add:bus/usb/[0-9][0-9][0-9]/[0-9][0-9][0-9]) ;; *) exit 0 ;; esac
+case ${DEVPATH:-} in *..* | *[!A-Za-z0-9/:._-]*) exit 0 ;; /devices/*) ;; *) exit 0 ;; esac
+(
+  i=0
+  until v=$(usb_policy "$r/sys$DEVPATH"); [ "$v" != wait ] || [ $i -ge 50 ]; do sleep 0.1; i=$((i + 1)); done
+  node=$r/dev/$MDEV
+  case $v in
+    grant) [ -c "$node" ] || [ -n "$r" ] && chgrp oneauto "$node" && chmod 660 "$node" && v="OneAuto's (it may be a phone)" ;;
+    wait) v="not OneAuto's (not configured in 5 s)" ;;
+    *) v="not OneAuto's (${v#deny })" ;;
+  esac
+  echo "oneauto-usbperm: $MDEV (${DEVPATH##*/}): $v" >"$r/dev/kmsg"
+) </dev/null >/dev/null 2>&1 &
+exit 0

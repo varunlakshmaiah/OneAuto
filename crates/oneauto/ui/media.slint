@@ -1,0 +1,389 @@
+// The media screens' parts (R163): list rows, the list, the sources' and a source's tiles (O-11), and the seek bar.
+// pages.slint lays them out.
+import { Theme } from "theme.slint";
+import { Panel, Glyph } from "parts.slint";
+
+// Slint makes only the rows in view of a `for` in an element named ListView (a folder can hold 5,000). Our own:
+// std-widgets' draws its scroll bar with SVG icons, which our Slint build (no image formats) cannot load.
+export component ListView inherits Flickable {
+    out property <length> visible-width: self.width;
+    out property <length> visible-height: self.height;
+}
+
+// One row of a media list: a source, a note, a folder, a file or a queue entry.
+// `note` shows on the right (a size); `folder` adds ">"; `bad` (R148) a leading "!"; `current` is the
+// queue's playing entry; `info` rows (the storage helper's notes) are text only, never tapped. `thumb` rows (albums)
+// keep a square for `art`, which shows once it has been fetched.
+// devices: `small` rows (the Devices page) take the info rows' smaller, wrapping text, and are tapped as any other.
+export struct MediaRow { text: string, note: string, folder: bool, bad: bool, current: bool, info: bool, thumb: bool, art: image, small: bool }
+
+// A row as tall as a button (R40): a dark tile, its touch area the full row. The white border is the keyboard focus.
+component ListRow inherits Rectangle {
+    in property <MediaRow> item;
+    in property <bool> focused;
+    callback clicked;
+    property <length> inset: 3px;
+    property <length> mark: root.height * 0.55;
+    property <bool> side-text: root.item.note != "" || root.item.folder;
+    property <length> thumb: root.item.thumb ? root.height - 2 * root.inset - 8px : 0px;
+    property <length> text-x: root.item.thumb ? root.mark * 0.6 + root.thumb + root.mark / 3 : root.mark;
+    Rectangle {
+        y: root.inset;
+        height: root.height - 2 * root.inset;
+        background: touch.pressed && !root.item.info ? Theme.pressed : root.item.info ? transparent : Theme.raised;
+        border-radius: Theme.radius-s;
+        border-width: root.focused ? Theme.focus-w : 0px;
+        border-color: Theme.focus;
+    }
+    if root.item.bad: Text {
+        x: 0;
+        width: root.mark;
+        height: root.height;
+        text: "!";
+        color: Theme.warn;
+        font-family: "Chakra Petch";
+        font-weight: 700;
+        font-size: root.height / 2.2;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    // The cover's square, the placeholder's colour until (or unless) its art comes.
+    if root.item.thumb: Rectangle {
+        x: root.mark * 0.6;
+        y: (root.height - root.thumb) / 2;
+        width: root.thumb;
+        height: root.thumb;
+        border-radius: Theme.race ? 0px : 4px * Theme.u;
+        background: Theme.off;
+        clip: true;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.item.art;
+            image-fit: contain;
+        }
+    }
+    Text {
+        x: root.text-x;
+        width: root.width - root.text-x - (root.side-text ? root.width * 22% : root.mark / 2);
+        height: root.height;
+        text: root.item.text;
+        color: root.item.info ? Theme.dim : root.item.current ? Theme.accent : Theme.text;
+        font-size: root.item.info || root.item.small ? root.height / 3.6 : root.height / 2.8;
+        wrap: root.item.info || root.item.small ? word-wrap : no-wrap;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.side-text: Text {
+        x: root.width * 78%;
+        width: root.width * 22% - root.mark / 2;
+        height: root.height;
+        text: root.item.folder ? ">" : root.item.note;
+        color: Theme.faint;
+        font-size: root.height / 3;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        enabled: !root.item.info;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The rows, scrolled by touch (and the wheel); `focused-row` (keyboard) is kept in view. `empty` shows when there are none.
+export component RowList inherits Rectangle {
+    in property <[MediaRow]> rows;
+    in property <length> row-height;
+    in property <int> focused-row: -1;
+    in property <string> empty;
+    // The first row shown when the list appears (the queue's current entry).
+    in property <int> first-row: 0;
+    callback clicked(int);
+    property <length> bar: 4px;
+    list := ListView {
+        width: root.width - root.bar * 2;
+        height: 100%;
+        for row[i] in root.rows: ListRow {
+            height: root.row-height;
+            item: row;
+            focused: i == root.focused-row;
+            clicked => { root.clicked(i); }
+        }
+    }
+    // Where the rows in view are among them all: a thin bar on the right.
+    if list.content-height > list.visible-height: Rectangle {
+        x: root.width - root.bar;
+        y: -list.content-y / list.content-height * root.height;
+        width: root.bar;
+        height: list.visible-height / list.content-height * root.height;
+        border-radius: root.bar / 2;
+        background: Theme.faint;
+    }
+    if root.rows.length == 0: Text {
+        x: root.width * 5%;
+        width: root.width * 90%;
+        height: 100%;
+        text: root.empty;
+        color: Theme.dim;
+        font-size: root.row-height / 2.8;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    // A new list (another screen or folder, or the queue moved on) starts at `first-row`, not where the last was
+    // scrolled; then the focused row, if any, is scrolled into view by as little as needed.
+    function show-first() {
+        list.content-y = -min(max(0, root.first-row) * root.row-height, max(0px, root.rows.length * root.row-height - list.visible-height));
+        root.show-focus();
+    }
+    function show-focus() {
+        if root.focused-row >= 0 {
+            if root.focused-row * root.row-height < -list.content-y {
+                list.content-y = -root.focused-row * root.row-height;
+            } else if (root.focused-row + 1) * root.row-height > list.visible-height - list.content-y {
+                list.content-y = list.visible-height - (root.focused-row + 1) * root.row-height;
+            }
+        }
+    }
+    init => { root.show-first(); }
+    changed rows => { root.show-first(); }
+    changed focused-row => { root.show-focus(); }
+}
+
+// O-11: a tile of Media home (a source: Android Auto's media, the card, a USB drive; or a drive the storage helper
+// refused, `warn`, not a target) or of a source's page (Continue, the library's ways in, Folders). `line` says what it
+// holds, `playing` what plays from it (`on`: it plays now). A `strip` tile is a short one in the row above the grid.
+export struct MediaTile { icon: image, title: string, line: string, playing: string, on: bool, warn: bool, strip: bool }
+
+component SourceTile inherits Panel {
+    in property <MediaTile> tile;
+    callback clicked;
+    small: true;
+    fill: touch.pressed && !root.tile.warn ? Theme.pressed : Theme.raised;
+    property <length> p: root.tile.strip ? root.height / 5 : min(16px * Theme.u, root.height / 7);
+    property <length> icon: root.tile.strip ? 28px * Theme.u : 40px * Theme.u;
+    property <color> tint: root.tile.warn ? Theme.warn : root.tile.on ? Theme.accent : Theme.dim;
+    // The icon, and the title beside it (under it on a tall tile, so a drive's name has the width); a grid tile's line
+    // under them and what plays at its foot. A strip tile's title and line share its one row.
+    property <bool> stacked: !root.tile.strip && root.height >= 160px * Theme.u;
+    Glyph {
+        x: root.p;
+        y: root.tile.strip ? (root.height - self.height) / 2 : root.p;
+        width: root.icon;
+        height: root.icon;
+        source: root.tile.icon;
+        tint: root.tint;
+    }
+    property <length> title-x: root.stacked ? root.p : root.p * (root.tile.strip ? 2 : 1) + root.icon + (root.tile.strip ? 0px : 12px * Theme.u);
+    property <length> title-y: root.tile.strip ? 0px : root.stacked ? root.p * 1.5 + root.icon : root.p;
+    property <string> name: Theme.race ? root.tile.title.to-uppercase() : root.tile.title;
+    Rectangle {
+        width: 0px;
+        height: 0px;
+        measure := Text {
+            visible: false;
+            text: root.name;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: Theme.t-l;
+        }
+    }
+    Text {
+        x: root.title-x;
+        y: root.title-y;
+        width: root.width - self.x - root.p;
+        height: root.tile.strip ? root.height : max(root.icon, Theme.t-l * 1.5);
+        text: root.tile.strip ? root.tile.title + (root.tile.line != "" ? "  ·  " + root.tile.line : "") : root.name;
+        color: root.tile.warn ? Theme.warn : Theme.text;
+        font-family: root.tile.strip ? "" : Theme.head-font;
+        font-weight: root.tile.strip ? 400 : Theme.head-weight;
+        // A grid tile's name too long for its line shrinks to fit (to the small size at least), then wraps to a second
+        // line: two small lines fit the icon's height ("Internal storage", "SanDisk Ultra Fit" at 800×480).
+        font-size: root.tile.strip ? Theme.t-m : max(Theme.t-s, min(Theme.t-l, Theme.t-l * 0.95 * self.width / max(1px, measure.preferred-width)));
+        wrap: root.tile.strip ? no-wrap : word-wrap;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    property <length> playing-h: root.tile.playing != "" ? Theme.t-m * 1.6 : 0px;
+    if !root.tile.strip: Text {
+        x: root.p;
+        y: root.title-y + max(root.icon, Theme.t-l * 1.5) + 6px * Theme.u;
+        width: root.width - root.p * 2;
+        height: max(0px, root.height - self.y - root.playing-h - root.p * 0.75);
+        text: root.tile.line;
+        color: Theme.dim;
+        font-size: Theme.t-s;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+    if !root.tile.strip && root.tile.playing != "": Text {
+        x: root.p;
+        y: root.height - root.p * 0.75 - self.height;
+        width: root.width - root.p * 2;
+        height: root.playing-h;
+        text: root.tile.playing;
+        color: root.tile.on ? Theme.accent : Theme.faint;
+        font-size: Theme.t-m;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        enabled: !root.tile.warn;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The tiles: the strip tiles (the first `strips`) side by side in one row, then the rest in a grid of two or three
+// columns filling the height, at least 1.6 targets tall each; past that the grid scrolls. `empty` shows with none.
+export component TileGrid inherits Rectangle {
+    in property <[MediaTile]> tiles;
+    in property <int> strips;
+    in property <int> focused-tile: -1;
+    in property <string> empty;
+    callback clicked(int);
+    property <length> g: Theme.gap;
+    property <int> n: root.tiles.length - root.strips;
+    property <int> cols: root.n <= 2 ? 2 : 3;
+    property <int> rows: Math.ceil(root.n / root.cols);
+    property <length> grid-y: root.strips > 0 ? Theme.tap + root.g : 0px;
+    property <length> strip-w: (root.width - root.g * (root.strips - 1)) / max(1, root.strips);
+    property <length> tile-w: (root.width - root.g * (root.cols - 1)) / root.cols;
+    property <length> tile-h: max(Theme.tap * 1.6, (root.height - root.grid-y - root.g * (root.rows - 1)) / max(1, root.rows));
+    Flickable {
+        content-height: root.grid-y + root.rows * (root.tile-h + root.g) - root.g;
+        for t[i] in root.tiles: SourceTile {
+            property <int> j: i - root.strips;
+            x: i < root.strips ? i * (root.strip-w + root.g) : Math.mod(self.j, root.cols) * (root.tile-w + root.g);
+            y: i < root.strips ? 0px : root.grid-y + Math.floor(self.j / root.cols) * (root.tile-h + root.g);
+            width: i < root.strips ? root.strip-w : root.tile-w;
+            height: i < root.strips ? Theme.tap : root.tile-h;
+            tile: t;
+            focused: i == root.focused-tile;
+            clicked => { root.clicked(i); }
+        }
+    }
+    if root.tiles.length == 0: Text {
+        x: root.width * 5%;
+        width: root.width * 90%;
+        height: 100%;
+        text: root.empty;
+        color: Theme.dim;
+        font-size: Theme.t-l;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// The seek bar (R163): the times either side; a tap jumps, a drag seeks where it is released.
+// `progress` changes once a second at most, so playing redraws the screen once a second.
+// O-13: while a finger holds it, the time under the finger shows above the knob and on the left, and the knob grows.
+// `total-s` is the length in seconds (0: unknown, no preview).
+export component SeekBar inherits Rectangle {
+    in property <float> progress;
+    // The knob's focus (R114): an outline round the bar.
+    in property <bool> focused;
+    in property <string> position;
+    in property <string> duration;
+    in property <int> total-s;
+    callback seek(float);
+    // The times either side: room for "1:23:45" in a narrow bar (Now Playing's right column).
+    property <length> label-w: max(root.width * 12%, 76px * Theme.u);
+    property <length> track-x: root.label-w + root.width * 2%;
+    property <length> track-width: root.width - root.track-x * 2;
+    property <length> line: max(6px, root.height / 10);
+    property <bool> held: touch.pressed && root.total-s > 0;
+    property <float> shown: touch.pressed ? clamp(touch.mouse-x / touch.width, 0, 1) : root.progress;
+    // "m:ss", or "h:mm:ss" from an hour, as ui::clock writes it.
+    pure function clock(t: int) -> string {
+        if t >= 3600 {
+            return Math.floor(t / 3600) + ":" + (Math.mod(Math.floor(t / 60), 60) < 10 ? "0" : "") + Math.mod(Math.floor(t / 60), 60) + ":" + (Math.mod(t, 60) < 10 ? "0" : "") + Math.mod(t, 60);
+        }
+        return Math.floor(t / 60) + ":" + (Math.mod(t, 60) < 10 ? "0" : "") + Math.mod(t, 60);
+    }
+    property <string> preview: root.clock(Math.floor(root.shown * root.total-s));
+    Text {
+        x: 0;
+        width: root.label-w;
+        height: root.height;
+        text: root.held ? root.preview : root.position;
+        color: Theme.text;
+        font-family: Theme.data-font;
+        font-size: root.height / 3;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.width - root.label-w;
+        width: root.label-w;
+        height: root.height;
+        text: root.duration;
+        color: Theme.dim;
+        font-family: Theme.data-font;
+        font-size: root.height / 3;
+        horizontal-alignment: left;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: root.track-x;
+        y: (root.height - root.line) / 2;
+        width: root.track-width;
+        height: root.line;
+        border-radius: Theme.race ? 0px : root.line / 2;
+        background: Theme.off;
+    }
+    Rectangle {
+        x: root.track-x;
+        y: (root.height - root.line) / 2;
+        width: root.track-width * root.shown;
+        height: root.line;
+        border-radius: Theme.race ? 0px : root.line / 2;
+        background: Theme.accent;
+    }
+    Rectangle {
+        x: root.track-x + root.track-width * root.shown - self.width / 2;
+        y: (root.height - self.height) / 2;
+        width: root.height * (root.held ? 0.5 : 0.35);
+        height: self.width;
+        border-radius: Theme.race ? 0px : self.width / 2;
+        background: root.held ? Theme.accent : Theme.text;
+    }
+    if root.held: Rectangle {
+        x: clamp(root.track-x + root.track-width * root.shown - self.width / 2, 0px, root.width - self.width);
+        y: -self.height - 4px * Theme.u;
+        width: 84px * Theme.u;
+        height: 36px * Theme.u;
+        border-radius: Theme.radius-s;
+        background: Theme.accent;
+        Text {
+            width: 100%;
+            height: 100%;
+            text: root.preview;
+            color: Theme.on-accent;
+            font-family: Theme.data-font;
+            font-weight: 700;
+            font-size: Theme.t-l;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    if root.focused: Rectangle {
+        x: root.track-x - Theme.focus-w * 3;
+        width: root.track-width + Theme.focus-w * 6;
+        height: root.height;
+        border-radius: Theme.radius-s;
+        border-width: Theme.focus-w;
+        border-color: Theme.focus;
+    }
+    touch := TouchArea {
+        x: root.track-x;
+        width: root.track-width;
+        height: root.height;
+        pointer-event(ev) => {
+            if ev.kind == PointerEventKind.up {
+                root.seek(clamp(self.mouse-x / self.width, 0, 1));
+            }
+        }
+    }
+}

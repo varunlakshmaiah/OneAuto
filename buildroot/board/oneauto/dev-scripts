@@ -1,0 +1,5 @@
+# Dev image only (R103): the image's scripts tools/dev-push.sh --script NAME may replace until the next boot, NAME being
+# the installed file's name. post-build.sh gives each the hook that runs /run/oneauto-dev/scripts/NAME in its place;
+# dev-push.sh sends the repo's file there. One per line: where the image installs it, then the repo's file.
+/usr/sbin/oneauto-wifi buildroot/board/oneauto/oneauto-wifi
+/usr/sbin/oneauto-usb buildroot/board/oneauto/oneauto-usb

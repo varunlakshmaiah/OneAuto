@@ -1,0 +1,236 @@
+# OneAuto kernel (R70, R111): bcm2711_defconfig plus these lines, then every module this file doesn't ask for dropped
+# (external.mk). Everything OneAuto needs before the first frame is built in (research §2.2); the radios, the
+# firewall, and M6's USB storage and exFAT are the only modules (below). tools/br.sh check-kernel checks that every line here reached the .config.
+# Deferred probes: with modules on, a device waiting on a supplier that has no driver waits 10 s after the initcalls
+# (deferred_probe_timeout), not just to their end as without modules (drivers/base/dd.c). In the Pi 4 B's DT no device
+# names a driverless node (br-dt-audit.sh's allowed list, the radios) as a supplier; only the PMU and the CPUs point at
+# the CPU and L2 nodes (research §7.4 risk 9). Check dmesg for "deferred probe pending" once per DT or overlay change.
+CONFIG_LOCALVERSION="-oneauto"
+# OneAuto drives the display through DRM itself; no VT also means no fbcon.
+# CONFIG_VT is not set
+
+# vc4 KMS and its HDMI audio (ALSA SoC); V3D is not used (software-rendered UI). HDMI DDC (EDID) on the Pi 4 is
+# brcm,bcm2711-hdmi-i2c, served only by i2c-brcmstb: without it vc4_hdmi defers for ever and there is no /dev/dri/card*.
+CONFIG_DRM=y
+CONFIG_DRM_VC4=y
+CONFIG_I2C_BRCMSTB=y
+# CONFIG_DRM_V3D is not set
+CONFIG_SND=y
+CONFIG_SND_SOC=y
+# The 3.5 mm jack (firmware audio over VCHIQ): a plausible car output (R65), with dtparam=audio=on.
+CONFIG_SND_BCM2835=y
+CONFIG_SND_USB_AUDIO=y
+
+# H.264 decode: the bcm2835-codec V4L2 m2m device (/dev/video10) over VCHIQ/MMAL, with vc-sm-cma for dmabufs.
+CONFIG_MEDIA_SUPPORT=y
+CONFIG_MEDIA_CONTROLLER=y
+CONFIG_VIDEO_DEV=y
+CONFIG_BCM2835_VCHIQ=y
+CONFIG_BCM2835_VCHIQ_MMAL=y
+CONFIG_BCM_VC_SM_CMA=y
+CONFIG_VIDEO_CODEC_BCM2835=y
+# No camera, Unicam or ISP.
+# CONFIG_VIDEO_BCM2835 is not set
+# CONFIG_VIDEO_BCM2835_UNICAM is not set
+# CONFIG_VIDEO_BCM2835_UNICAM_LEGACY is not set
+# CONFIG_VIDEO_ISP_BCM2835 is not set
+# M6 (R153): the HEVC block, a V4L2 stateless decoder (/dev/video19, /dev/media*), as a late module: rpi-hevc-dec.
+# It selects the request API (a bool in the media core, so a few KB in the Image), and VIDEOBUF2_DMA_CONTIG and
+# V4L2_MEM2MEM_DEV, which bcm2835-codec has built in already.
+CONFIG_VIDEO_RPI_HEVC_DEC=m
+CONFIG_DMABUF_HEAPS=y
+CONFIG_DMABUF_HEAPS_SYSTEM=y
+CONFIG_DMABUF_HEAPS_CMA=y
+
+# USB: the VL805 xHCI behind the PCIe bridge (its reset goes through the firmware). dwc2 (the USB-C port) is built in
+# but its DT node stays disabled without dtoverlay=dwc2, which config.txt does not add (as in phase 1).
+CONFIG_PCIE_BRCMSTB=y
+CONFIG_USB_XHCI_HCD=y
+CONFIG_USB_XHCI_PCI=y
+CONFIG_RESET_RASPBERRYPI=y
+CONFIG_USB_DWC2=y
+# Touch, keys and mice.
+CONFIG_INPUT_EVDEV=y
+CONFIG_HID_GENERIC=y
+CONFIG_USB_HID=y
+CONFIG_HID_MULTITOUCH=y
+
+# Root is squashfs (LZ4), the data partition ext4; devtmpfs is mounted before init.
+CONFIG_SQUASHFS=y
+CONFIG_SQUASHFS_LZ4=y
+CONFIG_EXT4_FS=y
+CONFIG_DEVTMPFS=y
+CONFIG_DEVTMPFS_MOUNT=y
+
+# Under-voltage and throttling (the firmware's get_throttled) as hwmon in1_lcrit_alarm (R80).
+CONFIG_SENSORS_RASPBERRYPI_HWMON=y
+
+# The hardware watchdog (bcm2835-wdt, /dev/watchdog), which OneAuto's health layer feeds from tier 2. Built in, as
+# bcm2711_defconfig has it: it is also the Pi's restart and power-off handler, so as a module reboot and halt would fail
+# until it loaded. Its probe only reads PM_RSTC and starts nothing, so it costs the boot nothing; the timer runs only
+# once OneAuto opens the device. Listed so check-kernel catches a change. No nowayout: the shutdown's magic close
+# (inittab) stops it.
+CONFIG_WATCHDOG=y
+CONFIG_BCM2835_WDT=y
+# CONFIG_WATCHDOG_NOWAYOUT is not set
+
+# Phase 1 sets the performance governor at boot (legacy/image/user-data.template.yaml); here it is the default.
+CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y
+# CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND is not set
+
+# R111: the radios and nftables are modules, which oneauto-modules loads after the first frame (R142), then it turns
+# module loading off. So the Image grows only by module support, not by the drivers, and nothing binds the chips before then.
+# Unsigned: they come from the read-only root. Uncompressed: BusyBox modprobe reads no xz, and squashfs compresses them.
+CONFIG_MODULES=y
+# CONFIG_MODULE_SIG is not set
+# CONFIG_MODULE_COMPRESS is not set
+# R134: the kernel never loads a module by itself (an empty modprobe path): only oneauto-modules' explicit modprobe
+# calls after ui-up (R142), of the modules /etc/oneauto/modules lists.
+CONFIG_MODPROBE_PATH=""
+# Export only the symbols these modules use: every built-in's export table would add about 400 KB to the Image
+# (measured), and nothing else can load once module loading is off. The modules are built with this kernel, so no
+# symbol versions either.
+CONFIG_TRIM_UNUSED_KSYMS=y
+# CONFIG_MODVERSIONS is not set
+# R135: no user namespaces, so unprivileged OneAuto can't get network admin rights in one of its own and reach
+# nf_tables. Nothing in either image uses them.
+# CONFIG_USER_NS is not set
+# Bluetooth: the CYW43455's on the PL011 (uart0's DT child, through serdev), BR/EDR with RFCOMM sockets (no TTYs and
+# no debugfs files).
+CONFIG_BT=m
+CONFIG_BT_BREDR=y
+CONFIG_BT_RFCOMM=m
+# CONFIG_BT_RFCOMM_TTY is not set
+# CONFIG_BT_DEBUGFS is not set
+CONFIG_BT_HCIUART=m
+CONFIG_BT_HCIUART_BCM=y
+CONFIG_SERIAL_DEV_BUS=y
+CONFIG_SERIAL_DEV_CTRL_TTYPORT=y
+# Wi-Fi: brcmfmac on SDIO through mmcnr, a full-MAC driver (cfg80211 only, no mac80211), with no USB part and no
+# debug output. Its firmware is brcmfmac_sdio-firmware-rpi's, in /lib/firmware/brcm (post-build.sh keeps the Pi 4 B's).
+# No device coredumps: brcmfmac's would be the only user, and that code is built in.
+CONFIG_CFG80211=m
+# No wireless extensions: hostapd and wpa_supplicant use nl80211, and that compatibility code is built in, not a module.
+# CONFIG_CFG80211_WEXT is not set
+CONFIG_BRCMFMAC=m
+CONFIG_BRCMFMAC_SDIO=y
+# CONFIG_BRCMFMAC_USB is not set
+# CONFIG_BRCMDBG is not set
+# CONFIG_ALLOW_DEV_COREDUMP is not set
+# R136: mmcnr's own driver, bcm2835-mmc, is a module too, loaded after brcmfmac, so the chip is not enumerated during
+# boot; the oneauto-mmcnr overlay (config.txt) keeps sdhci-iproc, built in for the SD card on emmc2, off mmcnr.
+CONFIG_MMC_BCM2835_MMC=m
+# These two were dev's power-sequence lines; the Pi 4 B's DT has no Wi-Fi power sequence, so they bind nothing here.
+CONFIG_PWRSEQ_SIMPLE=y
+CONFIG_GPIO_RASPBERRYPI_EXP=y
+# The Vehicle screen's USB serial OBD-II adapters (tier 3), as late modules: FTDI, CH340, CP210x and PL2303 chips
+# (usbserial), and CDC-ACM. oneauto-modules loads them by name after ui-up, whatever the wireless setting.
+CONFIG_USB_SERIAL=m
+CONFIG_USB_SERIAL_FTDI_SIO=m
+CONFIG_USB_SERIAL_CH341=m
+CONFIG_USB_SERIAL_CP210X=m
+CONFIG_USB_SERIAL_PL2303=m
+CONFIG_USB_ACM=m
+# The AP's firewall (R121): the netfilter hooks are built in, nftables and conntrack are modules. An inet table needs
+# IPv6, so IPv6 is a module too, loaded with them (the launcher turns it off on wlan0). Only the IP hooks: no ingress
+# or egress hooks (they are built in) and no netdev or ARP tables.
+CONFIG_NETFILTER=y
+# CONFIG_NETFILTER_INGRESS is not set
+# CONFIG_NETFILTER_EGRESS is not set
+CONFIG_NF_TABLES=m
+CONFIG_NF_TABLES_INET=y
+# CONFIG_NF_TABLES_NETDEV is not set
+# CONFIG_NF_TABLES_ARP is not set
+CONFIG_NF_CONNTRACK=m
+CONFIG_NFT_CT=m
+CONFIG_IPV6=m
+# M6 (R142, R143): USB storage and exFAT are modules too, which oneauto-modules loads after ui-up, filesystems first,
+# then locks module loading. FAT and ext4 are built in already (p1, the data partition). The partition parsers are built in, so a
+# drive's table is read as it appears; Mac drives are GPT. R164 (the maintainer's drives include NTFS): ntfs3 is a late
+# module as well, always mounted read-only, without its compression, ACL or 64-bit-cluster extras. HFS+ is left out
+# (APFS has no driver): the storage helper still names them, so the screen says what to do.
+CONFIG_SCSI=m
+CONFIG_BLK_DEV_SD=m
+CONFIG_USB_STORAGE=m
+CONFIG_USB_UAS=m
+CONFIG_EXFAT_FS=m
+CONFIG_MSDOS_PARTITION=y
+CONFIG_EFI_PARTITION=y
+CONFIG_NTFS3_FS=m
+# CONFIG_NTFS3_64BIT_CLUSTER is not set
+# CONFIG_NTFS3_LZX_XPRESS is not set
+# CONFIG_NTFS3_FS_POSIX_ACL is not set
+# CONFIG_NTFS_FS is not set
+# CONFIG_HFSPLUS_FS is not set
+# With SCSI a module, bcm2711_defconfig's built-in iSCSI transport class would come back as one: off.
+# CONFIG_SCSI_ISCSI_ATTRS is not set
+
+# Power and clock (docs/design/power-clock.md): modules, loaded after ui-up (/etc/oneauto/modules), so neither the Image nor the
+# first frame changes. The header's I2C host and an RTC module's driver (rtc-ds1307 serves DS3231 and DS1307), and the
+# PWM block for a backlight on GPIO 18. The RTC and PWM cores are bcm2711_defconfig's built-ins, named here so
+# check-kernel keeps them. OneAuto gets no I2C bus, the HDMI DDC buses included (R108).
+CONFIG_I2C_BCM2835=m
+# drive: the sensors, modules loaded after ui-up: i2c-dev for the IMU on bus 1 (its node only the sensor process's,
+# mdev.conf: OneAuto still gets no I2C bus, R108), and a DS18B20 probe on the 1-Wire bus (w1-gpio on GPIO 4).
+CONFIG_I2C_CHARDEV=m
+CONFIG_W1=m
+CONFIG_W1_MASTER_GPIO=m
+CONFIG_W1_SLAVE_THERM=m
+CONFIG_RTC_CLASS=y
+CONFIG_RTC_DRV_DS1307=m
+CONFIG_PWM=y
+CONFIG_PWM_BCM2835=m
+# 0.12 (f-install): the reverse camera's USB capture, late modules loaded after ui-up (they bind only to a device plugged
+# in): UVC cameras, and composite-video sticks (usbtv, em28xx, stk1160). No CSI camera (libcamera's ISP path: later).
+CONFIG_MEDIA_USB_SUPPORT=y
+CONFIG_USB_VIDEO_CLASS=m
+CONFIG_VIDEO_USBTV=m
+CONFIG_VIDEO_EM28XX=m
+CONFIG_VIDEO_EM28XX_V4L2=m
+CONFIG_VIDEO_STK1160=m
+# The USB media drivers are back, but no DVB core: no DVB driver (dvb_usb_rtl28xxu) can claim the RTL-SDR before rtl_433.
+# CONFIG_DVB_CORE is not set
+# 0.12 (f-vehnet): CAN, late modules: the core and raw sockets, the device layer with netlink (bit rate, listen-only),
+# and the 2-CH CAN HAT's MCP2515 on SPI0, whose overlay oneauto-canup applies at run time (oneauto-can-hat.dtso).
+CONFIG_CAN=m
+CONFIG_CAN_RAW=m
+CONFIG_CAN_DEV=m
+CONFIG_CAN_NETLINK=y
+CONFIG_CAN_MCP251X=m
+CONFIG_SPI_BCM2835=m
+
+# No tracers, no symbol table or in-kernel .config (research §2.2).
+# KPROBES and LATENCYTOP select KALLSYMS, and KGDB selects KPROBES; all three are debug options too (R70).
+# CONFIG_FTRACE is not set
+# CONFIG_KGDB is not set
+# CONFIG_KPROBES is not set
+# CONFIG_LATENCYTOP is not set
+# CONFIG_KALLSYMS is not set
+# CONFIG_IKCONFIG is not set
+
+# m4c K1: built-ins of bcm2711_defconfig OneAuto never uses. Each is a smaller Image for the firmware to read and
+# fewer initcalls, and less attack surface. Kept: HID multitouch and the touchscreen drivers (a car panel may be I2C),
+# and everything above.
+# The car has no Ethernet: GENET and its UniMAC MDIO bus probed synchronously for 0.19 s, before the SD card's and
+# xHCI's drivers, on the maintainer's Pi (docs/dev/boot-times.md). The MDIO driver stays built in with no device: only GENET
+# makes one. linux-dev.fragment builds GENET in again for the dev image.
+# CONFIG_BCMGENET is not set
+# Virtualisation, network filesystems and root, F2FS, RAID and LVM.
+# CONFIG_VIRTUALIZATION is not set
+# CONFIG_NFS_FS is not set
+# CONFIG_NFSD is not set
+# CONFIG_IP_PNP is not set
+# CONFIG_F2FS_FS is not set
+# CONFIG_MD is not set
+# NVMe. (USB mass storage and SCSI came back in M6 as late modules: R142, above.)
+# CONFIG_BLK_DEV_NVME is not set
+# The Pi as a USB device (no dtoverlay=dwc2 peripheral mode), DWC3 (not on a Pi 4), USB network adapters.
+# CONFIG_USB_GADGET is not set
+# CONFIG_USB_DWC3 is not set
+# CONFIG_USB_USBNET is not set
+# CONFIG_USB_LAN78XX is not set
+# Android's binder, infrared, PCI TV cards, joysticks. (USB capture came back in 0.12 for the reverse camera: above.)
+# CONFIG_ANDROID_BINDER_IPC is not set
+# CONFIG_RC_CORE is not set
+# CONFIG_MEDIA_PCI_SUPPORT is not set
+# CONFIG_INPUT_JOYSTICK is not set

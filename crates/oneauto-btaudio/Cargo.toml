@@ -1,0 +1,24 @@
+[package]
+name = "oneauto-btaudio"
+description = "OneAuto's restricted Bluetooth music decoder (security review 0.12.0, M5): the A2DP transport's packets in, PCM out to OneAuto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Its own uid (btaudio), no network (a Unix-socket-only system-call filter): it is handed the transport's socket by
+# OneAuto, depacketises and decodes it (SBC in safe Rust, AAC through GStreamer's FFmpeg decoder) and sends PCM back.
+[dependencies]
+oneauto-btmusic = { path = "../oneauto-btmusic" }
+oneauto-data = { path = "../oneauto-data" }
+gstreamer = "0.25"
+gstreamer-app = "0.25"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["net", "process"] }
+libc = "0.2"
+
+[[bin]]
+name = "oneauto-btaudio"
+path = "src/bin/oneauto-btaudio.rs"

@@ -1,0 +1,178 @@
+// f-radio: the Emergency page (Apps › Emergency; ui/radio.rs): the general-coverage receiver over the emergency and
+// off-grid channel groups (docs/design/radio-design.md §12). Left: Back, the channel scan, the squelch, Record; the channel,
+// its signal and the squelch, the car's position; the previous and next channel, play/pause, Save. Right: the groups
+// (each off until the maintainer switches it on, having read the licence sentence) or one group's channels. A theme changes
+// the look, never this layout; every button is a 64 px target at 800x480.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId } from "types.slint";
+import { Panel, Label, Btn } from "parts.slint";
+import { RowList, MediaRow } from "media.slint";
+
+export global EmergencyData {
+    in property <string> channel;
+    in property <string> freq;
+    in property <string> signal;
+    in property <bool> open;
+    in property <string> squelch: "Sq 10";
+    in property <bool> scanning;
+    in property <bool> playing;
+    in property <string> recording;
+    in property <string> position;
+    in property <string> note;
+    in property <string> list-title: "Groups";
+    in property <[MediaRow]> rows;
+    // The licence question for a group: its sentence ("" none).
+    in property <string> ask;
+}
+
+export component EmergencyPage inherits Rectangle {
+    in property <ButtonId> focused;
+    in property <int> focused-row: -1;
+    callback clicked(ButtonId);
+    callback row-clicked(int);
+    property <length> g: Theme.gap;
+    property <length> h: Theme.tap;
+    property <length> left-w: root.width * 0.56;
+    property <length> right-x: root.left-w + root.g;
+    property <length> right-w: root.width - root.right-x;
+    property <length> head-w: (root.left-w - root.h - root.g) / 3;
+    Btn {
+        x: 0;
+        y: 0;
+        width: root.h;
+        height: root.h;
+        icon: Icons.back;
+        focused: root.focused == ButtonId.back;
+        clicked => { root.clicked(ButtonId.back); }
+    }
+    for b[i] in [ButtonId.emer-scan, ButtonId.emer-squelch, ButtonId.radio-record]: Btn {
+        x: root.h + root.g + i * root.head-w;
+        y: 0;
+        width: root.head-w - root.g;
+        height: root.h;
+        label: i == 0 ? (EmergencyData.scanning ? "Stop" : "Scan") : i == 1 ? EmergencyData.squelch : EmergencyData.recording != "" ? EmergencyData.recording : "Rec";
+        on: (i == 0 && EmergencyData.scanning) || (i == 2 && EmergencyData.recording != "");
+        focused: root.focused == b;
+        clicked => { root.clicked(b); }
+    }
+    Panel {
+        x: 0;
+        y: root.h + root.g;
+        width: root.left-w;
+        height: root.height - 2 * (root.h + root.g);
+        property <length> pad: 10px * Theme.u;
+        Text {
+            x: parent.pad;
+            y: parent.pad / 2;
+            width: parent.width - 2 * parent.pad;
+            height: parent.height * 0.30;
+            text: EmergencyData.channel;
+            color: Theme.accent;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: self.height * 0.6;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: parent.pad;
+            y: parent.height * 0.32;
+            width: parent.width - 2 * parent.pad;
+            height: parent.height * 0.2;
+            text: EmergencyData.freq;
+            color: Theme.text;
+            font-family: Theme.head-font;
+            font-size: self.height * 0.7;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: parent.pad;
+            y: parent.height * 0.53;
+            width: parent.width - 2 * parent.pad;
+            height: parent.height * 0.15;
+            text: (EmergencyData.open ? "Squelch open" : "Squelch shut") + (EmergencyData.signal != "" ? " · " + EmergencyData.signal : "");
+            color: EmergencyData.open ? Theme.accent : Theme.dim;
+            font-size: Theme.t-s;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: parent.pad;
+            y: parent.height * 0.69;
+            width: parent.width - 2 * parent.pad;
+            height: parent.height * 0.14;
+            text: EmergencyData.position;
+            color: Theme.dim;
+            font-size: Theme.t-s;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: parent.pad;
+            y: parent.height * 0.84;
+            width: parent.width - 2 * parent.pad;
+            height: parent.height * 0.14;
+            text: EmergencyData.note;
+            color: Theme.faint;
+            font-size: Theme.t-xs;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+    for b[i] in [ButtonId.emer-prev, ButtonId.radio-play, ButtonId.emer-next, ButtonId.emer-save]: Btn {
+        x: i * (root.left-w + root.g) / 4;
+        y: root.height - root.h;
+        width: (root.left-w + root.g) / 4 - root.g;
+        height: root.h;
+        icon: i == 0 ? Icons.prev : i == 2 ? Icons.next : i == 1 ? (EmergencyData.playing ? Icons.pause : Icons.play) : Icons.plus;
+        primary: i == 1;
+        focused: root.focused == b;
+        clicked => { root.clicked(b); }
+    }
+    Label {
+        x: root.right-x;
+        y: 0;
+        width: root.right-w;
+        height: root.h;
+        text: EmergencyData.list-title;
+    }
+    RowList {
+        x: root.right-x;
+        y: root.h + root.g;
+        width: root.right-w;
+        height: root.height - root.h - root.g;
+        rows: EmergencyData.rows;
+        row-height: root.h;
+        focused-row: root.focused == ButtonId.row ? root.focused-row : -1;
+        empty: "No channels";
+        clicked(i) => { root.row-clicked(i); }
+    }
+    // A group switched on: the maintainer's licence, first.
+    if EmergencyData.ask != "": Rectangle {
+        background: Theme.ground;
+        TouchArea { }
+        Text {
+            x: root.width * 5%;
+            y: root.height * 5%;
+            width: root.width * 90%;
+            height: root.height - root.h - root.height * 12%;
+            text: EmergencyData.ask;
+            color: Theme.text;
+            font-size: Theme.t-s * 1.2;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+        for b[i] in [ButtonId.emer-agree, ButtonId.emer-cancel]: Btn {
+            x: root.width * 5% + i * (root.width * 45% + root.g);
+            y: root.height - root.h;
+            width: root.width * 45% - root.g;
+            height: root.h;
+            label: i == 0 ? "I hold any licence needed: switch on" : "Cancel";
+            primary: i == 0;
+            focused: root.focused == b;
+            clicked => { root.clicked(b); }
+        }
+    }
+}

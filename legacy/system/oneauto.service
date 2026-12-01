@@ -1,0 +1,57 @@
+[Unit]
+Description=OneAuto head unit
+# R60: starts early (sysinit) on a read-only root; the data partition is ordered after, never required (OneAuto runs on defaults without it)
+DefaultDependencies=no
+After=systemd-journald.socket systemd-udevd.service var-lib-oneauto.mount local-fs-pre.target
+Wants=systemd-udevd.service
+Conflicts=shutdown.target
+Before=shutdown.target
+StartLimitIntervalSec=0
+
+[Service]
+User=oneauto
+Group=oneauto
+SupplementaryGroups=video render input audio
+ExecStart=/usr/local/bin/oneauto
+Environment=RUST_LOG=info
+Restart=always
+RestartSec=1
+# A bound on hostile input or a leak: past it the kernel kills the service and systemd restarts it
+MemoryMax=512M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+# disconnected: PrivateTmp=yes adds Requires= on the /tmp and /var/tmp mounts and After=local-fs.target, defeating the early start (R60a)
+PrivateTmp=disconnected
+# /run/oneauto: the video capture file with ONEAUTO_CAPTURE=1 (writable under ProtectSystem=strict), and fontconfig's
+# cache, never on the data partition: fontconfig opens it with a plain open(2), so a FIFO left there would hang every start (R111)
+RuntimeDirectory=oneauto
+# /var/lib/oneauto (its own partition, may be absent): settings.toml, the capped log and the GStreamer cache; the - keeps a missing path from failing the start (R37, R60)
+ReadWritePaths=-/var/lib/oneauto
+Environment=GST_REGISTRY=/var/lib/oneauto/gst-registry.bin
+Environment=XDG_CACHE_HOME=/run/oneauto/cache
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+DevicePolicy=closed
+DeviceAllow=char-usb_device rw
+# The display (/dev/dri), the H.264 decoder (/dev/video*) and dmabuf heaps (/dev/dma_heap/*)
+DeviceAllow=char-drm rw
+DeviceAllow=char-video4linux rw
+DeviceAllow=char-dma_heap rw
+# Audio out and the mic (/dev/snd/*); the mic is the first capture card unless ONEAUTO_MIC names one
+DeviceAllow=char-alsa rw
+# Touchscreens and mice (/dev/input/event*); the user is in the input group
+DeviceAllow=char-input rw
+# No /dev/vcio (S-M3): the throttling flags come from the hwmon driver's sysfs.
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=sysinit.target

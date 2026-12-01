@@ -1,0 +1,72 @@
+// What the shell shows that the display thread gathers (w2-ui-shell): set from Rust only when a value changes,
+// so a page redraws only then. Nothing here is drawn during the projection: the shell isn't there.
+import { NavLane } from "types.slint";
+
+export global Live {
+    // The status bar: the time (once a minute), the date, the phone and its links, and where the audio goes.
+    in property <string> clock;
+    // w1-sys: false while no reliable source set the clock (the card's saved time, or none yet): the time gets a "?".
+    in property <bool> clock-verified: true;
+    in property <string> date;
+    in property <string> greeting;
+    in property <string> phone-name;
+    // Round 2 (G): the phone's battery from the session ("82%"; empty when unknown or not a percentage).
+    in property <string> phone-battery;
+    // How the phone is connected: "USB", "Wireless", or empty.
+    in property <string> link;
+    // Each link: 0 off, 1 on, 2 in use.
+    in property <int> usb;
+    in property <int> wireless;
+    in property <int> bluetooth;
+    in property <int> wifi;
+    // N-1: Wi-Fi internet's client link, apart from the hotspot's Wi-Fi: 0 off (no icon), 1 on, 2 the internet answers.
+    in property <int> internet;
+    in property <string> audio-out;
+    // w1-dsp: the audio path beside it: "Bit-perfect", "DSP" while the DSP stage runs, or nothing (resampled, no device).
+    in property <string> audio-mode;
+    // The bottom bar.
+    in property <int> volume: 80;
+    in property <bool> muted;
+    in property <bool> night;
+    in property <string> source;
+    in property <string> source-note;
+    // Home's next-turn card, from Android Auto's navigation status.
+    in property <bool> nav-active;
+    in property <image> nav-icon;
+    in property <string> nav-distance;
+    in property <string> nav-road;
+    in property <string> nav-eta;
+    in property <string> nav-destination;
+    // Round 2 (F): the step after the next turn (a small icon, its road), the lanes, and what remains.
+    in property <image> nav-then-icon;
+    in property <string> nav-then-road;
+    in property <[NavLane]> nav-lanes;
+    in property <string> nav-remaining;
+    // The research (G): rerouting (the phone recalculates), and the road you are on.
+    in property <bool> nav-rerouting;
+    in property <string> nav-current;
+    // Home's Now Playing card, from Android Auto's media status when the local player is quiet.
+    in property <bool> aa-playing;
+    in property <string> aa-app;
+    in property <string> aa-title;
+    in property <string> aa-artist;
+    in property <string> aa-album;
+    // Round 2 (E): its place in the track (elapsed, total, fraction) and its album art.
+    in property <string> aa-position;
+    in property <string> aa-duration;
+    in property <float> aa-progress;
+    in property <image> aa-art;
+    in property <bool> aa-has-art;
+    // Whose music Home's Now Playing card shows and its controls (and the bottom bar's) drive: 0 none, 1 the local
+    // player's, 2 the phone's; and whether it plays (the play/pause key shows pause).
+    in property <int> media-target;
+    in property <bool> media-playing;
+    // The audio output has opened (the boot's check list).
+    in property <bool> audio-ok;
+    // R114: the rail's pinned slot (the registry's app the `pinned` setting names), and whether its page is shown.
+    in property <image> pinned-icon;
+    in property <string> pinned-name: "Vehicle";
+    in property <bool> pinned-active;
+    // The engine speed's share of the red line in twelfths (the OBD telemetry's rpm bar), for the shift lights.
+    in property <int> rpm-lights;
+}

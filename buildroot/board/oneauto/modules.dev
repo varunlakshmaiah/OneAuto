@@ -1,0 +1,9 @@
+# Dev image only: post-build.sh writes the dev image's etc/oneauto/modules as the car's list, then this. The USB-C port
+# as a USB network adapter (linux-dev.fragment). oneauto-modules loads them by name ("!": not with the radio list), in
+# this order, after ui-up and before it locks module loading, when the DT has the port in device mode (dtoverlay=dwc2):
+# the OTG controller, then the gadget framework, the Ethernet layer and its NCM function; then it starts oneauto-usb.
+# tools/br.sh check-kernel dev checks that the dev kernel's modules are exactly the two lists.
+!dwc2
+!libcomposite
+!u_ether
+!usb_f_ncm

@@ -1,0 +1,1322 @@
+// drive: the Drive displays (canvas "OneAuto Drive displays"), in the shell, opened from Vehicle and from Apps: Main,
+// Touring, Engine, Diagnostics, Track day, Night and Sensors, switched by a swipe or the strip's two keys. Flat fills
+// and lines only (the software renderer, no GPU): the layout is fixed per view, so a new value redraws its own text
+// and bar, never the page. A theme changes the look (Theme's tokens), never this layout. Inside the data area amber
+// is caution only, always a fill with ▲ and a word; critical is a red fill with white text; values are never amber.
+// Every value comes from Rust (ui::drive), already formatted; a missing signal comes collapsed or substituted.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Live } from "live.slint";
+import { ButtonId, DriveTile, TyreCell, DriveFig, SensorRow } from "types.slint";
+import { Panel, Label, Btn } from "parts.slint";
+
+// The semantic colours: the same in every theme.
+global Sem {
+    out property <color> caution: #FFB800;
+    out property <color> on-caution: #111111;
+    out property <color> critical: #C8102E;
+    out property <color> ok: #2BD67B;
+    out property <color> info: #00E5FF;
+}
+
+export global DriveData {
+    in property <int> view;
+    in property <string> title: "Main";
+    in property <int> views: 7;
+    in property <bool> simulated;
+    // Main, Touring and Night.
+    in property <float> rpm-fill;
+    in property <bool> rpm-fresh;
+    in property <string> rpm;
+    in property <string> gear: "–";
+    in property <string> speed: "–";
+    in property <bool> speed-fresh;
+    in property <float> speed-fill;
+    // The accelerator pedal, 0 to 1; below 0: no signal (the bar is not drawn).
+    in property <float> pedal: -1;
+    in property <[DriveTile]> left;
+    in property <[DriveTile]> right;
+    in property <string> hidden;
+    in property <[TyreCell]> tyres;
+    in property <[DriveFig]> strip;
+    in property <[DriveTile]> touring;
+    // g-batch: the doors' outline (a tile of kind 6): front left, front right, rear left, rear right, boot; 1 open, 0
+    // shut, -1 no signal.
+    in property <[int]> doors: [-1, -1, -1, -1, -1];
+    in property <DriveTile> boost;
+    in property <[DriveTile]> engine;
+    // Track day: the dot (g, positive right and down on screen), the peaks (brake, accel, left, right), the lap.
+    in property <float> g-x;
+    in property <float> g-y;
+    in property <bool> g-fresh;
+    in property <string> g-now: "–";
+    in property <[float]> peaks: [0, 0, 0, 0];
+    in property <[DriveFig]> peak-figs;
+    in property <string> lap-title;
+    in property <string> lap-time: "–";
+    in property <string> lap-note;
+    in property <float> delta;
+    in property <string> delta-text;
+    in property <string> best: "–";
+    in property <string> last: "–";
+    in property <DriveTile> pos-speed;
+    in property <string> level: "–";
+    in property <string> track-hidden;
+    // Night: two quiet bars, each with its figure.
+    in property <float> night-a;
+    in property <string> night-a-text;
+    in property <float> night-b;
+    in property <string> night-b-text;
+    // Sensors.
+    in property <[SensorRow]> sensors;
+    in property <string> cal;
+    in property <string> radio;
+    in property <[string]> corners: ["", "", "", ""];
+    in property <string> heard;
+    in property <string> link;
+    // The alerts: the strip (tier 1), the block (tier 2), the takeover (tier 3).
+    in property <bool> strip-on;
+    in property <bool> strip-critical;
+    in property <string> strip-title;
+    in property <string> strip-text;
+    in property <string> strip-note;
+    in property <bool> block-on;
+    in property <string> block-title;
+    in property <string> block-text;
+    in property <string> block-note;
+    in property <bool> take-on;
+    in property <string> take-head;
+    in property <string> take-title;
+    in property <string> take-text;
+    in property <string> take-note;
+}
+
+// A value's big figure: right-aligned in its box, so a changing width never moves the layout.
+component Figure inherits Text {
+    font-family: Theme.data-font;
+    font-weight: 700;
+    vertical-alignment: center;
+    overflow: clip;
+}
+
+// A tile: label and tag, the value and unit, a foot line. kind 0 normal, 1 a substitute (outlined, with the reason),
+// 2 stale (dimmed, the tag its age), 3 caution (amber fill, ▲), 4 critical (red fill), 5 the tyres (four corners),
+// 6 the doors (the car from above beside the words).
+component Tile inherits Panel {
+    in property <DriveTile> t;
+    in property <[TyreCell]> tyres;
+    in property <[int]> doors;
+    in property <length> big: 40px * Theme.u;
+    small: true;
+    property <bool> filled: root.t.kind == 3 || root.t.kind == 4;
+    property <color> ink: root.t.kind == 3 ? Sem.on-caution : root.t.kind == 4 ? #FFFFFF : root.t.kind == 2 ? Theme.faint : Theme.text;
+    property <color> sub: root.filled ? root.ink : Theme.dim;
+    property <length> p: min(14px * Theme.u, root.height * 0.12);
+    property <length> line: min(Theme.t-xs * 1.5, root.height * 0.2);
+    // The doors' car outline: its height and the room it takes at the right.
+    property <length> car-h: root.height - root.line - root.p * 1.2;
+    property <length> side: root.t.kind == 6 ? root.car-h * 0.5 + 16px * Theme.u : 0px;
+    fill: root.t.kind == 3 ? Sem.caution : root.t.kind == 4 ? Sem.critical : Theme.panel;
+    border-width: root.t.kind == 1 ? 2px : Theme.border;
+    border-color: root.t.kind == 1 ? Theme.dim : Theme.line;
+    Label {
+        x: root.p;
+        y: root.p * 0.7;
+        width: root.width * 0.62 - root.p;
+        height: root.line;
+        text: root.t.label;
+        color: root.sub;
+        font-size: min(Theme.t-xs, root.height * 0.16);
+    }
+    Text {
+        x: root.width * 0.5;
+        y: root.p * 0.7;
+        width: root.width * 0.5 - root.p;
+        height: root.line;
+        text: root.t.tag;
+        color: root.sub;
+        font-size: min(Theme.t-xs, root.height * 0.16);
+        font-weight: 600;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.t.kind != 5: HorizontalLayout {
+        x: root.p;
+        y: root.p * 0.7 + root.line;
+        width: root.width - 2 * root.p - root.side;
+        height: root.height - 2 * root.line - root.p * 1.4;
+        spacing: 6px * Theme.u;
+        alignment: start;
+        Figure {
+            text: root.t.value;
+            color: root.ink;
+            font-size: min(root.big, self.height * 0.95);
+        }
+        Text {
+            text: root.t.unit;
+            color: root.sub;
+            font-size: min(Theme.t-m, root.height * 0.18);
+            vertical-alignment: center;
+        }
+    }
+    if root.t.kind != 5 && root.t.fill >= 0: Rectangle {
+        x: root.p;
+        y: root.height - root.line - root.p * 0.7 - 6px * Theme.u;
+        width: root.width - 2 * root.p;
+        height: 4px * Theme.u;
+        background: Theme.off;
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(root.t.fill, 0, 1);
+            background: root.filled ? root.ink : Theme.text;
+        }
+    }
+    // The tyres: front left and right over rear left and right, as they sit on the car. The pressure is the figure
+    // that matters, as large as the cell allows; the temperature beside it, smaller but legible.
+    if root.t.kind == 5: Rectangle {
+        x: root.p * 0.6;
+        y: root.p * 0.5 + root.line;
+        width: root.width - 1.2 * root.p;
+        height: root.height - root.line - root.p * 0.8;
+        for c[i] in root.tyres: Rectangle {
+            x: Math.mod(i, 2) * (parent.width + 4px * Theme.u) / 2;
+            y: Math.floor(i / 2) * (parent.height + 4px * Theme.u) / 2;
+            width: (parent.width - 4px * Theme.u) / 2;
+            height: (parent.height - 4px * Theme.u) / 2;
+            border-radius: Theme.radius-s / 2;
+            background: c.kind == 2 ? Sem.caution : c.kind == 3 ? Sem.critical : Theme.raised;
+            property <color> ink: c.kind == 2 ? Sem.on-caution : c.kind == 3 ? #FFFFFF : c.kind >= 4 ? Theme.faint : Theme.text;
+            Figure {
+                x: 4px * Theme.u;
+                y: 0;
+                width: parent.width * 0.62;
+                height: parent.height;
+                text: c.value;
+                color: parent.ink;
+                font-size: min(parent.height * 0.92, 40px * Theme.u);
+            }
+            Text {
+                x: parent.width * 0.5;
+                y: 0;
+                width: parent.width * 0.5 - 4px * Theme.u;
+                height: parent.height;
+                text: c.note;
+                color: c.kind == 1 ? Sem.info : parent.ink;
+                font-size: min(Theme.t-xs, max(parent.height * 0.55, 11px));
+                font-weight: 600;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+    // The doors: the car from above, its nose up; an open door swung out in the text colour, a shut one quiet, one
+    // without a signal not drawn; the boot across the tail.
+    if root.t.kind == 6: Rectangle {
+        width: root.car-h * 0.5;
+        height: root.car-h;
+        x: root.width - root.p - self.width - 6px * Theme.u;
+        y: root.p * 0.6 + root.line;
+        border-radius: self.width * 0.3;
+        border-width: 2px;
+        border-color: Theme.dim;
+        for d[i] in root.doors: Rectangle {
+            property <bool> right: Math.mod(i, 2) == 1;
+            visible: i < 4 && d >= 0;
+            width: 4px * Theme.u;
+            height: parent.height * 0.2;
+            x: (self.right ? parent.width - 2px : 2px - self.width) + (d == 1 ? (self.right ? 6px : -6px) * Theme.u : 0px);
+            y: parent.height * (i < 2 ? 0.3 : 0.55);
+            background: d == 1 ? Theme.text : Theme.off;
+        }
+        Rectangle {
+            visible: root.doors.length > 4 && root.doors[4] >= 0;
+            property <bool> open: root.doors.length > 4 && root.doors[4] == 1;
+            width: parent.width * 0.6;
+            height: 4px * Theme.u;
+            x: parent.width * 0.2;
+            y: parent.height - 2px - self.height / 2 + (self.open ? 6px * Theme.u : 0px);
+            background: self.open ? Theme.text : Theme.off;
+        }
+    }
+    if root.t.kind != 5: Text {
+        x: root.p;
+        y: root.height - root.line - root.p * 0.5;
+        width: root.width - 2 * root.p - root.side;
+        height: root.line;
+        text: root.t.foot;
+        color: root.sub;
+        font-size: min(Theme.t-xs, root.height * 0.15);
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// A column of tiles that share its height: a collapsed one is simply not in the list, so the rest grow.
+component Stack inherits Rectangle {
+    in property <[DriveTile]> tiles;
+    in property <[TyreCell]> tyres;
+    in property <length> big;
+    property <length> g: Theme.gap;
+    property <int> n: max(1, root.tiles.length);
+    for t[i] in root.tiles: Tile {
+        x: 0;
+        y: i * (root.height + root.g) / root.n;
+        width: root.width;
+        height: (root.height + root.g) / root.n - root.g;
+        t: t;
+        tyres: root.tyres;
+        big: root.big;
+    }
+}
+
+// The engine-speed bar: 25 segments of 200 rpm, white, a green eco-shift mark at 2,400, red past 4,400.
+component RpmBar inherits Rectangle {
+    in property <float> fill;
+    in property <bool> fresh;
+    property <int> n: 25;
+    property <length> g: 3px * Theme.u;
+    property <length> bar-h: root.height - Theme.t-xs - 2px;
+    for i in root.n: Rectangle {
+        x: i * (root.width + root.g) / root.n;
+        y: 0;
+        width: (root.width + root.g) / root.n - root.g;
+        height: root.bar-h;
+        border-radius: Theme.race ? 0 : 2px * Theme.u;
+        property <bool> lit: root.fresh && i < root.fill * root.n;
+        background: i >= 22 ? (self.lit ? Sem.critical : #4A1219) : self.lit ? Theme.text : i == 12 ? #1F7A4A : Theme.off;
+    }
+    for k in 6: Text {
+        x: k * root.width / 5 - (k == 5 ? self.width : k == 0 ? 0 : self.width / 2);
+        y: root.bar-h + 2px;
+        width: 60px * Theme.u;
+        height: Theme.t-xs;
+        text: k == 5 ? "5 ×1000" : k;
+        color: Theme.faint;
+        font-size: Theme.t-xs * 0.9;
+        horizontal-alignment: k == 5 ? right : k == 0 ? left : center;
+    }
+}
+
+// The strip at the foot of every view: the view switch (64 px keys) at each end, four figures between.
+component Strip inherits Rectangle {
+    in property <[DriveFig]> figs;
+    in property <ButtonId> focused;
+    in property <bool> night;
+    callback clicked(ButtonId);
+    property <length> k: Theme.tap;
+    Btn {
+        y: 0;
+        x: 0;
+        width: root.k;
+        height: root.height;
+        icon: Icons.back;
+        focused: root.focused == ButtonId.drive-prev;
+        clicked => { root.clicked(ButtonId.drive-prev); }
+    }
+    for f[i] in root.figs: Rectangle {
+        y: 0;
+        x: root.k + 12px * Theme.u + i * (root.width - 2 * root.k - 24px * Theme.u) / max(1, root.figs.length);
+        width: (root.width - 2 * root.k - 24px * Theme.u) / max(1, root.figs.length);
+        height: root.height;
+        Label {
+            x: 0;
+            y: root.height * 0.1;
+            width: parent.width - 6px;
+            height: root.height * 0.35;
+            text: f.label;
+            color: root.night ? #6E665B : Theme.faint;
+        }
+        Text {
+            x: 0;
+            y: root.height * 0.42;
+            width: parent.width - 6px;
+            height: root.height * 0.5;
+            text: f.value;
+            color: root.night ? #9A8F80 : Theme.text;
+            font-family: Theme.data-font;
+            font-weight: 700;
+            font-size: min(Theme.t-l, root.height * 0.4);
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    Btn {
+        y: 0;
+        x: root.width - root.k;
+        width: root.k;
+        height: root.height;
+        icon: Icons.chevron;
+        focused: root.focused == ButtonId.drive-next;
+        clicked => { root.clicked(ButtonId.drive-next); }
+    }
+}
+
+export component DrivePage inherits Rectangle {
+    in property <ButtonId> focused;
+    in property <string> codes-text;
+    in property <bool> clear-armed;
+    callback clicked(ButtonId);
+    property <length> g: Theme.gap;
+    property <length> strip-h: Theme.tap;
+    property <length> body-h: root.height - root.strip-h - root.g;
+    property <int> v: DriveData.view;
+    property <bool> night: root.v == 5;
+    background: root.night ? #000000 : transparent;
+
+    // A swipe left or right is the next or the previous view (the canvas's decision 1); a tap is a tap.
+    SwipeGestureHandler {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.body-h;
+        handle-swipe-left: true;
+        handle-swipe-right: true;
+        swiped => {
+            root.clicked(self.current-position.x < self.pressed-position.x ? ButtonId.drive-next : ButtonId.drive-prev);
+        }
+    }
+
+    // --- 0 Main: the rpm bar; the left tiles, gear and speed, the right tiles. ---
+    if root.v == 0: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.body-h;
+        property <length> rpm-h: max(26px, 40px * Theme.u);
+        property <length> mid-y: self.rpm-h + root.g;
+        property <length> mid-h: self.height - self.mid-y;
+        property <length> cw: self.width * 0.30;
+        property <length> sw: (self.width - self.cw - 2 * root.g) / 2;
+        RpmBar {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.rpm-h;
+            fill: DriveData.rpm-fill;
+            fresh: DriveData.rpm-fresh;
+        }
+        Stack {
+            x: 0;
+            y: parent.mid-y;
+            width: parent.sw;
+            height: parent.mid-h;
+            tiles: DriveData.left;
+            tyres: DriveData.tyres;
+            big: 40px * Theme.u;
+        }
+        Panel {
+            x: parent.sw + root.g;
+            y: parent.mid-y;
+            width: parent.cw;
+            height: parent.mid-h;
+            property <length> pw: DriveData.pedal >= 0 ? 22px * Theme.u : 0;
+            // The gear's share of the height: less while the note of hidden signals takes the foot.
+            property <float> k: DriveData.hidden != "" ? 0.40 : 0.48;
+            Label {
+                x: 0;
+                y: 6px * Theme.u;
+                width: parent.width - parent.pw;
+                height: Theme.t-xs * 1.5;
+                text: "GEAR";
+                horizontal-alignment: center;
+            }
+            Figure {
+                x: 0;
+                y: Theme.t-xs * 1.5;
+                width: parent.width - parent.pw;
+                height: parent.height * parent.k;
+                text: DriveData.gear;
+                color: DriveData.gear == "–" ? Theme.faint : Theme.text;
+                font-size: self.height * 0.95;
+                horizontal-alignment: center;
+            }
+            HorizontalLayout {
+                x: 0;
+                y: Theme.t-xs * 1.5 + parent.height * parent.k;
+                width: parent.width - parent.pw;
+                height: parent.height * 0.26;
+                alignment: center;
+                spacing: 6px * Theme.u;
+                Figure {
+                    text: DriveData.speed;
+                    color: DriveData.speed-fresh ? Theme.text : Theme.faint;
+                    font-size: self.height * 0.9;
+                }
+                Text {
+                    text: "km/h";
+                    color: Theme.dim;
+                    font-size: Theme.t-m;
+                    vertical-alignment: center;
+                }
+            }
+            Text {
+                x: 0;
+                y: parent.height * (parent.k + 0.26) + Theme.t-xs * 1.5;
+                width: parent.width - parent.pw;
+                height: parent.height * 0.1;
+                text: DriveData.rpm;
+                color: Theme.dim;
+                font-size: Theme.t-s;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Text {
+                x: 8px * Theme.u;
+                y: parent.height * 0.85;
+                width: parent.width - parent.pw - 16px * Theme.u;
+                height: parent.height * 0.15;
+                text: DriveData.hidden;
+                color: Theme.faint;
+                font-size: Theme.t-xs * 0.9;
+                wrap: word-wrap;
+                overflow: elide;
+                horizontal-alignment: center;
+                vertical-alignment: top;
+            }
+            if DriveData.pedal >= 0: Rectangle {
+                x: parent.width - parent.pw;
+                y: 12px * Theme.u;
+                width: 10px * Theme.u;
+                height: parent.height - 24px * Theme.u;
+                background: Theme.off;
+                border-radius: Theme.race ? 0 : 3px * Theme.u;
+                Rectangle {
+                    y: parent.height * (1 - clamp(DriveData.pedal, 0, 1));
+                    height: parent.height * clamp(DriveData.pedal, 0, 1);
+                    background: Theme.text;
+                    border-radius: parent.border-radius;
+                }
+            }
+        }
+        Stack {
+            x: parent.sw + parent.cw + 2 * root.g;
+            y: parent.mid-y;
+            width: parent.sw;
+            height: parent.mid-h;
+            tiles: DriveData.right;
+            tyres: DriveData.tyres;
+            big: 40px * Theme.u;
+        }
+    }
+
+    // --- 1 Touring: a dial of dots round the speed, the next turn, four calm tiles. ---
+    if root.v == 1: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.body-h;
+        property <length> lw: self.width * 0.46;
+        Panel {
+            x: 0;
+            y: 0;
+            width: parent.lw;
+            height: parent.height;
+            property <length> r: min(self.width, self.height) * 0.42;
+            property <length> cx: self.width / 2;
+            property <length> cy: self.height * 0.52;
+            for i in 28: Rectangle {
+                property <angle> a: 135deg + i * 270deg / 27;
+                property <bool> lit: DriveData.speed-fresh && i <= DriveData.speed-fill * 27 && DriveData.speed-fill > 0;
+                width: 8px * Theme.u;
+                height: 8px * Theme.u;
+                x: parent.cx + parent.r * Math.cos(self.a) - self.width / 2;
+                y: parent.cy + parent.r * Math.sin(self.a) - self.height / 2;
+                border-radius: self.width / 2;
+                background: self.lit ? Theme.text : Theme.off;
+            }
+            Figure {
+                x: 0;
+                y: parent.cy - parent.r * 0.55;
+                width: parent.width;
+                height: parent.r * 0.8;
+                text: DriveData.speed;
+                color: DriveData.speed-fresh ? Theme.text : Theme.faint;
+                font-size: self.height * 0.9;
+                horizontal-alignment: center;
+            }
+            Text {
+                x: 0;
+                y: parent.cy + parent.r * 0.22;
+                width: parent.width;
+                height: Theme.t-m * 1.4;
+                text: "km/h · gear " + DriveData.gear;
+                color: Theme.dim;
+                font-size: Theme.t-m;
+                horizontal-alignment: center;
+            }
+            Text {
+                x: 0;
+                y: parent.cy + parent.r * 0.5;
+                width: parent.width;
+                height: Theme.t-s * 1.4;
+                text: DriveData.rpm;
+                color: Theme.faint;
+                font-size: Theme.t-s;
+                horizontal-alignment: center;
+            }
+        }
+        property <length> rx: self.lw + root.g;
+        property <length> rw: self.width - self.rx;
+        property <length> nav-h: self.height * 0.34;
+        Panel {
+            y: 0;
+            x: parent.rx;
+            width: parent.rw;
+            height: parent.nav-h;
+            Label {
+                x: 14px * Theme.u;
+                y: 8px * Theme.u;
+                width: parent.width - 28px * Theme.u;
+                height: Theme.t-xs * 1.6;
+                text: "NEXT TURN · ANDROID AUTO";
+            }
+            Text {
+                x: 14px * Theme.u;
+                y: 8px * Theme.u + Theme.t-xs * 1.6;
+                width: parent.width - 28px * Theme.u;
+                height: (parent.height - self.y) * 0.55;
+                text: Live.nav-active ? Live.nav-distance : "No route";
+                color: Theme.text;
+                font-family: Theme.head-font;
+                font-weight: Theme.head-weight;
+                font-size: min(self.height * 0.8, 34px * Theme.u);
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                x: 14px * Theme.u;
+                y: parent.height * 0.68;
+                width: parent.width - 28px * Theme.u;
+                height: parent.height * 0.28;
+                text: Live.nav-active ? Live.nav-road : "Start a route in Android Auto";
+                color: Theme.dim;
+                font-size: Theme.t-s;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        property <length> gy: self.nav-h + root.g;
+        // Two rows, a third when the doors or the parking sensors come (g-batch).
+        property <int> rows: max(2, Math.ceil(DriveData.touring.length / 2));
+        property <length> gh: (self.height - self.gy - root.g * (self.rows - 1)) / self.rows;
+        property <length> gw: (self.rw - root.g) / 2;
+        for t[i] in DriveData.touring: Tile {
+            x: parent.rx + Math.mod(i, 2) * (parent.gw + root.g);
+            y: parent.gy + Math.floor(i / 2) * (parent.gh + root.g);
+            width: parent.gw;
+            height: parent.gh;
+            t: t;
+            tyres: DriveData.tyres;
+            doors: DriveData.doors;
+            big: 32px * Theme.u;
+        }
+    }
+
+    // --- 2 Engine: boost large, then what this diesel reports. ---
+    if root.v == 2: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.body-h;
+        property <length> lw: self.width * 0.38;
+        Tile {
+            x: 0;
+            y: 0;
+            width: parent.lw;
+            height: parent.height;
+            t: DriveData.boost;
+            big: 72px * Theme.u;
+        }
+        property <int> n: DriveData.engine.length;
+        property <int> cols: self.n > 6 ? 3 : 2;
+        property <int> rows: max(1, Math.ceil(self.n / self.cols));
+        property <length> gw: (self.width - self.lw - root.g * self.cols) / self.cols;
+        property <length> gh: (self.height - root.g * (self.rows - 1)) / self.rows;
+        for t[i] in DriveData.engine: Tile {
+            x: parent.lw + root.g + Math.mod(i, parent.cols) * (parent.gw + root.g);
+            y: Math.floor(i / parent.cols) * (parent.gh + root.g);
+            width: parent.gw;
+            height: parent.gh;
+            t: t;
+            big: 34px * Theme.u;
+        }
+    }
+
+    // --- 3 Diagnostics: the codes, Read again and Clear (a second press clears). ---
+    if root.v == 3: Panel {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.body-h;
+        Label {
+            x: 16px * Theme.u;
+            y: 10px * Theme.u;
+            width: parent.width - 32px * Theme.u;
+            height: Theme.t-xs * 1.6;
+            text: "FAULT CODES · ENGINE (OBD-II MODE 03 AND 07)";
+        }
+        Text {
+            x: 16px * Theme.u;
+            y: 14px * Theme.u + Theme.t-xs * 1.6;
+            width: parent.width - 32px * Theme.u;
+            height: parent.height - self.y - Theme.tap - 54px * Theme.u;
+            text: root.codes-text;
+            color: Theme.text;
+            font-size: Theme.t-l;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+        Text {
+            x: 16px * Theme.u;
+            y: parent.height - Theme.tap - 50px * Theme.u;
+            width: parent.width - 32px * Theme.u;
+            height: 40px * Theme.u;
+            text: root.clear-armed ? "Press Clear again to clear them. This also resets the readiness monitors. Parked only: engine off, ignition on."
+                : "Clearing erases the stored codes and resets the readiness monitors. Parked only: engine off, ignition on.";
+            color: Theme.dim;
+            font-size: Theme.t-s;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: bottom;
+        }
+        for b[i] in [
+            { id: ButtonId.read-codes, label: "Read again" },
+            { id: ButtonId.clear-codes, label: root.clear-armed ? "Press again to clear" : "Clear codes" },
+        ]: Btn {
+            x: 12px * Theme.u + i * (parent.width - 24px * Theme.u + root.g) / 2;
+            y: parent.height - Theme.tap - 8px * Theme.u;
+            width: (parent.width - 24px * Theme.u - root.g) / 2;
+            height: Theme.tap;
+            label: b.label;
+            primary: i == 1 && root.clear-armed;
+            focused: root.focused == b.id;
+            clicked => { root.clicked(b.id); }
+        }
+    }
+
+    // --- 4 Track day: the friction circle with its peaks, the lap timer. ---
+    if root.v == 4: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.body-h;
+        property <length> lw: self.width * 0.5;
+        Panel {
+            x: 0;
+            y: 0;
+            width: parent.lw;
+            height: parent.height;
+            property <length> d: min(self.height - 16px * Theme.u, self.width * 0.62);
+            property <length> cx: 8px * Theme.u + self.d / 2;
+            property <length> cy: self.height / 2;
+            for k in 2: Rectangle {
+                x: parent.cx - parent.d / 2 / (k + 1);
+                y: parent.cy - parent.d / 2 / (k + 1);
+                width: parent.d / (k + 1);
+                height: self.width;
+                border-radius: self.width / 2;
+                border-width: 2px;
+                border-color: Theme.off;
+            }
+            Rectangle {
+                x: parent.cx - 1px;
+                y: parent.cy - parent.d / 2;
+                width: 2px;
+                height: parent.d;
+                background: Theme.line;
+            }
+            Rectangle {
+                x: parent.cx - parent.d / 2;
+                y: parent.cy - 1px;
+                width: parent.d;
+                height: 2px;
+                background: Theme.line;
+            }
+            // The peak hold: a mark on each axis at its peak.
+            for p[i] in DriveData.peaks: Rectangle {
+                property <length> at: clamp(p, 0, 1.2) * parent.d / 2;
+                x: parent.cx + (i == 2 ? -self.at : i == 3 ? self.at : 0) - self.width / 2;
+                y: parent.cy + (i == 0 ? -self.at : i == 1 ? self.at : 0) - self.height / 2;
+                width: i < 2 ? 20px * Theme.u : 4px * Theme.u;
+                height: i < 2 ? 4px * Theme.u : 20px * Theme.u;
+                background: Theme.dim;
+                visible: p > 0.05;
+            }
+            Rectangle {
+                width: 22px * Theme.u;
+                height: self.width;
+                border-radius: self.width / 2;
+                x: parent.cx + clamp(DriveData.g-x, -1.2, 1.2) * parent.d / 2 - self.width / 2;
+                y: parent.cy + clamp(DriveData.g-y, -1.2, 1.2) * parent.d / 2 - self.height / 2;
+                background: DriveData.g-fresh ? Theme.text : Theme.off;
+            }
+            Text {
+                x: parent.cx - 40px * Theme.u;
+                y: 4px * Theme.u;
+                width: 80px * Theme.u;
+                height: Theme.t-xs * 1.4;
+                text: "Brake";
+                color: Theme.faint;
+                font-size: Theme.t-xs;
+                horizontal-alignment: center;
+            }
+            property <length> rx: 16px * Theme.u + self.d;
+            Label {
+                x: parent.rx;
+                y: 10px * Theme.u;
+                width: parent.width - parent.rx - 10px * Theme.u;
+                height: Theme.t-xs * 1.6;
+                text: "NOW";
+            }
+            Figure {
+                x: parent.rx;
+                y: 10px * Theme.u + Theme.t-xs * 1.6;
+                width: parent.width - parent.rx - 10px * Theme.u;
+                height: parent.height * 0.22;
+                text: DriveData.g-now;
+                color: DriveData.g-fresh ? Theme.text : Theme.faint;
+                font-size: self.height * 0.8;
+            }
+            for f[i] in DriveData.peak-figs: HorizontalLayout {
+                x: parent.rx;
+                y: parent.height * 0.36 + i * parent.height * 0.12;
+                width: parent.width - parent.rx - 10px * Theme.u;
+                height: parent.height * 0.11;
+                Text {
+                    text: f.label;
+                    color: Theme.dim;
+                    font-size: Theme.t-s;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: f.value;
+                    color: Theme.text;
+                    font-family: Theme.data-font;
+                    font-weight: 700;
+                    font-size: Theme.t-m;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+            Text {
+                x: parent.rx;
+                y: parent.height * 0.835;
+                width: parent.width - parent.rx - 10px * Theme.u;
+                height: parent.height * 0.16;
+                text: DriveData.track-hidden;
+                color: Theme.dim;
+                font-size: Theme.t-xs;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+        }
+        property <length> rx: self.lw + root.g;
+        property <length> rw: self.width - self.rx;
+        property <length> lap-h: self.height * 0.66;
+        Panel {
+            y: 0;
+            x: parent.rx;
+            width: parent.rw;
+            height: parent.lap-h;
+            property <length> p: 14px * Theme.u;
+            Label {
+                x: parent.p;
+                y: 8px * Theme.u;
+                width: parent.width * 0.6;
+                height: Theme.t-xs * 1.6;
+                text: DriveData.lap-title;
+            }
+            Text {
+                x: parent.width * 0.45;
+                y: 8px * Theme.u;
+                width: parent.width * 0.55 - parent.p;
+                height: Theme.t-xs * 1.6;
+                text: DriveData.lap-note != "" ? DriveData.lap-note : DriveData.delta-text;
+                color: DriveData.delta < 0 && DriveData.lap-note == "" ? Sem.ok : Theme.dim;
+                font-size: Theme.t-xs;
+                font-weight: 600;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+            Figure {
+                x: parent.p;
+                y: 8px * Theme.u + Theme.t-xs * 1.6;
+                width: parent.width - 2 * parent.p;
+                height: parent.height - Theme.tap - 40px * Theme.u - self.y;
+                text: DriveData.lap-time;
+                color: Theme.text;
+                font-size: self.height * 0.85;
+            }
+            // The delta bar: from the middle, left (green) when faster than the best, right when slower.
+            Rectangle {
+                x: parent.p;
+                y: parent.height - Theme.tap - 26px * Theme.u;
+                width: parent.width - 2 * parent.p;
+                height: 8px * Theme.u;
+                background: Theme.off;
+                Rectangle {
+                    x: parent.width / 2 + min(0, clamp(DriveData.delta, -1, 1)) * parent.width / 2;
+                    width: abs(clamp(DriveData.delta, -1, 1)) * parent.width / 2;
+                    background: DriveData.delta < 0 ? Sem.ok : Theme.text;
+                }
+                Rectangle {
+                    x: parent.width / 2 - 1px;
+                    y: -3px * Theme.u;
+                    width: 2px;
+                    height: parent.height + 6px * Theme.u;
+                    background: Theme.dim;
+                }
+            }
+            for f[i] in [{ label: "BEST", value: DriveData.best }, { label: "LAST", value: DriveData.last }]: Rectangle {
+                x: parent.p + i * (parent.width * 0.55 - parent.p) / 2;
+                y: parent.height - Theme.tap - 8px * Theme.u;
+                width: (parent.width * 0.55 - parent.p) / 2;
+                height: Theme.tap;
+                Label {
+                    x: 0;
+                    y: 0;
+                    height: parent.height * 0.4;
+                    width: parent.width;
+                    text: f.label;
+                }
+                Text {
+                    x: 0;
+                    y: parent.height * 0.4;
+                    height: parent.height * 0.6;
+                    width: parent.width;
+                    text: f.value;
+                    color: Theme.text;
+                    font-family: Theme.data-font;
+                    font-weight: 700;
+                    font-size: min(Theme.t-l, self.height * 0.9);
+                    vertical-alignment: center;
+                }
+            }
+            Btn {
+                x: parent.width * 0.55 + 8px * Theme.u;
+                y: parent.height - Theme.tap - 8px * Theme.u;
+                width: parent.width * 0.45 - parent.p - 8px * Theme.u;
+                height: Theme.tap;
+                label: "Mark here";
+                primary: DriveData.lap-note != "";
+                focused: root.focused == ButtonId.lap-mark;
+                clicked => { root.clicked(ButtonId.lap-mark); }
+            }
+        }
+        property <length> sy: self.lap-h + root.g;
+        Tile {
+            x: parent.rx;
+            y: parent.sy;
+            width: (parent.rw - root.g) / 2;
+            height: parent.height - parent.sy;
+            t: DriveData.pos-speed;
+            big: 34px * Theme.u;
+        }
+        Panel {
+            x: parent.rx + (parent.rw + root.g) / 2;
+            y: parent.sy;
+            width: (parent.rw - root.g) / 2;
+            height: parent.height - parent.sy;
+            small: true;
+            Label {
+                x: 12px * Theme.u;
+                y: 6px * Theme.u;
+                width: parent.width - 24px * Theme.u;
+                height: Theme.t-xs * 1.5;
+                text: "LEVEL · IMU";
+            }
+            Text {
+                x: 12px * Theme.u;
+                y: 6px * Theme.u + Theme.t-xs * 1.5;
+                width: parent.width - 24px * Theme.u;
+                height: parent.height - self.y - 6px * Theme.u;
+                text: DriveData.level;
+                color: Theme.text;
+                font-family: Theme.data-font;
+                font-weight: 700;
+                font-size: min(Theme.t-l, self.height * 0.4);
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    // --- 5 Night: the speed, the gear, a hairline of rpm, two quiet bars; dark warm greys, no panels. ---
+    if root.v == 5: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.body-h;
+        property <length> pad: self.width * 0.05;
+        Rectangle {
+            x: parent.pad;
+            y: parent.height * 0.06;
+            width: parent.width - 2 * parent.pad;
+            height: 3px * Theme.u;
+            background: #1A1816;
+            Rectangle {
+                x: parent.width * 0.88;
+                width: parent.width * 0.12;
+                background: #3A1014;
+            }
+            Rectangle {
+                x: 0;
+                width: parent.width * clamp(DriveData.rpm-fill, 0, 1);
+                background: DriveData.rpm-fresh ? #9A8F80 : #1A1816;
+            }
+        }
+        HorizontalLayout {
+            x: 0;
+            y: parent.height * 0.14;
+            width: parent.width;
+            height: parent.height * 0.5;
+            alignment: center;
+            spacing: 12px * Theme.u;
+            Text {
+                text: DriveData.speed;
+                color: DriveData.speed-fresh ? #9A8F80 : #4A443B;
+                font-family: Theme.data-font;
+                font-size: self.height * 0.92;
+                vertical-alignment: center;
+            }
+            Text {
+                text: "km/h";
+                color: #6E665B;
+                font-size: Theme.t-l;
+                vertical-alignment: center;
+            }
+        }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.height * 0.66;
+            width: parent.height * 0.18;
+            height: self.width;
+            border-width: 2px;
+            border-color: #4A443B;
+            border-radius: Theme.race ? 0 : 8px * Theme.u;
+            Text {
+                text: DriveData.gear;
+                color: #9A8F80;
+                font-family: Theme.data-font;
+                font-size: parent.height * 0.6;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        for b[i] in [{ fill: DriveData.night-a, text: DriveData.night-a-text }, { fill: DriveData.night-b, text: DriveData.night-b-text }]: Rectangle {
+            x: i == 0 ? parent.pad : parent.width - parent.pad - self.width;
+            y: parent.height * 0.9;
+            width: parent.width * 0.32;
+            height: parent.height * 0.08;
+            visible: b.text != "";
+            Rectangle {
+                x: i == 0 ? 0 : parent.width * 0.38;
+                y: parent.height / 2;
+                width: parent.width * 0.62;
+                height: 3px;
+                background: #1A1816;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(b.fill, 0, 1);
+                    background: #9A8F80;
+                }
+            }
+            Text {
+                y: 0;
+                x: i == 0 ? parent.width * 0.66 : 0;
+                width: parent.width * 0.34;
+                height: parent.height;
+                text: b.text;
+                color: #9A8F80;
+                font-size: Theme.t-s;
+                horizontal-alignment: i == 0 ? left : right;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    // --- 6 Sensors: each sensor's state, the IMU's calibration, the tyre sensors' pairing. ---
+    if root.v == 6: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.body-h;
+        property <length> lw: self.width * 0.5;
+        property <length> row-h: (self.height - Theme.tap - 3 * root.g) / 5;
+        Panel {
+            x: 0;
+            y: 0;
+            width: parent.lw;
+            height: parent.height - Theme.tap - root.g;
+            for s[i] in DriveData.sensors: Rectangle {
+                x: 12px * Theme.u;
+                y: 6px * Theme.u + i * (parent.height - 12px * Theme.u) / 5;
+                width: parent.width - 24px * Theme.u;
+                height: (parent.height - 12px * Theme.u) / 5;
+                Rectangle {
+                    x: 0;
+                    y: (parent.height - self.height) / 2;
+                    width: 10px * Theme.u;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: s.state == 2 ? Sem.ok : s.state == 1 ? Theme.dim : Theme.off;
+                }
+                Text {
+                    y: 0;
+                    x: 18px * Theme.u;
+                    width: parent.width * 0.3;
+                    height: parent.height;
+                    text: s.name;
+                    color: Theme.text;
+                    font-size: Theme.t-s;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                Text {
+                    y: 0;
+                    x: 18px * Theme.u + parent.width * 0.3;
+                    width: parent.width * 0.7 - 18px * Theme.u;
+                    height: parent.height;
+                    text: s.text;
+                    color: Theme.dim;
+                    font-size: Theme.t-xs;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+            }
+            Text {
+                x: 12px * Theme.u;
+                y: 6px * Theme.u + 4 * (parent.height - 12px * Theme.u) / 5;
+                width: parent.width - 24px * Theme.u;
+                height: (parent.height - 12px * Theme.u) / 5;
+                text: DriveData.cal;
+                color: Theme.text;
+                font-size: Theme.t-xs;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+        for b[i] in [{ id: ButtonId.imu-cal, label: "Calibrate level" }, { id: ButtonId.imu-axis, label: "Forward axis" }]: Btn {
+            x: i * (parent.lw + root.g) / 2;
+            y: parent.height - Theme.tap;
+            width: (parent.lw - root.g) / 2;
+            height: Theme.tap;
+            label: b.label;
+            focused: root.focused == b.id;
+            clicked => { root.clicked(b.id); }
+        }
+        property <length> rx: self.lw + root.g;
+        property <length> rw: self.width - self.rx;
+        Btn {
+            y: 0;
+            x: parent.rx;
+            width: parent.rw;
+            height: Theme.tap;
+            label: DriveData.radio;
+            focused: root.focused == ButtonId.devices;
+            clicked => { root.clicked(ButtonId.devices); }
+        }
+        property <length> cy: Theme.tap + root.g;
+        property <length> ch: Theme.tap;
+        for c[i] in [ButtonId.tyre-fl, ButtonId.tyre-fr, ButtonId.tyre-rl, ButtonId.tyre-rr]: Btn {
+            x: parent.rx + Math.mod(i, 2) * (parent.rw + root.g) / 2;
+            y: parent.cy + Math.floor(i / 2) * (parent.ch + root.g);
+            width: (parent.rw - root.g) / 2;
+            height: parent.ch;
+            label: DriveData.corners[i];
+            focused: root.focused == c;
+            clicked => { root.clicked(c); }
+        }
+        Text {
+            x: parent.rx + 4px;
+            y: parent.cy + 2 * (parent.ch + root.g);
+            width: parent.rw - 8px;
+            height: parent.height - self.y;
+            text: DriveData.heard;
+            color: Theme.dim;
+            font-size: Theme.t-xs;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+    }
+
+    // The hidden signals' note (Main) and the simulated badge sit on the strip's line.
+    Strip {
+        x: 0;
+        y: root.height - root.strip-h;
+        width: root.width;
+        height: root.strip-h;
+        figs: DriveData.strip;
+        focused: root.focused;
+        night: root.night;
+        clicked(b) => { root.clicked(b); }
+    }
+}
+
+// The alerts over the shell (app.slint places them): the strip over the status bar's row, the block over the centre,
+// the takeover over the whole page area. A call's panel and Android Auto's own screen outrank the strip and the block
+// (app.slint hides them then); the takeover outranks everything until it is acknowledged.
+export component AlertStrip inherits Rectangle {
+    background: DriveData.strip-critical ? Sem.critical : Sem.caution;
+    border-radius: Theme.race ? 0 : 12px * Theme.u;
+    property <color> ink: DriveData.strip-critical ? #FFFFFF : Sem.on-caution;
+    HorizontalLayout {
+        padding-left: 16px * Theme.u;
+        padding-right: 16px * Theme.u;
+        spacing: 14px * Theme.u;
+        Text {
+            text: (DriveData.strip-critical ? "■ " : "▲ ") + DriveData.strip-title.to-uppercase();
+            color: root.ink;
+            font-size: Theme.t-m;
+            font-weight: 700;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+        Text {
+            text: DriveData.strip-text;
+            color: root.ink;
+            font-size: Theme.t-m;
+            font-weight: 500;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: DriveData.strip-note;
+            color: root.ink;
+            font-size: Theme.t-s;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            overflow: elide;
+            horizontal-stretch: 0;
+        }
+    }
+    TouchArea { } // a tap on it reaches nothing under it
+}
+
+export component AlertBlock inherits Rectangle {
+    background: Theme.panel;
+    border-radius: Theme.radius;
+    border-width: 3px * Theme.u;
+    border-color: Sem.info;
+    Label {
+        x: 0;
+        y: root.height * 0.08;
+        width: root.width;
+        height: root.height * 0.12;
+        text: DriveData.block-title.to-uppercase();
+        horizontal-alignment: center;
+        color: Theme.dim;
+    }
+    Text {
+        x: 12px * Theme.u;
+        y: root.height * 0.22;
+        width: root.width - 24px * Theme.u;
+        height: root.height * 0.46;
+        text: DriveData.block-text;
+        color: Theme.text;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-xl;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        x: 12px * Theme.u;
+        y: root.height * 0.7;
+        width: root.width - 24px * Theme.u;
+        height: root.height * 0.22;
+        text: DriveData.block-note;
+        color: Theme.dim;
+        font-size: Theme.t-s;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component AlertTakeover inherits Rectangle {
+    in property <bool> focused;
+    callback acknowledge;
+    background: Sem.critical;
+    border-radius: Theme.radius;
+    property <length> p: 36px * Theme.u;
+    TouchArea { } // the page under it takes no taps
+    Text {
+        x: root.p;
+        y: root.p * 0.6;
+        width: root.width - 2 * root.p;
+        height: Theme.t-s * 1.6;
+        text: DriveData.take-head;
+        color: #FFFFFF;
+        font-size: Theme.t-s;
+        font-weight: 700;
+        letter-spacing: 2px * Theme.u;
+    }
+    Text {
+        x: root.p;
+        y: root.p * 0.6 + Theme.t-s * 1.6;
+        width: root.width - 2 * root.p;
+        height: root.height * 0.2;
+        text: DriveData.take-title;
+        color: #FFFFFF;
+        font-family: Theme.head-font;
+        font-weight: 700;
+        font-size: min(self.height * 0.85, 64px * Theme.u);
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        x: root.p;
+        y: root.p * 0.6 + Theme.t-s * 1.6 + root.height * 0.2;
+        width: root.width - 2 * root.p;
+        height: root.height * 0.14;
+        text: DriveData.take-text;
+        color: #FFFFFF;
+        font-family: Theme.data-font;
+        font-weight: 700;
+        font-size: min(self.height * 0.8, 40px * Theme.u);
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        x: root.p;
+        y: root.p * 0.6 + Theme.t-s * 1.6 + root.height * 0.36;
+        width: root.width - 2 * root.p;
+        height: root.height - self.y - Theme.tap * 1.3 - root.p * 0.6;
+        text: DriveData.take-note;
+        color: #FFFFFF;
+        font-size: Theme.t-m;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+    ack := Rectangle {
+        x: root.p;
+        y: root.height - self.height - root.p * 0.6;
+        width: min(root.width - 2 * root.p, 300px * Theme.u);
+        height: Theme.tap * 1.3;
+        background: touch.pressed ? #F0D0D5 : #FFFFFF;
+        border-radius: Theme.radius-s;
+        border-width: root.focused ? Theme.focus-w : 0;
+        border-color: #111111;
+        Text {
+            text: "Acknowledge";
+            color: #8E0B21;
+            font-family: Theme.head-font;
+            font-weight: 700;
+            font-size: Theme.t-xl;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        touch := TouchArea {
+            clicked => { root.acknowledge(); }
+        }
+    }
+}

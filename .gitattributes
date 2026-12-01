@@ -1,0 +1,11 @@
+* text=auto eol=lf
+*.h264 binary
+*.der binary
+*.sbc binary
+*.raw binary
+*.loas binary
+*.ttf binary
+*.png binary
+*.jpg binary
+*.patch -text
+*.nmea -text

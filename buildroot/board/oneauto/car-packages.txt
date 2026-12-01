@@ -1,0 +1,64 @@
+# The car image's target packages (R79a): tools/br.sh config fails unless Buildroot's PACKAGES, less host-*, is exactly
+# this list. Spec 7.10 plus what they need: toolchain/glibc/gcc-final are the C runtime; busybox, initscripts and the
+# skeletons are init; libglib2, libffi, pcre2 and zlib are GStreamer's; fontconfig, freetype, expat and dejavu are Slint's
+# fonts; rpi-eeprom is the bootloader update on p1 (R83). OneAuto itself is not a package (tools/build-br-app.sh).
+# M5 (R110, R113): bluez5_utils and dbus, hostapd with libnl, iw for the AP, nftables with libmnl and libnftnl, the
+# CYW43455's firmware (brcmfmac_sdio-firmware-rpi) and wireless-regdb; BlueZ's libglib2 and dbus's expat were already
+# here.
+# M6 (R146): exfatprogs, for mkfs.exfat only (oneauto-storage formats the card's p4 with it).
+# M6 (R140, R162, Task 9): the audio formats: gst1-plugins-ugly (ASF), gst1-libav on an LGPL decoder-only ffmpeg, and
+# libogg and libvorbis for Ogg Vorbis.
+# M6 (R153): gst1-v4l2codecs, the HEVC block's v4l2slh265dec.
+# Within these, post-build.sh keeps only the pipeline's GStreamer plugins and the libraries something still links (no
+# libstdc++), DejaVu Sans and Sans Bold, and none of glib's, pcre2's or alsa-lib's tools (spec 7.10).
+# N-1 (docs/design/network-design.md): wpa_supplicant (WPA2, its internal crypto: no OpenSSL), and ca-certificates for HTTPS.
+alsa-lib
+bluez5_utils
+brcmfmac_sdio-firmware-rpi
+busybox
+ca-certificates
+dbus
+dejavu
+exfatprogs
+expat
+ffmpeg
+fontconfig
+freetype
+gcc-final
+glibc
+gst1-libav
+gst1-plugins-bad
+gst1-plugins-base
+gst1-plugins-good
+gst1-plugins-ugly
+gst1-v4l2codecs
+gstreamer1
+hostapd
+initscripts
+iw
+libffi
+libglib2
+libmnl
+libnftnl
+libnl
+libogg
+librtlsdr
+libusb
+libvorbis
+libzlib
+linux
+linux-headers
+nftables
+pcre2
+rpi-eeprom
+rpi-firmware
+rtl_433
+skeleton
+skeleton-init-common
+skeleton-init-sysv
+toolchain
+toolchain-buildroot
+urandom-scripts
+wireless-regdb
+wpa_supplicant
+zlib

@@ -1,0 +1,22 @@
+[package]
+name = "oneauto-radio"
+description = "OneAuto's radio: the RTL-SDR's one owner (the arbiter of docs/design/radio-design.md), its in-process receivers (FM with stereo and RDS, AM, SSB, spectrum) and the radio process"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Pure std but for serde_json (rtl_433's and the aircraft decoder's JSON, untrusted, bounded); oneauto-sensors for the
+# tyre lines (its chan::Line and tpms::parse, unchanged). The process (src/bin) is Linux only, as oneauto-sensors'.
+[dependencies]
+serde_json = "1"
+oneauto-sensors = { path = "../oneauto-sensors" }
+oneauto-data = { path = "../oneauto-data" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[[bin]]
+name = "oneauto-radio"
+path = "src/bin/oneauto-radio.rs"

@@ -1,0 +1,365 @@
+// N-1: Settings › Phone and wireless › Network (docs/design/network-design.md §4; ui/network.rs is its model). Top: Back,
+// the Wi-Fi internet switch and the Wi-Fi country (steppers, as Settings' rows); then the status line (the network,
+// its address and signal, whether the internet answers, or why it is paused), with Restart when the switch needs the
+// next start-up; then the networks, a row a button's height: signal bars, a lock for a secured one, the name, and a
+// line (band, Saved, Connected, why it can't be joined). A row opens a panel over the page: a passphrase on the
+// on-screen keyboard, a saved network's Connect and Forget, or a hidden network's security (Open or WPA2; WPA3
+// later). A tall page: no bottom bar. Every control is a touch target of at least 64 px and draws the knob's focus outline.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId, SettingRow, NetRow } from "types.slint";
+import { Btn, Glyph, Panel, Stepper } from "parts.slint";
+import { Keyboard, KeyCap, EntryField } from "keyboard.slint";
+import { ListView } from "media.slint";
+
+// Four bars, lit up to `n` (0 to 4).
+component Bars inherits Rectangle {
+    in property <int> n;
+    in property <color> lit;
+    for i in 4: Rectangle {
+        x: i * root.width / 4;
+        y: root.height * (3 - i) / 4;
+        width: root.width / 4 - 2px * Theme.u;
+        height: root.height * (i + 1) / 4;
+        border-radius: 1px * Theme.u;
+        background: i < root.n ? root.lit : Theme.line;
+    }
+}
+
+component NetListRow inherits Rectangle {
+    in property <NetRow> item;
+    in property <bool> focused;
+    callback clicked;
+    property <length> inset: 3px;
+    property <length> pad: 14px * Theme.u;
+    Rectangle {
+        y: root.inset;
+        height: root.height - 2 * root.inset;
+        background: touch.pressed ? Theme.pressed : root.item.connected ? Theme.raised : Theme.panel;
+        border-radius: Theme.radius-s;
+        border-width: root.focused ? Theme.focus-w : Theme.border;
+        border-color: root.focused ? Theme.focus : Theme.line;
+    }
+    if root.item.bars >= 0: Bars {
+        x: root.pad;
+        y: (root.height - self.height) / 2;
+        width: 22px * Theme.u;
+        height: 18px * Theme.u;
+        n: root.item.bars;
+        lit: root.item.connected ? Theme.ok : Theme.text;
+    }
+    if root.item.lock: Glyph {
+        x: root.pad + 30px * Theme.u;
+        y: (root.height - self.height) / 2;
+        width: 18px * Theme.u;
+        height: self.width;
+        source: Icons.lock;
+        tint: Theme.dim;
+    }
+    Text {
+        x: root.pad + 56px * Theme.u;
+        y: root.item.note == "" ? 0 : root.height * 12%;
+        width: root.width - self.x - root.pad;
+        height: root.item.note == "" ? root.height : root.height * 44%;
+        text: root.item.name;
+        color: root.item.connected ? Theme.ok : Theme.text;
+        font-size: Theme.t-m;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.item.note != "": Text {
+        x: root.pad + 56px * Theme.u;
+        y: root.height * 54%;
+        width: root.width - self.x - root.pad;
+        height: root.height * 34%;
+        text: root.item.note;
+        color: root.item.warn ? Theme.warn : Theme.faint;
+        font-size: Theme.t-xs;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// The networks, scrolled as the media lists are (media.slint's RowList): the focused row kept in view.
+component NetList inherits Rectangle {
+    in property <[NetRow]> rows;
+    in property <length> row-height;
+    in property <int> focused-row: -1;
+    in property <string> empty;
+    callback clicked(int);
+    property <length> bar: 4px;
+    list := ListView {
+        width: root.width - root.bar * 2;
+        height: 100%;
+        for row[i] in root.rows: NetListRow {
+            height: root.row-height;
+            item: row;
+            focused: i == root.focused-row;
+            clicked => { root.clicked(i); }
+        }
+    }
+    if list.content-height > list.visible-height: Rectangle {
+        x: root.width - root.bar;
+        y: -list.content-y / list.content-height * root.height;
+        width: root.bar;
+        height: list.visible-height / list.content-height * root.height;
+        border-radius: root.bar / 2;
+        background: Theme.faint;
+    }
+    if root.rows.length == 0: Text {
+        x: root.width * 5%;
+        width: root.width * 90%;
+        height: 100%;
+        text: root.empty;
+        color: Theme.dim;
+        font-size: Theme.t-m;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    function show-focus() {
+        if root.focused-row >= 0 {
+            if root.focused-row * root.row-height < -list.content-y {
+                list.content-y = -root.focused-row * root.row-height;
+            } else if (root.focused-row + 1) * root.row-height > list.visible-height - list.content-y {
+                list.content-y = list.visible-height - (root.focused-row + 1) * root.row-height;
+            }
+        }
+    }
+    changed focused-row => { root.show-focus(); }
+}
+
+export component NetworkPage inherits Rectangle {
+    in property <SettingRow> switch-row;
+    in property <SettingRow> country-row;
+    in property <string> line;
+    in property <bool> warn;
+    in property <bool> restart;
+    in property <string> restart-label;
+    in property <[NetRow]> rows;
+    in property <string> empty;
+    // The panel over the page: 0 none, 1 typing (a passphrase or a hidden network's name), 2 a saved network, 3 a hidden
+    // network's security.
+    in property <int> panel;
+    in property <string> panel-title;
+    in property <string> panel-note;
+    in property <bool> can-connect;
+    in property <bool> typing;
+    in property <string> entry-text;
+    in property <string> entry-placeholder;
+    in property <[KeyCap]> kb-keys;
+    in property <int> kb-focus: -1;
+    in property <ButtonId> focused;
+    in property <int> focused-row: -1;
+    callback clicked(ButtonId);
+    callback step-setting(ButtonId, int);
+    callback row-clicked(int);
+    callback key-pressed(int);
+    property <length> g: Theme.gap;
+    property <length> h: Theme.tap;
+    property <length> back-w: max(Theme.tap * 1.5, root.width * 15%);
+    property <length> step-w: (root.width - root.back-w - root.g * 2) / 2;
+    property <length> line-y: root.h + root.g;
+    property <length> line-h: max(40px, 40px * Theme.u);
+    property <length> list-y: root.line-y + root.line-h + root.g;
+    Btn {
+        x: 0;
+        y: 0;
+        width: root.back-w;
+        height: root.h;
+        label: "Back";
+        icon: Icons.back;
+        focused: root.focused == ButtonId.back;
+        clicked => { root.clicked(ButtonId.back); }
+    }
+    Stepper {
+        x: root.back-w + root.g;
+        y: 0;
+        width: root.step-w;
+        height: root.h;
+        setting: root.switch-row;
+        focused: root.focused == ButtonId.net-switch;
+        step(by) => { root.step-setting(ButtonId.net-switch, by); }
+    }
+    Stepper {
+        x: root.back-w + root.step-w + root.g * 2;
+        y: 0;
+        width: root.step-w;
+        height: root.h;
+        setting: root.country-row;
+        focused: root.focused == ButtonId.country;
+        step(by) => { root.step-setting(ButtonId.country, by); }
+    }
+    property <length> restart-w: root.restart ? max(Theme.tap * 2.2, root.width * 24%) : 0px;
+    Text {
+        x: 4px * Theme.u;
+        y: root.line-y;
+        width: root.width - root.restart-w - root.g - self.x;
+        height: root.restart ? root.h : root.line-h;
+        text: root.line;
+        color: root.warn ? Theme.warn : Theme.dim;
+        font-size: Theme.t-s;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.restart: Btn {
+        x: root.width - root.restart-w;
+        y: root.line-y;
+        width: root.restart-w;
+        height: root.h;
+        label: root.restart-label;
+        primary: true;
+        focused: root.focused == ButtonId.restart;
+        clicked => { root.clicked(ButtonId.restart); }
+    }
+    NetList {
+        y: root.restart ? root.line-y + root.h + root.g : root.list-y;
+        width: root.width;
+        height: max(0px, Math.floor((root.height - self.y) / root.h) * root.h);
+        rows: root.rows;
+        row-height: root.h;
+        empty: root.empty;
+        focused-row: root.focused == ButtonId.row ? root.focused-row : -1;
+        clicked(i) => { root.row-clicked(i); }
+    }
+
+    // A panel: the whole page, taking every tap under it.
+    if root.panel > 0: Rectangle {
+        background: Theme.ground;
+        TouchArea { }
+    }
+    // Typing: Cancel and the field on top, the keyboard at the foot.
+    if root.panel == 1: Btn {
+        x: 0;
+        y: 0;
+        width: root.back-w;
+        height: root.h;
+        label: "Cancel";
+        focused: root.focused == ButtonId.net-cancel;
+        clicked => { root.clicked(ButtonId.net-cancel); }
+    }
+    if root.panel == 1 && root.panel-note != "": Text {
+        x: root.back-w + root.g * 2;
+        y: root.h * 55%;
+        width: root.width - self.x;
+        height: root.h * 40%;
+        text: root.panel-note;
+        color: Theme.warn;
+        font-size: Theme.t-s;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+    if root.panel == 1: Text {
+        x: root.back-w + root.g * 2;
+        y: 0;
+        width: root.width - self.x;
+        height: root.panel-note == "" ? root.h : root.h * 55%;
+        text: root.panel-title;
+        color: Theme.text;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-l;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    property <length> kb-h: root.h * 4;
+    if root.panel == 1: EntryField {
+        x: 0;
+        y: max(root.h + root.g, root.height - root.kb-h - root.g - root.h);
+        width: root.width;
+        height: root.h;
+        text: root.entry-text;
+        placeholder: root.entry-placeholder;
+        typing: root.typing;
+        focused: false;
+    }
+    if root.panel == 1 && root.typing: Keyboard {
+        y: root.height - root.kb-h;
+        width: root.width;
+        height: root.kb-h;
+        key-height: root.h;
+        keys: root.kb-keys;
+        focused-key: root.kb-focus;
+        pressed(i) => { root.key-pressed(i); }
+    }
+    // A saved network, or a hidden one's security: the title, the line, the buttons in a row.
+    if root.panel >= 2: Text {
+        x: root.width * 5%;
+        y: root.height * 8%;
+        width: root.width * 90%;
+        height: root.h;
+        text: root.panel-title;
+        color: Theme.text;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-xl;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.panel >= 2: Text {
+        x: root.width * 5%;
+        y: root.height * 8% + root.h;
+        width: root.width * 90%;
+        height: root.h;
+        text: root.panel-note;
+        color: Theme.dim;
+        font-size: Theme.t-m;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    property <length> bw: (root.width - root.g * 3) / 4;
+    property <length> by: root.height * 8% + root.h * 2 + root.g * 3;
+    if root.panel == 2 && root.can-connect: Btn {
+        x: 0;
+        y: root.by;
+        width: root.bw * 1.3;
+        height: root.h;
+        label: "Connect";
+        primary: true;
+        focused: root.focused == ButtonId.net-connect;
+        clicked => { root.clicked(ButtonId.net-connect); }
+    }
+    if root.panel == 2: Btn {
+        x: root.can-connect ? root.bw * 1.3 + root.g : 0;
+        y: root.by;
+        width: root.bw * 1.3;
+        height: root.h;
+        label: "Forget";
+        focused: root.focused == ButtonId.net-forget;
+        clicked => { root.clicked(ButtonId.net-forget); }
+    }
+    if root.panel == 3: Btn {
+        x: 0;
+        y: root.by;
+        width: root.bw;
+        height: root.h;
+        label: "Open";
+        focused: root.focused == ButtonId.net-open;
+        clicked => { root.clicked(ButtonId.net-open); }
+    }
+    if root.panel == 3: Btn {
+        x: root.bw + root.g;
+        y: root.by;
+        width: root.bw;
+        height: root.h;
+        label: "WPA2";
+        primary: true;
+        focused: root.focused == ButtonId.net-wpa2;
+        clicked => { root.clicked(ButtonId.net-wpa2); }
+    }
+    if root.panel >= 2: Btn {
+        x: root.width - root.bw;
+        y: root.by;
+        width: root.bw;
+        height: root.h;
+        label: "Cancel";
+        focused: root.focused == ButtonId.net-cancel;
+        clicked => { root.clicked(ButtonId.net-cancel); }
+    }
+}

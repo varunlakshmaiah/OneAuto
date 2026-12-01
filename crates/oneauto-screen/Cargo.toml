@@ -1,0 +1,12 @@
+[package]
+name = "oneauto-screen"
+description = "OneAuto's in-dash display setup: touch calibration, the display mode's keep-or-revert, night by the clock"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Pure std and serde: the settings' `[screen]` table and the maths; OneAuto's input layer applies the calibration.
+[dependencies]
+serde = { version = "1", features = ["derive"] }

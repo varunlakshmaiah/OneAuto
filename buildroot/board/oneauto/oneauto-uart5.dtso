@@ -1,0 +1,20 @@
+// devices: the GNSS module's UART5 (GPIO 12 TX, 13 RX; docs/user/pi4-pin-plan.md), turned on at run time, not in config.txt:
+// oneauto-power applies this through configfs when GNSS is added on the Devices page, after the first frame. A node a
+// run-time overlay turns on becomes a platform device (drivers/of/platform.c's notifier), never an AMBA one, so the
+// PL011 driver's AMBA match would never bind it: "arm,pl011-axi" is the same driver's platform match. The pins'
+// function (ALT4) is the base tree's uart5 pinctrl-0. post-build.sh compiles it to /usr/share/oneauto. To verify on
+// the Pi: a ttyAMA appears (ttyAMA1 with Bluetooth's ttyAMA0 taken).
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2711";
+
+	fragment@0 {
+		target-path = "/soc/serial@7e201a00";
+		__overlay__ {
+			compatible = "arm,pl011-axi";
+			status = "okay";
+		};
+	};
+};

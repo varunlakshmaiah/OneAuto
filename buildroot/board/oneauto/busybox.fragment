@@ -1,0 +1,45 @@
+# OneAuto's BusyBox (R73), over Buildroot's package/busybox/busybox.config.
+# oneauto-run drops privileges with setpriv --nnp and chpst.
+CONFIG_SETPRIV=y
+CONFIG_CHPST=y
+# fstab mounts the data partition by device since R116, so LABEL= is for mounts by hand (and qemu-smoke.sh times it
+# against the device); nofail is a BusyBox flag only with DESKTOP (else ext4 gets "nofail" and refuses).
+CONFIG_FEATURE_MOUNT_LABEL=y
+CONFIG_DESKTOP=y
+# The two network servers the default config builds; nothing starts them, and neither image needs them.
+# CONFIG_INETD is not set
+# CONFIG_DNSD is not set
+# M5: udhcpd is the AP's DHCP server (R119), not writing its lease file on every lease. oneauto-modules loads the late
+# modules with modprobe (R111, R142), which Buildroot's config already has on (the launcher still runs sysctl for
+# ip_forward), waits for ui-up on a FIFO of its own (mkfifo, pinned), and starts the storage helper at idle I/O
+# priority with ionice (R142), which Buildroot's hasn't.
+CONFIG_UDHCPD=y
+# CONFIG_FEATURE_UDHCPD_WRITE_LEASES_EARLY is not set
+CONFIG_MODPROBE=y
+CONFIG_BB_SYSCTL=y
+# Pinned, because oneauto-wireless relies on them: base32 makes the AP's passphrase, ash's built-in printf writes it
+# (an external printf would put it on a command line every user can read), and mountpoint checks R138's bind.
+CONFIG_BASE32=y
+CONFIG_ASH_PRINTF=y
+CONFIG_MOUNTPOINT=y
+# R142a, R143: stat checks root's state directory at sysinit (no parse of ls), and timeout bounds every read of a file
+# oneauto can replace with a FIFO.
+CONFIG_STAT=y
+CONFIG_FEATURE_STAT_FORMAT=y
+CONFIG_TIMEOUT=y
+CONFIG_IONICE=y
+CONFIG_MKFIFO=y
+# The shutdown's deliberate-reboot marker (inittab, review R-I1): touch never blocks on a FIFO planted there, and
+# timeout -s KILL (pinned above) bounds a oneauto-uid child that stopped itself. Buildroot's config has touch on.
+CONFIG_TOUCH=y
+# Pinned, because oneauto-power relies on them (docs/design/power-clock.md): hwclock for an RTC, head -c for the request FIFO
+# (mkfifo and timeout are pinned above), poweroff and reboot, and ntpd for the dev image's network time (nothing
+# starts it in the car).
+CONFIG_HWCLOCK=y
+CONFIG_FEATURE_FANCY_HEAD=y
+CONFIG_POWEROFF=y
+CONFIG_REBOOT=y
+CONFIG_NTPD=y
+# 0.12 (f-vehnet): oneauto-canup brings CAN interfaces up with ip link's CAN type (bit rate, listen-only, restart-ms):
+# BusyBox's own, so the image needs no iproute2.
+CONFIG_FEATURE_IP_LINK_CAN=y

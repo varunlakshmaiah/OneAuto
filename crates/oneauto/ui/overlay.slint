@@ -1,0 +1,81 @@
+// The overlay layer's small notices, over every screen once the shell is up (the projection and a video too):
+// O-21's volume, shown for a moment after a change wherever no bottom bar shows it, and O-17's word on the sound's
+// card ("Sound now on ...", "No sound output", "No microphone"). Neither takes a tap or the focus: there is no
+// TouchArea in them, and while the phone projects its taps go to the phone (only the incoming-call panel's are ours).
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Live } from "live.slint";
+import { Glyph } from "parts.slint";
+
+// A pill: the theme's raised surface with its line, squared in Race.
+component Pill inherits Rectangle {
+    background: Theme.raised;
+    border-radius: Theme.race ? 0px : self.height / 2;
+    border-width: max(1px, 1px * Theme.u);
+    border-color: Theme.line;
+    drop-shadow-blur: 12px * Theme.u;
+    drop-shadow-color: #00000099;
+}
+
+// The volume: the speaker (crossed out while muted), ten bars filled to the level, and the level or "Muted".
+export component VolumePill inherits Pill {
+    property <length> p: 18px * Theme.u;
+    property <length> bars-x: root.p + 36px * Theme.u;
+    property <length> bars-w: root.width - root.bars-x - root.p - 76px * Theme.u;
+    property <int> lit: Live.muted ? 0 : Math.round(Live.volume / 10);
+    Glyph {
+        x: root.p;
+        y: (root.height - self.height) / 2;
+        width: Live.muted ? 24px * Theme.u : 22px * Theme.u;
+        height: self.width;
+        source: Live.muted ? Icons.mute : Icons.speaker;
+        tint: Live.muted ? Theme.accent : Theme.text;
+    }
+    for i in 10: Rectangle {
+        x: root.bars-x + i * root.bars-w / 10;
+        y: (root.height - self.height) / 2;
+        width: root.bars-w / 10 - 3px * Theme.u;
+        height: 14px * Theme.u;
+        border-radius: Theme.race ? 0px : 2px * Theme.u;
+        background: i < root.lit ? Theme.accent : Theme.off;
+    }
+    Text {
+        x: root.width - root.p - self.width;
+        width: 68px * Theme.u;
+        height: root.height;
+        text: Live.muted ? "Muted" : "\{Live.volume}";
+        color: Live.muted ? Theme.accent : Theme.text;
+        font-family: Theme.data-font;
+        font-weight: 700;
+        font-size: Live.muted ? Theme.t-m : Theme.t-l;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+// A line of news about the sound, with the speaker, in the warning colour when something is missing.
+export component NoticePill inherits Pill {
+    in property <string> text;
+    in property <bool> warn;
+    property <length> p: 18px * Theme.u;
+    Glyph {
+        x: root.p;
+        y: (root.height - self.height) / 2;
+        width: root.warn ? 28px * Theme.u : 22px * Theme.u; // each icon at the size it is drawn at
+        height: self.width;
+        source: root.warn ? Icons.warn : Icons.speaker;
+        tint: root.warn ? Theme.warn : Theme.accent;
+    }
+    Text {
+        x: root.p + 34px * Theme.u;
+        width: root.width - self.x - root.p;
+        height: root.height;
+        text: root.text;
+        color: Theme.text;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-m;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+}

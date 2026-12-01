@@ -1,0 +1,68 @@
+syntax = "proto2";
+package oneauto.aa;
+
+import "common.proto";
+
+enum SensorType {
+  SENSOR_LOCATION = 1;
+  SENSOR_COMPASS = 2;
+  SENSOR_SPEED = 3;
+  SENSOR_RPM = 4;
+  SENSOR_ODOMETER = 5;
+  SENSOR_FUEL = 6;
+  SENSOR_PARKING_BRAKE = 7;
+  SENSOR_GEAR = 8;
+  SENSOR_OBD_CODES = 9;
+  SENSOR_NIGHT_MODE = 10;
+  SENSOR_ENVIRONMENT = 11;
+  SENSOR_HVAC = 12;
+  SENSOR_DRIVING_STATUS = 13;
+  SENSOR_DEAD_RECKONING = 14;
+  SENSOR_PASSENGER = 15;
+  SENSOR_DOOR = 16;
+  SENSOR_LIGHT = 17;
+  SENSOR_TIRE_PRESSURE = 18;
+  SENSOR_ACCELEROMETER = 19;
+  SENSOR_GYROSCOPE = 20;
+  SENSOR_GPS_SATELLITES = 21;
+  SENSOR_TOLL_CARD = 22;
+  SENSOR_ENERGY_MODEL = 23;
+  SENSOR_TRAILER = 24;
+  SENSOR_RAW_ENERGY_MODEL = 25;
+  SENSOR_RAW_EV_TRIP_SETTINGS = 26;
+}
+
+message SupportedSensor {
+  required SensorType sensor_type = 1;
+}
+
+// Sensor entry of the service-discovery channel list.
+message SensorChannelDescriptor {
+  repeated SupportedSensor sensors = 1;
+  optional uint32 location_characterization = 2;
+}
+
+message SensorStartRequest {
+  required SensorType sensor_type = 1;
+  required int64 update_rate = 2;
+}
+
+message SensorStartResponse {
+  required MessageStatus status = 1;
+}
+
+message NightModeData {
+  optional bool night_mode = 1;
+}
+
+// Restrictions bitmask: 1 no video, 2 no keyboard, 4 no voice, 8 no config,
+// 16 limit message length. 31 = driving, 0 = parked.
+message DrivingStatus {
+  required int32 restrictions = 1;
+}
+
+// Batch: the field number equals the sensor type number.
+message SensorEvent {
+  repeated NightModeData night_mode = 10;
+  repeated DrivingStatus driving_status = 13;
+}

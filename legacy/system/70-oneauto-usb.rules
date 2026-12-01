@@ -1,0 +1,3 @@
+# OneAuto: the oneauto group may open non-hub USB devices, so it can probe any Android phone for AOAP
+# (any vendor, normal and accessory mode). Hubs are excluded. Dedicated head unit only.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{bDeviceClass}!="09", MODE="0660", GROUP="oneauto"

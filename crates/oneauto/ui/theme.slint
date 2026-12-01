@@ -1,0 +1,56 @@
+// The look (w2-ui-shell): one set of tokens, two themes. OneAuto: rounded cards and calm spacing on black, the amber
+// accent, Chakra Petch for the wordmark, headings and figures. Race: the same screens squared off with chamfers, an
+// orange accent, Barlow Condensed for figures and Share Tech Mono for labels (both registered at tier 2).
+// Sizes scale with `u`, the screen's height over 480 lines; the shell's metrics come from Rust (ui::metrics).
+
+export global Theme {
+    in property <bool> race;
+    in property <float> u: 1;
+    // The shell, set by ui::Ui::new from ui::metrics: the outer margin, the rail's width, the status bar's and the
+    // bottom bar's heights, and the gap between panels.
+    in property <length> pad: 8px;
+    in property <length> rail-w: 80px;
+    in property <length> status-h: 44px;
+    in property <length> bar-h: 64px;
+    in property <length> gap: 8px;
+    // A touch target's least size (R40).
+    out property <length> tap: max(64px, 64px * u);
+
+    out property <color> ground: #000000;
+    out property <color> panel: race ? #0D0E10 : #0F1318;
+    out property <color> raised: race ? #17191D : #1A2029;
+    out property <color> pressed: race ? #2A2D33 : #2A323D;
+    out property <color> line: race ? #1C1E22 : #1E252E;
+    out property <color> text: race ? #F2F3F5 : #EEF1F5;
+    out property <color> dim: race ? #B4B8BF : #AAB3BF;
+    out property <color> faint: race ? #8C9199 : #7D8796;
+    out property <color> off: race ? #2C2F34 : #343B45;
+    out property <color> accent: race ? #FF5A1F : #FFB020;
+    out property <color> on-accent: #050506;
+    out property <color> ok: race ? #3BE37A : #5AD38E;
+    out property <color> warn: #FFB020;
+    out property <color> bad: #FF4D3D;
+    // R114: the keyboard and knob focus: an outline in the accent, 3 px at 480 lines.
+    out property <color> focus: accent;
+
+    out property <length> radius: race ? 0px : 20px * u;
+    out property <length> radius-s: race ? 0px : 12px * u;
+    out property <length> chamfer: race ? 14px * u : 0px;
+    out property <length> chamfer-s: race ? 8px * u : 0px;
+    out property <length> focus-w: max(3px, 3px * u);
+    out property <length> border: race ? 0px : 1px;
+
+    out property <string> head-font: race ? "Barlow Condensed" : "Chakra Petch";
+    out property <int> head-weight: race ? 700 : 600;
+    out property <string> data-font: race ? "Barlow Condensed" : "Chakra Petch";
+    out property <string> label-font: race ? "Share Tech Mono" : "";
+    out property <int> label-weight: race ? 400 : 600;
+    out property <length> label-spacing: 1.2px * u;
+
+    out property <length> t-xs: 11px * u;
+    out property <length> t-s: 13px * u;
+    out property <length> t-m: 16px * u;
+    out property <length> t-l: 20px * u;
+    out property <length> t-xl: 26px * u;
+    out property <length> t-btn: (race ? 19px : 17px) * u;
+}

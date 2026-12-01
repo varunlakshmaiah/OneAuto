@@ -1,0 +1,4 @@
+# S-H1: the filesystems oneauto-storage mounts from USB drives, read-only: exfat vfat ntfs ext4. The kernel parses a
+# drive's filesystem as root, from any USB device, with no pairing (security audit 0.9.0-rc1, H1); the maintainer kept NTFS
+# and ext4, an accepted risk (docs/dev/buildroot.md). For FAT and exFAT only, make the next line "exfat vfat".
+exfat vfat ntfs ext4

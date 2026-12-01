@@ -1,0 +1,26 @@
+[package]
+name = "oneauto-mapread"
+description = "OneAuto's map reader: the restricted process (oneauto-maps) that alone opens, parses and decodes the offline map's PMTiles files, bounded, and hands OneAuto plain pixels"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Every one already in the lock (no new crate): flate2 for PMTiles' gzip; image for the tiles (PNG, JPEG, WebP through
+# image-webp); serde_json for the archive's metadata; rustix's openat (no link followed) and rlimits; oneauto-maps for
+# the protocol and the synthetic tiles; oneauto-data's system-call filter and libc's prctl and alarm (the process).
+[dependencies]
+flate2 = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+serde_json = "1"
+rustix = { version = "1", features = ["fs", "process"] }
+oneauto-maps = { path = "../oneauto-maps" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+oneauto-data = { path = "../oneauto-data" }
+libc = "0.2"
+
+[[bin]]
+name = "oneauto-maps"
+path = "src/bin/oneauto-maps.rs"

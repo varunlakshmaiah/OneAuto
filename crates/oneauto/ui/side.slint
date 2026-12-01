@@ -1,0 +1,390 @@
+// b2-split: the shell's side beside the projection, in Split (a column on the right) and Strip (a band along the foot):
+// the clock, the next turn and what is playing; play/pause and next, Home, and Full (the projection on the whole
+// screen for now). Its touches are the UI's (input::route); Menu gives it the knob (ui::Ui::key). Tier 2, with the
+// shell; the region beside it stays clear for the video. Sizes in the shell's unit, so at 800x480 every key is 64 px.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Live } from "live.slint";
+import { ButtonId } from "types.slint";
+import { Panel, Glyph, Key, Label } from "parts.slint";
+
+// The clock, as the status bar has it.
+component Clock inherits Rectangle {
+    in property <length> size;
+    HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.size * 1.2;
+        alignment: start;
+        spacing: 2px * Theme.u;
+        Text {
+            text: Live.clock;
+            color: Theme.text;
+            font-family: Theme.data-font;
+            font-weight: Theme.race ? 700 : 600;
+            font-size: root.size;
+            vertical-alignment: center;
+        }
+        // w1-sys: as the status bar marks a time no reliable source set.
+        if !Live.clock-verified: Text {
+            text: "?";
+            color: Theme.dim;
+            font-family: Theme.data-font;
+            font-weight: 700;
+            font-size: root.size * 0.6;
+            vertical-alignment: top;
+        }
+    }
+    Text {
+        x: 0;
+        y: root.size * 1.2;
+        width: root.width;
+        height: root.height - self.y;
+        text: Live.date;
+        color: Theme.faint;
+        font-family: Theme.label-font;
+        font-size: Theme.t-xs;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+}
+
+// The next turn from Android Auto: its arrow (drawn at 64 units, shown pixel for pixel), the distance and the road.
+component Turn inherits Rectangle {
+    in property <bool> wide;
+    property <length> icon: 64px * Theme.u;
+    // The step after it, at the foot of the column (int's round 2, F).
+    property <bool> has-then: !root.wide && Live.nav-active && Live.nav-then-road != "";
+    if root.has-then: Glyph {
+        x: 0;
+        y: root.height - 22px * Theme.u;
+        width: 20px * Theme.u;
+        height: self.width;
+        source: Live.nav-then-icon;
+        tint: Theme.dim;
+    }
+    if root.has-then: Text {
+        x: 26px * Theme.u;
+        y: root.height - 24px * Theme.u;
+        width: root.width - self.x;
+        height: 24px * Theme.u;
+        text: "then " + Live.nav-then-road;
+        color: Theme.dim;
+        font-size: Theme.t-s;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if Live.nav-active: Glyph {
+        x: 0;
+        y: 0;
+        width: root.icon;
+        height: root.icon;
+        source: Live.nav-icon;
+        tint: Theme.accent;
+    }
+    if Live.nav-active: Text {
+        x: root.icon + 6px * Theme.u;
+        y: root.wide ? 4px * Theme.u : 0;
+        width: root.width - self.x;
+        height: root.wide ? 30px * Theme.u : root.icon;
+        text: Live.nav-distance;
+        color: Theme.text;
+        font-family: Theme.data-font;
+        font-weight: 700;
+        font-size: root.wide ? Theme.t-l : Theme.t-xl;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if Live.nav-active: Text {
+        x: root.wide ? root.icon + 6px * Theme.u : 0;
+        y: root.wide ? 34px * Theme.u : root.icon + 6px * Theme.u;
+        width: root.width - self.x;
+        height: root.height - self.y - (root.has-then ? 28px * Theme.u : 0px);
+        text: Theme.race ? Live.nav-road.to-uppercase() : Live.nav-road;
+        color: root.wide ? Theme.dim : Theme.text;
+        font-family: root.wide ? Theme.label-font : Theme.head-font;
+        font-weight: root.wide ? 400 : Theme.head-weight;
+        font-size: root.wide ? Theme.t-s : Theme.t-m;
+        wrap: root.wide ? TextWrap.no-wrap : TextWrap.word-wrap;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+    if !Live.nav-active: Text {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.wide ? root.height : 30px * Theme.u;
+        text: "No route";
+        color: Theme.dim;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-l;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if !Live.nav-active && !root.wide: Text {
+        x: 0;
+        y: 32px * Theme.u;
+        width: root.width;
+        height: root.height - self.y;
+        text: "Start one on Android Auto, and the next turn shows here.";
+        color: Theme.faint;
+        font-size: Theme.t-s;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+}
+
+// What is playing: the title and the artist.
+component Playing inherits Rectangle {
+    in property <string> title;
+    in property <string> artist;
+    // int's round 2 (E): the track's progress (a thin bar at the foot, when its length is known) and its art (a square
+    // on the left, where the height allows one).
+    in property <bool> timed;
+    in property <float> progress;
+    in property <image> art;
+    in property <bool> has-art;
+    property <length> ax: root.has-art ? root.height + 8px * Theme.u : 0px;
+    if root.has-art: Image {
+        x: 0;
+        y: 0;
+        width: root.height;
+        height: root.height;
+        source: root.art;
+        image-fit: cover;
+    }
+    if root.timed: Rectangle {
+        x: root.ax;
+        y: root.height - 3px * Theme.u;
+        width: root.width - root.ax;
+        height: 3px * Theme.u;
+        background: Theme.off;
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(root.progress, 0, 1);
+            height: parent.height;
+            background: Theme.accent;
+        }
+    }
+    Text {
+        x: root.ax;
+        y: 0;
+        width: root.width - root.ax;
+        height: root.height * 54%;
+        text: root.title;
+        color: Theme.text;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-m;
+        overflow: elide;
+        vertical-alignment: bottom;
+    }
+    Text {
+        x: root.ax;
+        y: root.height * 56%;
+        width: root.width - root.ax;
+        height: root.height * 40%;
+        text: root.artist;
+        color: Theme.dim;
+        font-size: Theme.t-s;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+}
+
+export component Side inherits Rectangle {
+    // The local player's track (what Home's card shows: Live.media-target, ui::media_target).
+    in property <string> np-title;
+    in property <string> np-artist;
+    in property <string> np-duration;
+    in property <float> np-progress;
+    in property <image> np-art;
+    in property <bool> np-has-art;
+    in property <ButtonId> focus-id;
+    callback clicked(ButtonId);
+    background: Theme.ground;
+    property <bool> column: root.height > root.width;
+    property <length> p: Theme.pad;
+    property <length> k: Theme.tap;
+    property <length> iw: root.width - root.p * 2;
+    property <bool> local: Live.media-target == 1;
+    property <bool> playing: Live.media-target != 0;
+    property <string> title: root.local ? root.np-title : Live.media-target == 2 ? Live.aa-title : "Nothing playing";
+    property <string> artist: root.local ? root.np-artist : Live.media-target == 2 ? Live.aa-artist : "";
+    property <bool> timed: root.local ? root.np-duration != "" : Live.media-target == 2 && Live.aa-duration != "";
+    property <float> progress: root.local ? root.np-progress : Live.aa-progress;
+    property <bool> has-art: root.local ? root.np-has-art : Live.media-target == 2 && Live.aa-has-art;
+    property <image> art: root.local ? root.np-art : Live.aa-art;
+
+    // Split: a column, top to bottom. The keys at the foot, what is playing above them, the next turn between.
+    property <length> keys-y: root.height - root.p - root.k;
+    property <length> np-h: 80px * Theme.u + root.k + 6px * Theme.u;
+    property <length> np-y: root.keys-y - Theme.gap - root.np-h;
+    property <length> turn-y: root.p + 64px * Theme.u;
+    if root.column: Clock {
+        x: root.p + 4px * Theme.u;
+        y: root.p;
+        width: root.iw - 4px * Theme.u;
+        height: 60px * Theme.u;
+        size: 34px * Theme.u;
+    }
+    if root.column: Panel {
+        x: root.p;
+        y: root.turn-y;
+        width: root.iw;
+        height: root.np-y - Theme.gap - root.turn-y;
+        Label {
+            x: 12px * Theme.u;
+            y: 8px * Theme.u;
+            width: parent.width - 24px * Theme.u;
+            height: 18px * Theme.u;
+            text: Live.nav-active ? "NEXT TURN" : "NAVIGATION";
+        }
+        Turn {
+            x: 10px * Theme.u;
+            y: 30px * Theme.u;
+            width: parent.width - 20px * Theme.u;
+            height: parent.height - self.y - 8px * Theme.u;
+        }
+    }
+    if root.column: Panel {
+        x: root.p;
+        y: root.np-y;
+        width: root.iw;
+        height: root.np-h;
+        Label {
+            x: 12px * Theme.u;
+            y: 8px * Theme.u;
+            width: parent.width - 24px * Theme.u;
+            height: 18px * Theme.u;
+            text: root.playing ? "NOW PLAYING" : "MEDIA"; // the app's name would not fit beside it
+        }
+        Playing {
+            x: 12px * Theme.u;
+            y: 28px * Theme.u;
+            width: parent.width - 24px * Theme.u;
+            height: 48px * Theme.u;
+            title: root.title;
+            artist: root.artist;
+            timed: root.timed;
+            progress: root.progress;
+            art: root.art;
+            has-art: root.has-art;
+        }
+        Key {
+            x: 6px * Theme.u;
+            y: parent.height - root.k - 6px * Theme.u;
+            width: (parent.width - 12px * Theme.u) / 2;
+            height: root.k;
+            icon: Live.media-playing ? Icons.pause : Icons.play;
+            glyph: 28px * Theme.u;
+            tint: Theme.text;
+            focused: root.focus-id == ButtonId.play-pause;
+            clicked => { root.clicked(ButtonId.play-pause); }
+        }
+        Key {
+            x: parent.width / 2;
+            y: parent.height - root.k - 6px * Theme.u;
+            width: (parent.width - 12px * Theme.u) / 2;
+            height: root.k;
+            icon: Icons.next;
+            glyph: 28px * Theme.u;
+            tint: Theme.text;
+            focused: root.focus-id == ButtonId.next;
+            clicked => { root.clicked(ButtonId.next); }
+        }
+    }
+    if root.column: Panel {
+        x: root.p;
+        y: root.keys-y;
+        width: root.iw;
+        height: root.k;
+        Key {
+            x: 0;
+            y: 0;
+            width: parent.width / 2;
+            height: parent.height;
+            icon: Icons.home;
+            caption: "Home";
+            glyph: 26px * Theme.u;
+            focused: root.focus-id == ButtonId.rail-home;
+            clicked => { root.clicked(ButtonId.rail-home); }
+        }
+        Key {
+            x: parent.width / 2;
+            y: 0;
+            width: parent.width / 2;
+            height: parent.height;
+            icon: Icons.expand;
+            caption: "Full";
+            glyph: 26px * Theme.u;
+            focused: root.focus-id == ButtonId.aa-full;
+            clicked => { root.clicked(ButtonId.aa-full); }
+        }
+    }
+
+    // Strip: one panel, left to right: the clock, the next turn, what is playing and its keys, Home and Full.
+    property <length> pw: root.width - root.p * 2;
+    property <length> turn-x: 124px * Theme.u;
+    property <length> turn-w: 226px * Theme.u;
+    property <length> np-x: root.turn-x + root.turn-w + 12px * Theme.u;
+    property <length> keys-x: root.pw - root.k * 4 - 8px * Theme.u;
+    if !root.column: Panel {
+        x: root.p;
+        y: root.p;
+        width: root.pw;
+        height: root.k;
+        Clock {
+            x: 12px * Theme.u;
+            y: 4px * Theme.u;
+            width: root.turn-x - 20px * Theme.u;
+            height: parent.height - 8px * Theme.u;
+            size: 26px * Theme.u;
+        }
+        for sx in [root.turn-x - 6px * Theme.u, root.np-x - 6px * Theme.u]: Rectangle {
+            x: sx;
+            y: 10px * Theme.u;
+            width: 1px;
+            height: parent.height - 20px * Theme.u;
+            background: Theme.line;
+        }
+        Turn {
+            x: root.turn-x;
+            y: 0;
+            width: root.turn-w;
+            height: parent.height;
+            wide: true;
+        }
+        Playing {
+            x: root.np-x;
+            y: 6px * Theme.u;
+            width: root.keys-x - root.np-x - 8px * Theme.u;
+            height: parent.height - 12px * Theme.u;
+            title: root.title;
+            artist: root.artist;
+            timed: root.timed;
+            progress: root.progress;
+            art: root.art;
+            has-art: root.has-art;
+        }
+        for key[i] in [
+            { id: ButtonId.play-pause, icon: Live.media-playing ? Icons.pause : Icons.play, x: root.keys-x },
+            { id: ButtonId.next, icon: Icons.next, x: root.keys-x + root.k },
+            { id: ButtonId.rail-home, icon: Icons.home, x: root.pw - root.k * 2 },
+            { id: ButtonId.aa-full, icon: Icons.expand, x: root.pw - root.k },
+        ]: Key {
+            x: key.x;
+            y: 0;
+            width: root.k;
+            height: parent.height;
+            icon: key.icon;
+            glyph: 28px * Theme.u;
+            tint: Theme.text;
+            focused: root.focus-id == key.id;
+            clicked => { root.clicked(key.id); }
+        }
+    }
+}

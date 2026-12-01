@@ -1,0 +1,224 @@
+syntax = "proto2";
+package oneauto.aa;
+
+import "common.proto";
+import "av.proto";
+import "sensor.proto";
+import "nav.proto";
+import "media_status.proto";
+import "bluetooth.proto";
+
+enum DriverPosition {
+  DRIVER_LEFT = 0;
+  DRIVER_RIGHT = 1;
+  DRIVER_CENTER = 2;
+  DRIVER_UNKNOWN = 3;
+}
+
+enum AudioFocusRequestType {
+  AUDIO_FOCUS_REQ_GAIN = 1;
+  AUDIO_FOCUS_REQ_GAIN_TRANSIENT = 2;
+  AUDIO_FOCUS_REQ_GAIN_TRANSIENT_MAY_DUCK = 3;
+  AUDIO_FOCUS_REQ_RELEASE = 4;
+}
+
+enum AudioFocusState {
+  AUDIO_FOCUS_INVALID = 0;
+  AUDIO_FOCUS_GAIN = 1;
+  AUDIO_FOCUS_GAIN_TRANSIENT = 2;
+  AUDIO_FOCUS_LOSS = 3;
+  AUDIO_FOCUS_LOSS_TRANSIENT_CAN_DUCK = 4;
+  AUDIO_FOCUS_LOSS_TRANSIENT = 5;
+  AUDIO_FOCUS_GAIN_MEDIA_ONLY = 6;
+  AUDIO_FOCUS_GAIN_TRANSIENT_GUIDANCE_ONLY = 7;
+}
+
+enum NavFocusType {
+  NAV_FOCUS_NATIVE = 1;
+  NAV_FOCUS_PROJECTED = 2;
+}
+
+enum ShutdownReason {
+  SHUTDOWN_USER_SELECTION = 1;
+  SHUTDOWN_DEVICE_SWITCH = 2;
+  SHUTDOWN_NOT_SUPPORTED = 3;
+  SHUTDOWN_NOT_CURRENTLY_SUPPORTED = 4;
+  SHUTDOWN_PROBE_SUPPORTED = 5;
+  SHUTDOWN_WIRELESS_DISABLED = 6;
+  SHUTDOWN_POWER_DOWN = 7;
+  SHUTDOWN_USER_PROFILE_SWITCH = 8;
+}
+
+message AuthComplete {
+  required int32 status = 1;
+}
+
+message ServiceDiscoveryRequest {
+  optional string head_unit_label = 4;
+  optional string phone_make_and_model = 5;
+}
+
+message Touchscreen {
+  required int32 width = 1;
+  required int32 height = 2;
+  optional int32 type = 3;
+}
+
+// Input entry of the service-discovery channel list.
+message InputChannelDescriptor {
+  repeated int32 keycodes = 1 [packed = true];
+  repeated Touchscreen touchscreens = 2;
+  optional uint32 display_id = 5;
+}
+
+// One entry per offered channel; exactly one of the service fields is set (m3-protocol 1.1).
+message ChannelDescriptor {
+  required int32 id = 1;
+  optional SensorChannelDescriptor sensor = 2;
+  optional AvChannelDescriptor av = 3;
+  optional InputChannelDescriptor input = 4;
+  optional AvInputChannelDescriptor av_input = 5;
+  optional NavStatusChannelDescriptor navigation_status = 8;
+  optional MediaPlaybackChannelDescriptor media_playback = 9;
+  optional BluetoothChannelDescriptor bluetooth = 6;
+}
+
+// Field numbers as in docs/protocol/input-audio-and-focus.md section 0 (not a copy of the response fields).
+message CarInfo {
+  optional string manufacturer = 1;
+  optional string model = 2;
+  optional string model_year = 3;
+  optional string vehicle_id = 4;
+  optional string head_unit_make = 5;
+  optional string head_unit_model = 6;
+  optional string head_unit_software_build = 7;
+  optional string head_unit_software_version = 8;
+  optional int32 vehicle_type = 9;
+}
+
+message ServiceDiscoveryResponse {
+  repeated ChannelDescriptor channels = 1;
+  optional string manufacturer = 2;
+  optional string model = 3;
+  optional string model_year = 4;
+  optional string vehicle_id = 5;
+  optional DriverPosition driver_position = 6;
+  optional string head_unit_make = 7;
+  optional string head_unit_model = 8;
+  optional string head_unit_software_build = 9;
+  optional string head_unit_software_version = 10;
+  optional bool can_play_native_media_during_vr = 11;
+  optional int32 session_flags = 13;
+  optional string display_name = 14;
+  optional bool probe_only = 15;
+  optional CarInfo car_info = 17;
+}
+
+message ChannelOpenRequest {
+  required sint32 priority = 1;
+  required int32 channel_id = 2;
+}
+
+message ChannelOpenResponse {
+  required MessageStatus status = 1;
+}
+
+message PingRequest {
+  required int64 timestamp = 1;
+  optional bool requests_bug_report = 2;
+  optional bytes payload = 3;
+}
+
+message PingResponse {
+  required int64 timestamp = 1;
+  optional bytes payload = 2;
+}
+
+message AudioFocusRequest {
+  required AudioFocusRequestType request_type = 1;
+}
+
+message AudioFocusResponse {
+  required AudioFocusState focus_state = 1;
+  optional bool unsolicited = 2;
+}
+
+message NavFocusRequest {
+  optional NavFocusType focus_type = 1;
+}
+
+message NavFocusResponse {
+  required NavFocusType focus_type = 1;
+}
+
+message ShutdownRequest {
+  required ShutdownReason reason = 1;
+}
+
+message ShutdownResponse {}
+
+// Assistant start or end (M2 notes 1.4).
+message VoiceSessionNotification {
+  optional int32 status = 1; // 1 start, 2 end
+}
+
+// A finger (or the mouse) on the touchscreen, in content pixels (M2 notes 5.3, 5.4).
+message PointerData {
+  required uint32 x = 1;
+  required uint32 y = 2;
+  required uint32 pointer_id = 3;
+}
+
+// Every pointer down, a lifting one included, and what happened to the one at action_index.
+message TouchEvent {
+  repeated PointerData pointers = 1;
+  optional uint32 action_index = 2;
+  optional int32 action = 3; // 0 down, 1 up, 2 moved, 5 pointer down, 6 pointer up
+}
+
+// One key going down or up (M2 notes 5.5). LIVI sends metastate 0 and longpress false.
+message Key {
+  required uint32 keycode = 1; // Android keycode
+  required bool down = 2;
+  required uint32 metastate = 3;
+  optional bool longpress = 4;
+}
+
+message KeyEvent {
+  repeated Key keys = 1;
+}
+
+// A turn of the rotary (O-14, M2 notes 5.2): keycode 65536 (the rotary), delta -1 or +1 a detent.
+message RelativeInput {
+  required uint32 keycode = 1;
+  required int32 delta = 2;
+}
+
+message RelativeEvent {
+  repeated RelativeInput data = 1;
+}
+
+// Head unit to phone on the input channel (M2 notes 5.2).
+message InputReport {
+  required uint64 timestamp = 1; // µs
+  optional TouchEvent touch_event = 3;
+  optional KeyEvent key_event = 4;
+  optional RelativeEvent relative_event = 6;
+}
+
+// Phone to head unit on the input channel: the keys it wants (M2 notes 5.6).
+message BindingRequest {
+  repeated int32 keycodes = 1 [packed = true];
+}
+
+message BindingResponse {
+  required int32 status = 1; // 0: ok
+}
+
+// 23, phone to head unit (round 2): the phone's battery. The level's unit isn't confirmed (LIVI shows it as a
+// percentage); field 3 is aasdk's critical_battery (LIVI: in_low_power_mode).
+message BatteryStatusNotification {
+  optional uint32 battery_level = 1;
+  optional uint32 time_remaining_s = 2;
+  optional bool critical_battery = 3;
+}

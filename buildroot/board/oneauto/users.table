@@ -1,0 +1,25 @@
+# oneauto: fixed ids, as genimage.cfg makes the data partition's root directory root-owner = "1001:1001".
+oneauto 1001 oneauto 1001 * - - - OneAuto
+# S-H2: the OBD broker (oneauto-obd), the only uid that may open an OBD adapter; no shell, no other group.
+obd 1002 obd 1002 * - - - OneAuto OBD broker
+# N-1: the network helper (oneauto-net), Wi-Fi internet: it alone runs wpa_supplicant and udhcpc and keeps the saved
+# networks; root starts it, and it drops itself to this uid with the network capabilities only. No shell, no other group.
+net 1003 net 1003 * - - - OneAuto network helper
+# drive: the sensor process (oneauto-sensors): the only uid that may open the IMU's I2C bus, the GNSS UARTs, a u-blox USB
+# receiver and the RTL-SDR (mdev.conf); no shell, no other group.
+sensors 1004 sensors 1004 * - - - OneAuto sensor process
+# vehnet: the vehicle-network process (oneauto-can): the only uid that opens a CAN socket or the canbox's UART; no
+# shell, no other group. SocketCAN needs no device node; the canbox's tty is given to group can (mdev.conf).
+can 1005 can 1005 * - - - OneAuto CAN process
+# f-mesh: the mesh messenger process (oneauto-mesh): opens a Meshtastic LoRa board's USB serial port and nothing else; no shell, no other group.
+mesh 1010 mesh 1010 * - - - OneAuto mesh messenger
+# f-radio: the radio process (oneauto-radio): the only uid that may open the RTL-SDR (mdev.conf); its workers (rtl_433,
+# rtl_sdr, the aircraft and ship decoders) run as it too. No shell, no other group.
+radio 1011 radio 1011 * - - - OneAuto radio process
+# g-mapproc: the map reader (oneauto-maps): the only uid that opens, parses or decodes the offline map's files. It reads
+# the media volumes as their owner once oneauto-storage mounts them (read-only) with uid=1012 (CHANGELOG.md,
+# Image integration); no shell, no other group.
+maps 1012 maps 1012 * - - - OneAuto map reader
+# M5 (security review 0.12.0): Bluetooth music's decoder (oneauto-btaudio): reads the A2DP transport socket OneAuto
+# hands it and writes PCM back; no device, no network, no shell, no other group.
+btaudio 1013 btaudio 1013 * - - - OneAuto Bluetooth music decoder

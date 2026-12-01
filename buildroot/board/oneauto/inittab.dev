@@ -1,0 +1,29 @@
+# Dev image only (R71, R78): post-build.sh adds these to the car inittab. rcS never runs, so they start what its
+# S40network and S50dropbear would, and the getty BR2_TARGET_GENERIC_GETTY can only add to Buildroot's own inittab.
+# /etc/dropbear links to /var/run/dropbear: host keys are made on the first connection, in /run/dropbear.
+::sysinit:/bin/mkdir -p /dev/pts /run/dropbear
+# R103: the host keys on the data partition (p5), so they stay the same across boots (tools/dev-push.sh keeps them in
+# its known_hosts). Its root is oneauto's, so the key directory is root's own 0700 one, bind-mounted before OneAuto
+# starts, when nothing can swap it. Without the data partition, or with anything else there, the keys stay on the
+# tmpfs, new at each boot.
+::sysinit:/bin/sh -c 'set -f; k=/var/lib/oneauto/dropbear; mkdir -m 0700 "$k" 2>/dev/null; [ ! -L "$k" ] && [ "$(stat -c "%F %u %a" "$k" 2>/dev/null)" = "directory 0 700" ] && mount -o bind "$k" /run/dropbear'
+::sysinit:/bin/mount -t devpts devpts /dev/pts
+# S-M6: /run is noexec; tools/dev-push.sh's binary and scripts run from /run/oneauto-dev, a tmpfs of the dev image's
+# own, root's 0755 (oneauto can't write it), dropped at each reboot.
+::sysinit:/bin/sh -c 'mkdir -m 0755 /run/oneauto-dev && mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run/oneauto-dev'
+# M3 (security review 0.10.0): /etc/resolv.conf's file, in root's own directory before eth0's DHCP writes it (the network
+# helper's, when it starts, is the same file, made net's by oneauto-power).
+::sysinit:/bin/sh -c 'mkdir -m 0755 /run/oneauto-dns && : >/run/oneauto-dns/resolv.conf'
+# ifupdown-scripts' /etc/network/interfaces: eth0 by DHCP. BusyBox ifup runs udhcpc -b, which keeps trying.
+::once:/sbin/ifup -a
+# Wi-Fi from wifi.txt on p1 (oneauto-wifi); it waits for OneAuto's ui-up, so the first frame never waits for it.
+::once:/usr/sbin/oneauto-wifi
+# Key-only (-s: no passwords, so root's empty one never works over SSH). Root logs in with the dev key too (R103,
+# post-build.sh), for tools/dev-push.sh. -F so init can respawn it, -E to log on the console.
+::respawn:/usr/sbin/dropbear -F -E -R -s
+# Root logs in here with no password (R78, physical access only). The kernel console: cmdline.txt's ttyS0 on the Pi
+# (R127), and ttyAMA0 in QEMU, whose console= comes last (tools/qemu-smoke.sh).
+console::respawn:/sbin/getty -L console 115200 vt100
+# M4c boot trace (tools/boot-trace.sh): the SoC's free-running 1 MHz system timer (ST_CLO) beside the uptime, so the
+# Mac can work out the time before the kernel. Root-only (/dev/mem), and alongside OneAuto, not before it.
+::once:/bin/sh -c 'echo "boot-trace: st_clo $(devmem 0xfe003004 32) uptime $(cat /proc/uptime)" >/dev/kmsg'

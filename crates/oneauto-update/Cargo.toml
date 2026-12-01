@@ -1,0 +1,18 @@
+[package]
+name = "oneauto-update"
+description = "OneAuto's safe updates: the signed update file, A/B slots on the Pi's tryboot flag, and the rule that confirms a new slot"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Ed25519 and SHA-256. Already built for rustls (aa-session), so no new crate in the tree.
+ring = "0.17"
+thiserror = "2"
+# The data partition's safe opens (no FIFO, no link) for the download and the helper's state.
+oneauto-data = { path = "../oneauto-data" }
+# The root helper: mounts, openat2, statvfs, the block-device ioctls and reboot(2).
+rustix = { version = "1", features = ["fs", "mount", "process", "system", "event", "time"] }
+libc = "0.2"

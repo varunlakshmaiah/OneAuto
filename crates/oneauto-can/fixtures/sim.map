@@ -1,0 +1,16 @@
+# OneAuto's invented test car: its DBC signals bound to OneAuto's channels (<Message>.<Signal> <channel> [<factor>]).
+STEERING.SteeringAngle chassis.steering_deg
+WHEEL_SPEEDS.WheelFL chassis.wheel_spd.0
+WHEEL_SPEEDS.WheelFR chassis.wheel_spd.1
+WHEEL_SPEEDS.WheelRL chassis.wheel_spd.2
+WHEEL_SPEEDS.WheelRR chassis.wheel_spd.3
+BODY.DoorFL body.door.0
+BODY.DoorFR body.door.1
+BODY.DoorRL body.door.2
+BODY.DoorRR body.door.3
+BODY.Boot body.boot
+BODY.Lights body.lights
+CLUSTER.FuelLevel fuel.level_pct
+CLUSTER.AmbientTemp ambient.temp_c
+ENGINE_MUX.OilTemp engine.oil_temp_c
+ENGINE_MUX.CoolantTemp engine.coolant_temp_c

@@ -1,0 +1,301 @@
+// Bluetooth calls (w1-calls, docs/design/bluetooth-calls-and-music.md section 8): the incoming-call panel on the overlay layer, and the Phone
+// page's call card, keypad and recent calls. Tier 3 in effect: nothing here is drawn until a call or the Phone page.
+// Every target is at least Theme.tap (64 px at 480 lines); a theme changes the look, never the layout (R114).
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId, RecentRow } from "types.slint";
+import { Panel, Label, Btn } from "parts.slint";
+
+// The incoming call, over any screen (the projection and a video too): who is calling, Reject and Answer. Its place
+// comes from Rust (ui::incoming_rect), which also routes taps on it away from the phone while it projects.
+export component IncomingPanel inherits Panel {
+    in property <string> who;
+    in property <string> number;
+    in property <ButtonId> focus-id;
+    callback clicked(ButtonId);
+    property <length> p: 16px * Theme.u;
+    property <length> bw: (root.width - root.p * 2 - Theme.gap) / 2;
+    fill: Theme.raised;
+    border-width: max(2px, 2px * Theme.u);
+    border-color: Theme.ok;
+    // Taps on the panel's own surface are its: nothing under it gets them.
+    TouchArea { }
+    Label {
+        x: root.p;
+        y: root.p * 0.7;
+        width: root.width - root.p * 2;
+        height: 18px * Theme.u;
+        text: "INCOMING CALL";
+        color: Theme.ok;
+    }
+    Text {
+        x: root.p;
+        y: root.p * 0.7 + 20px * Theme.u;
+        width: root.width - root.p * 2;
+        height: 34px * Theme.u;
+        text: root.who;
+        color: Theme.text;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-xl;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.p;
+        y: root.p * 0.7 + 54px * Theme.u;
+        width: root.width - root.p * 2;
+        height: 20px * Theme.u;
+        text: root.number;
+        color: Theme.dim;
+        font-size: Theme.t-s;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Btn {
+        x: root.p;
+        y: root.height - Theme.tap - root.p * 0.75;
+        width: root.bw;
+        height: Theme.tap;
+        label: "Reject";
+        tone: Theme.bad;
+        focused: root.focus-id == ButtonId.call-reject;
+        clicked => { root.clicked(ButtonId.call-reject); }
+    }
+    Btn {
+        x: root.p + root.bw + Theme.gap;
+        y: root.height - Theme.tap - root.p * 0.75;
+        width: root.bw;
+        height: Theme.tap;
+        label: "Answer";
+        icon: Icons.call;
+        tone: Theme.ok;
+        focused: root.focus-id == ButtonId.call-answer;
+        clicked => { root.clicked(ButtonId.call-answer); }
+    }
+}
+
+// The call on the Phone page while it is dialled, rings or runs: who, its state or running time, and Mute, Keypad
+// (tones), To phone (the call's audio back to the handset) and End.
+export component CallCard inherits Panel {
+    in property <string> who;
+    in property <string> number;
+    in property <string> line;
+    in property <bool> muted;
+    in property <bool> in-car;
+    in property <ButtonId> focus-id;
+    callback clicked(ButtonId);
+    property <length> p: 12px * Theme.u;
+    property <length> bw: (root.width - root.p * 2 - Theme.gap) / 2;
+    property <length> row2: root.height - Theme.tap - root.p;
+    property <length> row1: root.row2 - Theme.tap - Theme.gap;
+    Label {
+        x: root.p + 8px * Theme.u;
+        y: root.p;
+        width: root.width - root.p * 2 - 16px * Theme.u;
+        height: 18px * Theme.u;
+        text: root.muted ? "CALL · MUTED" : root.in-car ? "CALL · IN THE CAR" : "CALL · ON THE PHONE";
+        color: root.muted ? Theme.warn : Theme.ok;
+    }
+    Text {
+        x: root.p + 8px * Theme.u;
+        y: root.p + 22px * Theme.u;
+        width: root.width - root.p * 2 - 16px * Theme.u;
+        height: 34px * Theme.u;
+        text: root.who;
+        color: Theme.text;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-xl;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.p + 8px * Theme.u;
+        y: root.p + 56px * Theme.u;
+        width: root.width - root.p * 2 - 16px * Theme.u;
+        height: 18px * Theme.u;
+        text: root.number;
+        color: Theme.dim;
+        font-size: Theme.t-s;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.p + 8px * Theme.u;
+        y: root.p + 76px * Theme.u;
+        width: root.width - root.p * 2 - 16px * Theme.u;
+        height: max(0px, root.row1 - self.y - Theme.gap);
+        text: root.line;
+        color: Theme.accent;
+        font-family: Theme.data-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-xl;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Btn {
+        x: root.p;
+        y: root.row1;
+        width: root.bw;
+        height: Theme.tap;
+        label: root.muted ? "Unmute" : "Mute";
+        on: root.muted;
+        focused: root.focus-id == ButtonId.call-mute;
+        clicked => { root.clicked(ButtonId.call-mute); }
+    }
+    Btn {
+        x: root.p + root.bw + Theme.gap;
+        y: root.row1;
+        width: root.bw;
+        height: Theme.tap;
+        label: "Keypad";
+        focused: root.focus-id == ButtonId.call-keypad;
+        clicked => { root.clicked(ButtonId.call-keypad); }
+    }
+    // With the audio on the handset already there is nothing to move: the button says where it is instead.
+    if root.in-car: Btn {
+        x: root.p;
+        y: root.row2;
+        width: root.bw;
+        height: Theme.tap;
+        label: "To phone";
+        focused: root.focus-id == ButtonId.call-to-phone;
+        clicked => { root.clicked(ButtonId.call-to-phone); }
+    }
+    if !root.in-car: Text {
+        x: root.p;
+        y: root.row2;
+        width: root.bw;
+        height: Theme.tap;
+        text: "Audio on the phone";
+        color: Theme.faint;
+        font-size: Theme.t-s;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+    Btn {
+        x: root.p + root.bw + Theme.gap;
+        y: root.row2;
+        width: root.bw;
+        height: Theme.tap;
+        label: "End";
+        icon: Icons.call;
+        tone: Theme.bad;
+        focused: root.focus-id == ButtonId.call-end;
+        clicked => { root.clicked(ButtonId.call-end); }
+    }
+}
+
+// The keypad: twelve keys in three columns, and a fourth with Delete and Call (in a call: Back to the call card and
+// End, the keys sending tones). The number typed shows above.
+export component Keypad inherits Panel {
+    in property <string> digits;
+    in property <bool> tones;
+    in property <ButtonId> focus-id;
+    callback clicked(ButtonId);
+    property <length> p: 12px * Theme.u;
+    property <length> g: 6px * Theme.u;
+    property <length> top: 48px * Theme.u;
+    property <length> kw: (root.width - root.p * 2 - root.g * 3) / 4;
+    property <length> kh: max(Theme.tap, (root.height - root.top - root.p - root.g * 3) / 4);
+    Text {
+        x: root.p + 6px * Theme.u;
+        y: root.p * 0.6;
+        width: root.width - root.p * 2 - 12px * Theme.u;
+        height: root.top - root.p * 0.6 - root.g;
+        text: root.digits != "" ? root.digits : root.tones ? "Tones go to the call" : "Enter a number";
+        color: root.digits != "" ? Theme.text : Theme.faint;
+        font-family: root.digits != "" ? Theme.data-font : "";
+        font-weight: root.digits != "" ? Theme.head-weight : 400;
+        font-size: root.digits != "" ? Theme.t-xl : Theme.t-m;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    for k[i] in [
+        { t: "1", id: ButtonId.key-1 }, { t: "2", id: ButtonId.key-2 }, { t: "3", id: ButtonId.key-3 },
+        { t: "4", id: ButtonId.key-4 }, { t: "5", id: ButtonId.key-5 }, { t: "6", id: ButtonId.key-6 },
+        { t: "7", id: ButtonId.key-7 }, { t: "8", id: ButtonId.key-8 }, { t: "9", id: ButtonId.key-9 },
+        { t: "*", id: ButtonId.key-star }, { t: "0", id: ButtonId.key-0 }, { t: "#", id: ButtonId.key-hash },
+    ]: Btn {
+        x: root.p + Math.mod(i, 3) * (root.kw + root.g);
+        y: root.top + Math.floor(i / 3) * (root.kh + root.g);
+        width: root.kw;
+        height: root.kh;
+        label: k.t;
+        focused: root.focus-id == k.id;
+        clicked => { root.clicked(k.id); }
+    }
+    Btn {
+        x: root.p + 3 * (root.kw + root.g);
+        y: root.top;
+        width: root.kw;
+        height: root.kh;
+        label: root.tones ? "Back" : "Delete";
+        focused: root.focus-id == (root.tones ? ButtonId.call-keypad : ButtonId.key-del);
+        clicked => { root.clicked(root.tones ? ButtonId.call-keypad : ButtonId.key-del); }
+    }
+    Btn {
+        x: root.p + 3 * (root.kw + root.g);
+        y: root.top + root.kh + root.g;
+        width: root.kw;
+        height: root.kh * 3 + root.g * 2;
+        label: root.tones ? "End" : "Call";
+        tone: root.tones ? Theme.bad : Theme.ok;
+        focused: root.focus-id == (root.tones ? ButtonId.call-end : ButtonId.call-dial);
+        clicked => { root.clicked(root.tones ? ButtonId.call-end : ButtonId.call-dial); }
+    }
+}
+
+// The phone's call history (over HFP, docs/design/bluetooth-calls-and-music.md 3.3): missed, received or dialled, newest first; a tap
+// dials. shortcut: the newest three of a list, no scrolling; a scrolling list if owners want older calls here.
+export component RecentsCard inherits Panel {
+    in property <[RecentRow]> recents;
+    in property <int> list;
+    in property <string> note;
+    in property <ButtonId> focus-id;
+    in property <int> focused-row: -1;
+    callback clicked(ButtonId);
+    callback row-clicked(int);
+    property <length> p: 12px * Theme.u;
+    property <length> g: 6px * Theme.u;
+    property <length> tw: (root.width - root.p * 2 - root.g * 2) / 3;
+    property <length> top: root.p + Theme.tap + Theme.gap;
+    for t[i] in [
+        { t: "Missed", id: ButtonId.rec-missed },
+        { t: "Received", id: ButtonId.rec-received },
+        { t: "Dialled", id: ButtonId.rec-dialled },
+    ]: Btn {
+        x: root.p + i * (root.tw + root.g);
+        y: root.p;
+        width: root.tw;
+        height: Theme.tap;
+        label: t.t;
+        on: root.list == i;
+        focused: root.focus-id == t.id;
+        clicked => { root.clicked(t.id); }
+    }
+    for r[i] in root.recents: Btn {
+        x: root.p;
+        y: root.top + i * (Theme.tap + root.g);
+        width: root.width - root.p * 2;
+        height: Theme.tap;
+        label: r.name;
+        note: r.number;
+        focused: root.focus-id == ButtonId.row && root.focused-row == i;
+        clicked => { root.row-clicked(i); }
+    }
+    if root.recents.length == 0: Text {
+        x: root.p + 6px * Theme.u;
+        y: root.top;
+        width: root.width - root.p * 2 - 12px * Theme.u;
+        height: root.height - root.top - root.p;
+        text: root.note;
+        color: Theme.dim;
+        font-size: Theme.t-m;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+}

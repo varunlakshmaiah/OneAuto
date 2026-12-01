@@ -1,0 +1,171 @@
+#!/bin/sh
+# R142: the one late-module loader, and the late starter. init starts it once, as root, beside OneAuto (inittab
+# null::once:). After OneAuto's first frame (its ui-up, R112) it loads every late module: the filesystems (exFAT, and
+# NTFS read-only, R164) first, then USB storage, so a disk never appears before its filesystem driver (R143); the power
+# and clock set, the OBD-II adapters' USB serial drivers and the sensors' buses (drive), whatever the wireless setting; the radios when ui-up says wireless=on (R111, R134), or else, in the dev
+# image, the Wi-Fi ones its oneauto-wifi needs; the dev image's USB-C gadget when the DT has the port in device
+# mode (modules.dev); and last local video's HEVC block (rpi-hevc-dec, R153). Then it turns module loading off for the boot, the only place that does (R111, R139; the car's
+# backstop below is the same write), says so in /run/oneauto-late/modules-ready, and starts the storage helper for the
+# card's p4 at idle I/O priority (R146), the power and clock helper (oneauto-power), the update helper (N-2), the dev image's USB-C link
+# (oneauto-usb) and wireless AA's launcher (oneauto-wireless, M5), which load and lock nothing themselves.
+# Root's state is in /run/oneauto-late (root's, 0755), never in /run/oneauto, which oneauto can write (the M4b rule);
+# ui-up, oneauto's file, is only tested and read as oneauto, bounded (M5's R143). Each step goes to the kernel log with
+# the uptime.
+kmsg=/dev/kmsg run=/run dev=/dev etc=/etc proc=/proc list=/etc/oneauto/modules sbin=/usr/sbin wait=0.1 backstop=90
+log() { up=; read -r up _ <"$proc/uptime"; echo "oneauto-modules: $* ${up}s" >>"$kmsg"; }
+# fw: brcmfmac's parameter. Empty for the access point (M5's load, unchanged); feature_disable=0x2000 for the dev
+# image's Wi-Fi client: with its firmware supplicant (BRCMF_FEAT_FWSUP) the chip ran the 4-way handshake but never
+# reported the port authorized, so wpa_supplicant 2.12 ended every join after 10 s on the maintainer's Pi. That bit is
+# station-mode offload only (an AP's is BRCMF_FEAT_FWAUTH), but the AP keeps exactly the load M5 verified.
+fw=
+load() { for m; do p=; [ "$m" != brcmfmac ] || p=$fw; modprobe "$m" ${p:+"$p"} || log "failed: modprobe $m"; done; }
+
+# G1: the wait forks nothing beside OneAuto's start. BusyBox's sleep is a program, so a poll is a read with a timeout
+# on a FIFO nobody else opens (root's 0600, in /run): held open for writing too, it never reads EOF, so its status 1
+# is the timeout. Anything else (no FIFO, a shell without read -t, data) sleeps instead.
+# shellcheck disable=SC3045  # BusyBox ash's read -t, fractional (FEATURE_SH_READ_FRAC)
+pause() { read -r -t "$1" _ <&3 2>/dev/null; r=$?; if [ $r != 1 ] || [ ! -p "$run/oneauto-modules.wait" ]; then sleep "$1"; fi; }
+
+# 100 ms polls, up to 30 s: a OneAuto that never draws still gets its drives and radios.
+i=0
+mkfifo -m 0600 "$run/oneauto-modules.wait" 2>/dev/null && exec 3<>"$run/oneauto-modules.wait"
+while [ $i -lt 300 ] && [ ! -e "$run/oneauto/ui-up" ]; do pause "$wait"; i=$((i + 1)); done
+exec 3<&-
+rm -f "$run/oneauto-modules.wait"
+if [ -e "$run/oneauto/ui-up" ]; then log ui-up; else log "no ui-up from OneAuto in 30 s; going on"; fi
+img=car
+[ ! -e "$etc/oneauto-dev" ] || img=dev
+# M5's R143, R144: the car's backstop. Module loading is locked 90 s from here whatever else happens below (a modprobe
+# that never returns, say); it is the same write as the lock below, so either may come first, and the shell's own, so
+# a process that used up the pids can't stop it (the sleep forks now, not when it locks). It starts after the wait,
+# which nothing oneauto does can hold, so it adds nothing before the first frame.
+[ "$img" = dev ] || { sleep "$backstop" && echo 1 >"$proc/sys/kernel/modules_disabled"; } </dev/null >/dev/null 2>&1 &
+# The storage helper may make it too (a drive plugged in at power-on), as root's 0755.
+late=$run/oneauto-late
+[ -d "$late" ] || mkdir -m 0755 "$late"
+
+# ui-up is oneauto's file (M5's R143): a regular file, not a link; read as oneauto, 64 bytes at most, within 2 s (a
+# FIFO swapped in after the check, or a reader oneauto stopped, can't hold the loader), then split without globbing.
+# Anything else is wireless=off.
+u=$run/oneauto/ui-up go='' wireless=off internet=off
+{ [ -f "$u" ] && [ ! -L "$u" ]; } && go=$(timeout -s KILL 2 setpriv --nnp chpst -u oneauto:oneauto head -c 64 "$u" 2>/dev/null)
+set -f
+for f in $go; do
+  case $f in wireless=*) wireless=${f#*=} ;; internet=*) internet=${f#*=} ;; esac
+done
+set +f
+
+load exfat ntfs3 sd_mod uas usb-storage
+log "storage modules loaded"
+# docs/design/power-clock.md: the header's I2C host and the RTC driver (DS3231, DS1307), then the PWM block.
+load i2c-bcm2835 rtc-ds1307 pwm-bcm2835
+log "power and clock modules loaded"
+# The Vehicle screen's USB serial OBD-II adapters (FTDI, CH340, CP210x, PL2303, CDC-ACM): they bind only when one is in.
+load usbserial ftdi_sio ch341 cp210x pl2303 cdc-acm
+log "USB serial modules loaded"
+# drive: the sensor process's buses: i2c-dev for the IMU on I2C bus 1 (after its host, above), and the 1-Wire bus on
+# GPIO 4 with the DS18B20's driver. They bind only to what config.txt's lines turn on, and the process starts later,
+# on OneAuto's request (oneauto-power's s).
+load i2c-dev wire w1-gpio w1_therm
+log "sensor modules loaded"
+# 0.12: the reverse camera's USB capture (UVC, usbtv, em28xx with its decoder and tuner, stk1160), and CAN with the CAN
+# HAT's SPI host and MCP2515 driver: they bind only to a device plugged in, or once oneauto-canup applies the HAT's
+# overlay at OneAuto's first CAN request; OneAuto's own processes start only on first use.
+load uvcvideo usbtv em28xx em28xx_v4l saa7115 tuner stk1160
+log "camera modules loaded"
+load can can_raw can_dev spi_bcm2835 mcp251x
+log "CAN modules loaded"
+
+# R127 (dev): one radio. wifi.txt on p1 keeps it for dev's Wi-Fi client (oneauto-wifi) unless oneauto-ap is there too,
+# when oneauto-wifi steps aside. Both look at the same two files, so the radio has one owner, and brcmfmac is loaded for
+# it: radio is ap, client, or p1 (unreadable: neither; oneauto-wifi gives up on it too). The car's is the AP, and
+# with wireless off it is off.
+radio=off
+[ "$wireless" != on ] || radio=ap
+if [ "$radio" = ap ] && [ "$img" = dev ]; then
+  p1=''
+  for d in "$dev"/mmcblk[0-9]p1; do [ -e "$d" ] && { p1=$d; break; }; done
+  mnt=$late/p1
+  mkdir -m 0700 "$mnt"
+  i=0
+  # oneauto-import-cert may have p1 read-write for a moment, and then a read-only mount is refused: try again.
+  until [ -n "$p1" ] && mount -t vfat -o ro,nodev,nosuid,noexec,umask=077 "$p1" "$mnt" 2>/dev/null; do
+    i=$((i + 1))
+    [ $i -lt 5 ] || { radio=p1; break; }
+    sleep 1
+  done
+  if [ "$radio" = ap ]; then
+    ap='' txt=''
+    [ ! -e "$mnt/oneauto-ap" ] || ap=1
+    [ ! -f "$mnt/wifi.txt" ] || txt=1
+    umount "$mnt"
+    [ -z "$txt" ] || [ -n "$ap" ] || radio=client
+  fi
+  rmdir "$mnt"
+fi
+# N-1 (docs/design/network-design.md): Wi-Fi internet on. brcmfmac without the firmware supplicant (the dev client's fix, above)
+# for the AP's load too: the bit is station mode's only (hardware check H2). The car's Wi-Fi set and the firewall's
+# with wireless AA off. (No USB Wi-Fi adapters yet: N6.)
+[ "$internet" != on ] || fw=feature_disable=0x2000
+if [ "$radio" = ap ]; then
+  # The list's order matters: the kernel loads nothing by itself, so what a module's init asks for comes first.
+  # shellcheck disable=SC2046  # one module name per line
+  load $(grep -v '^[#!]' "$list")
+  log "radio modules loaded (wireless=on)"
+elif [ "$img" = dev ]; then
+  fw=feature_disable=0x2000
+  load cfg80211 brcmutil brcmfmac brcmfmac-cyw bcm2835-mmc
+  log "Wi-Fi modules loaded for oneauto-wifi (radio $radio)"
+elif [ "$internet" = on ]; then
+  load cfg80211 brcmutil brcmfmac brcmfmac-cyw bcm2835-mmc
+  log "Wi-Fi modules loaded (internet=on)"
+fi
+if [ "$internet" = on ] && [ "$radio" != ap ]; then
+  # shellcheck disable=SC2046  # the list's firewall lines, one module name each
+  load $(grep -E '^(nfnetlink|nf_|nft_)' "$list")
+  log "firewall modules loaded (internet=on)"
+fi
+# N-1: whom the built-in radio was loaded for, for the network helper (oneauto-net): ap, client (dev's wifi.txt), p1
+# or off. Root's file in root's directory.
+echo "$radio" >"$late/radio.tmp" && chmod 0644 "$late/radio.tmp" && mv -f "$late/radio.tmp" "$late/radio"
+# M2 (security review 0.10.0): the boot's Wi-Fi internet switch as ui-up said it, for oneauto-power, which starts the
+# network helper only with it on (a OneAuto compromised later in the boot can't switch internet on).
+[ "$internet" = on ] || internet=off
+echo "$internet" >"$late/internet.tmp" && chmod 0644 "$late/internet.tmp" && mv -f "$late/internet.tmp" "$late/internet"
+
+# The dev image's USB-C network link (modules.dev, oneauto-usb), only with dtoverlay=dwc2: the controller's node on.
+dwc2=
+[ "$img" = car ] || [ "$(tr -d '\0' <"$proc/device-tree/soc/usb@7e980000/status" 2>/dev/null)" != okay ] || dwc2=1
+if [ -n "$dwc2" ]; then
+  load dwc2 libcomposite u_ether usb_f_ncm
+  log "USB gadget modules loaded (dtoverlay=dwc2)"
+fi
+# R153: local video's HEVC block (tier 3: OneAuto opens it only for an HEVC video), whatever the wireless setting. Last,
+# so a failing driver holds up none of the others; a failed load leaves HEVC to software.
+load rpi-hevc-dec
+log "HEVC decoder module loaded"
+
+# R111, R139, M5's R144: module loading off, whatever ui-up said, by the shell's own write (no fork), and read back.
+echo 1 >"$proc/sys/kernel/modules_disabled"
+l=
+read -r l <"$proc/sys/kernel/modules_disabled"
+if [ "$l" = 1 ]; then log "module loading off"; else log "module loading NOT locked ($l)"; fi
+: >"$late/modules-ready"
+log modules-ready
+ionice -c3 "$sbin/oneauto-storage" internal &
+log "oneauto-storage internal started"
+# The clock from the data partition's saved time or an RTC, and OneAuto's power requests (docs/design/power-clock.md).
+"$sbin/oneauto-power" &
+log "oneauto-power started"
+# N-2: the update helper (docs/design/ota-design.md §7): the card's facts, a trial's health and confirmation, OneAuto's update
+# requests. Tier 3: a normal boot costs it one look at p1, read-only.
+"$sbin/oneauto-update" serve </dev/null >/dev/null 2>&1 &
+log "oneauto-update started"
+# The dev image's USB-C link to a Mac; it looks at the DT itself.
+if [ -x "$sbin/oneauto-usb" ]; then
+  "$sbin/oneauto-usb" &
+  log "oneauto-usb started"
+fi
+# M5: wireless AA's launcher, told whom the radio was loaded for.
+"$sbin/oneauto-wireless" "$radio" &
+log "oneauto-wireless started (radio $radio)"

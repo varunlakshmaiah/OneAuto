@@ -1,0 +1,75 @@
+#cloud-config
+# OneAuto first-boot setup for Raspberry Pi OS Lite. Filled in by legacy/image/prepare-bootfs.sh.
+hostname: @HOSTNAME@
+manage_etc_hosts: true
+timezone: @TIMEZONE@
+keyboard:
+  model: pc105
+  layout: us
+ssh_pwauth: false
+users:
+  - name: dev
+    gecos: OneAuto developer
+    groups: [sudo, adm, video, render, input, audio, plugdev]
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true
+    ssh_authorized_keys:
+      - "@SSH_PUBKEY@"
+  - name: oneauto
+    gecos: OneAuto service
+    system: true
+    shell: /usr/sbin/nologin
+    lock_passwd: true
+    groups: [video, render, input, audio]
+packages:
+  - build-essential
+  - pkg-config
+  - git
+  - rsync
+  - libgstreamer1.0-dev
+  - libgstreamer-plugins-base1.0-dev
+  - gstreamer1.0-plugins-good
+  - gstreamer1.0-plugins-bad
+  - gstreamer1.0-tools
+  - libfontconfig1-dev
+  - fonts-dejavu-core
+  - libasound2-dev
+  - alsa-utils
+bootcmd:
+  # R58: before anything fills the card, put the data partition (p3) at its end and grow the root up to it.
+  # On a later boot, this finishes an m4-tune.sh run that a power cut interrupted.
+  - [sh, -c, "mountpoint -q /boot/firmware || mount /boot/firmware || true"]
+  - [bash, /boot/firmware/oneauto/m4-tune.sh, --early]
+write_files:
+  - path: /etc/oneauto/profile
+    permissions: "0644"
+    content: |
+      @PROFILE@
+  - path: /etc/cloud/cloud.cfg.d/99-oneauto-network.cfg
+    permissions: "0644"
+    content: |
+      # The network was set up on first boot; never re-read /boot/firmware/network-config,
+      # whose Wi-Fi password is scrubbed by runcmd below.
+      network: {config: disabled}
+  - path: /etc/systemd/system/oneauto-cpu-performance.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Keep the CPU at full speed for OneAuto
+      After=raspi-config.service
+
+      [Service]
+      Type=oneshot
+      ExecStart=/bin/sh -c 'for g in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do echo performance > "$g"; done'
+
+      [Install]
+      WantedBy=multi-user.target
+runcmd:
+  - [sed, -i, -E, 's/^( *password:).*/\1 "<removed after first boot>"/', /boot/firmware/network-config]
+  - [systemctl, enable, --now, ssh]
+  - [systemctl, daemon-reload]
+  - [systemctl, enable, --now, oneauto-cpu-performance.service]
+  - [su, "-", dev, "-c", "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal"]
+  # Last: services, EEPROM, the data partition and the read-only root (R56-R59); it reboots when done.
+  - [bash, /boot/firmware/oneauto/m4-tune.sh]

@@ -1,0 +1,5 @@
+# devices: the rtl-sdr-blog fork of librtlsdr at its newest release, V1.4.0 (pins.mk): RTL-SDR Blog V3 (R820T2/R860),
+# V4 (R828D) and V4L (R828S), and ordinary RTL2832U sticks.
+# Locally calculated
+sha256  53d070b234507bd0eaa25ee2ec7b4e69d93a038ccf970c1390ad84162d3da5e1  librtlsdr-aed0ea19f3a273370a13c9009b96313c75d54c7b.tar.gz
+sha256  ab15fd526bd8dd18a9e77ebc139656bf4d33e97fc7238cd11bf60e2b9b8666c6  COPYING

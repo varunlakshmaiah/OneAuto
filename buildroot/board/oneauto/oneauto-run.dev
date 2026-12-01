@@ -1,0 +1,17 @@
+# shellcheck shell=sh
+# Dev image only (R103): post-build.sh puts these lines in place of oneauto-run's "unpriv /usr/bin/oneauto". A binary
+# tools/dev-push.sh put in /run/oneauto-dev (root's; a tmpfs, so a reboot goes back to the built-in one) runs instead,
+# as oneauto too. One kernel-log line says which; only a pushed one is asked its --version, so a boot runs nothing more.
+bin=/usr/bin/oneauto
+if [ -f /run/oneauto-dev/oneauto ] && [ -x /run/oneauto-dev/oneauto ]; then
+  bin=/run/oneauto-dev/oneauto
+  echo "oneauto-run: running $bin, pushed: $(unpriv "$bin" --version 2>&1 | head -n 1)" >/dev/kmsg
+else
+  echo "oneauto-run: running $bin, built in" >/dev/kmsg
+fi
+# The watchdog, for a debugger: with /run/oneauto-dev/no-watchdog (touch it as root, then restart OneAuto), OneAuto
+# stops the watchdog with its magic close instead of feeding it, so a held process doesn't reset the Pi.
+[ ! -e /run/oneauto-dev/no-watchdog ] || export ONEAUTO_WATCHDOG=off
+# S-M6: with /run/oneauto-dev/no-sandbox, OneAuto runs without its system-call filter, to tell whether it breaks something.
+[ ! -e /run/oneauto-dev/no-sandbox ] || export ONEAUTO_SANDBOX=off
+unpriv "$bin"

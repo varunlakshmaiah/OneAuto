@@ -1,0 +1,65 @@
+// O-14: Settings › Vehicle › Controls (docs/design/input-design.md): which device's keys are shown, what holding Select
+// does, then each action with the keys learnt for it on that device; a row pressed waits for its key ("Press the key
+// for Up"); the last row forgets the device's learnt keys. Its rows are the media list's (one row a button's height,
+// the keyboard's focus kept in view). A tall page: no bottom bar.
+// devices: Settings › Vehicle › Devices is this page too, with `action` (Detect hardware, Add all found, Detect) at the
+// top right, and its note on two lines.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId } from "types.slint";
+import { Btn } from "parts.slint";
+import { MediaRow, RowList } from "media.slint";
+
+export component ControlsPage inherits Rectangle {
+    in property <[MediaRow]> rows;
+    in property <string> note;
+    in property <string> action;
+    in property <ButtonId> focused;
+    in property <int> focused-row: -1;
+    callback clicked(ButtonId);
+    callback row-clicked(int);
+    property <length> g: Theme.gap;
+    property <length> top-h: Theme.tap;
+    property <length> back-w: max(Theme.tap * 1.5, root.width * 15%);
+    Btn {
+        x: 0;
+        y: 0;
+        width: root.back-w;
+        height: root.top-h;
+        label: "Back";
+        icon: Icons.back;
+        focused: root.focused == ButtonId.back;
+        clicked => { root.clicked(ButtonId.back); }
+    }
+    property <length> action-w: root.action == "" ? 0px : max(Theme.tap * 2.6, root.width * 26%);
+    if root.action != "": Btn {
+        x: root.width - root.action-w;
+        y: 0;
+        width: root.action-w;
+        height: root.top-h;
+        label: root.action;
+        focused: root.focused == ButtonId.dev-action;
+        clicked => { root.clicked(ButtonId.dev-action); }
+    }
+    Text {
+        x: root.back-w + root.g * 2;
+        y: 0;
+        width: root.width - self.x - root.action-w - (root.action == "" ? 0px : root.g * 2);
+        height: root.top-h;
+        text: root.note;
+        color: Theme.dim;
+        font-size: Theme.t-s;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    RowList {
+        y: root.top-h + root.g;
+        width: root.width;
+        height: root.height - self.y;
+        rows: root.rows;
+        row-height: Theme.tap;
+        focused-row: root.focused == ButtonId.row ? root.focused-row : -1;
+        clicked(i) => { root.row-clicked(i); }
+    }
+}

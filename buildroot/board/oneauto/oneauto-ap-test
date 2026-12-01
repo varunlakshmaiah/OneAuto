@@ -1,0 +1,94 @@
+#!/bin/sh
+# Dev image only (post-build.sh installs it as /usr/sbin/oneauto-ap-test and hooks it into the dev copy of
+# oneauto-logcopy's one look at p1; the car image has none of it). The timed AP test window, for a Pi reachable only
+# over its Wi-Fi client: a file oneauto-ap-test on the boot partition (p1), holding minutes (1 to 15, else 3), makes this
+# one boot an AP boot (oneauto-wireless as with oneauto-ap, the debug log on), writes the outcome to the data partition after that many
+# minutes, and reboots: back to the client, because the file is deleted from p1 before anything else.
+#   take MNT (sysinit, from oneauto-logcopy check, with p1 read-only at MNT): false without the file. With it:
+#     /run/oneauto-ap-test (the minutes; dev's oneauto-wireless and oneauto-wifi read it), the file gone from p1 and
+#     synced, and the timer started; true, so the debug log is on this boot.
+#   timer MINUTES: the window, then the outcome in ap-test/ap-test-<debug-log boot>.txt in root's state (the data partition's
+#     wireless/, bound at /run/oneauto-wireless/state by oneauto-dirs at sysinit, R138), then reboot.
+# The passphrase is never in the outcome: a line holding it is dropped, whatever printed it.
+kmsg=/dev/kmsg run=/run data=/var/lib/oneauto
+mark=$run/oneauto-ap-test st=$run/oneauto-wireless/state dir=$run/oneauto-wireless/state/ap-test
+log() { echo "oneauto-ap-test: $*" >>"$kmsg"; }
+
+take() {
+  f=$1/oneauto-ap-test
+  [ -e "$f" ] || return 1
+  m=$(head -c 16 "$f" | tr -d ' \t\r\n')
+  case $m in '' | *[!0-9]*) m=3 ;; esac
+  m=${m#"${m%%[!0]*}"} # no leading zeros: the shell reads them as octal
+  [ ${#m} -le 2 ] || m=15
+  [ -n "$m" ] || m=1
+  [ "$m" -le 15 ] || m=15
+  # The mark first: whoever looks after the file is gone still sees an AP boot. A file that can't go would make every
+  # boot an AP boot: then none is.
+  echo "$m" >"$mark"
+  if ! { mount -o remount,rw "$1" && rm -f "$f" && sync; }; then
+    mount -o remount,ro "$1"
+    rm -f "$mark"
+    log "failed: removing $f from p1; a client boot, no AP test"
+    return 1
+  fi
+  mount -o remount,ro "$1"
+  log "on: an AP boot for $m min (oneauto-ap-test on p1, now deleted); then the outcome in $dir and a reboot"
+  "$0" timer "$m" </dev/null >/dev/null 2>&1 &
+  return 0
+}
+
+# sec TITLE: a section of the outcome.
+sec() { printf '\n== %s\n' "$1"; }
+report() {
+  echo "# oneauto-ap-test: a $1 min AP window, debug-log boot $n, written at $(cut -d' ' -f1 /proc/uptime)s uptime"
+  sec "wireless: lines (kernel log)"; dmesg | grep 'wireless:'
+  sec "OneAuto's wireless lines"
+  # shellcheck disable=SC2016  # expanded by the unprivileged sh; within 5 s, so a FIFO there can't hold the reboot
+  timeout 5 setpriv --nnp chpst -u oneauto:oneauto sh -c 'cat "$1.1" "$1" 2>/dev/null' sh "$data/oneauto.log" | grep -E 'wireless|phone connected|5277'
+  sec 'the launcher (/run/oneauto-wireless) and its daemons'
+  for f in ap-ready wireless-off; do echo "$f: $(cat "$run/oneauto-wireless/$f" 2>/dev/null)"; done
+  for p in hostapd udhcpd dbus-daemon bluetoothd; do echo "$p: $(pidof "$p")"; done
+  sec 'iw dev'; iw dev
+  sec 'iw dev wlan0 info (channel, width, type)'; iw dev wlan0 info
+  sec 'iw dev wlan0 station dump'; iw dev wlan0 station dump
+  sec 'iw reg get'; iw reg get
+  sec 'iw dev wlan0 get power_save'; iw dev wlan0 get power_save
+  sec 'Bluetooth adapter (org.bluez.Adapter1)'
+  dbus-send --system --print-reply --reply-timeout=5000 --dest=org.bluez /org/bluez/hci0 org.freedesktop.DBus.Properties.GetAll string:org.bluez.Adapter1
+  ls /var/lib/bluetooth/*/
+  sec 'nft list ruleset'; nft list ruleset
+  sec 'listeners (netstat -ltnu)'; netstat -ltnu
+  sec 'lsmod'; lsmod
+  echo "modules_disabled: $(cat /proc/sys/kernel/modules_disabled)"
+  sec 'dmesg (the last 150 lines)'; dmesg | tail -n 150
+}
+
+timer() {
+  sleep $(($1 * 60))
+  n=$(cat "$run/oneauto-debug" 2>/dev/null)
+  n=${n:-0}
+  if mountpoint -q "$st" && { [ -d "$dir" ] || mkdir -m 0700 "$dir"; }; then
+    out=$dir/ap-test-$n.txt pat=$run/oneauto-ap-test.pat
+    (umask 077 && sed -n 's/^psk=//p' "$st/ap.conf" >"$pat") 2>/dev/null
+    if [ -e "$st/ap.conf" ] && [ ! -s "$pat" ]; then
+      # The filter fails closed: a passphrase it can't name, it can't drop.
+      log "no outcome file: the passphrase filter could not be made; rebooting to the Wi-Fi client"
+    else
+      # shellcheck disable=SC2015  # any step failing is the same failure
+      (umask 077 && report "$1" 2>&1 | if [ -s "$pat" ]; then grep -vF -f "$pat"; else cat; fi >"$out.tmp") &&
+        sync && mv -f "$out.tmp" "$out" && sync && log "outcome in $out; rebooting to the Wi-Fi client" ||
+        log "failed: writing $out; rebooting to the Wi-Fi client"
+    fi
+    rm -f "$pat"
+  else
+    log "no outcome file: no root state on the data partition; rebooting to the Wi-Fi client"
+  fi
+  reboot
+}
+
+case ${1:-} in
+  take) take "$2" ;;
+  timer) timer "$2" ;;
+  *) echo "usage: oneauto-ap-test take MNT | timer MINUTES" >&2; exit 2 ;;
+esac

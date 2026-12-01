@@ -1,0 +1,20 @@
+syntax = "proto2";
+package oneauto.aa;
+
+// Bluetooth service channel (docs/protocol/sensors-navigation-and-media.md 5.2). Pairing methods: -1 unavailable, 1 OOB, 2 numeric comparison, 3 passkey, 4 PIN.
+message BluetoothChannelDescriptor {
+  required string car_address = 1;
+  repeated int32 pairing_methods = 2 [packed = true];
+}
+
+// Channel message 0x8001.
+message BluetoothPairingRequest {
+  required string phone_address = 1;
+  required int32 method = 2;
+}
+
+// Channel message 0x8002.
+message BluetoothPairingResponse {
+  required int32 status = 1;
+  required bool already_paired = 2;
+}

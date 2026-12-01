@@ -1,0 +1,352 @@
+// The shell's parts (w2-ui-shell): panels, buttons and keys, labels, icons, the settings stepper, the shift lights.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { SettingRow } from "types.slint";
+
+// A surface: a rounded card (OneAuto), or squared with two corners cut (Race), the cut tinted in `behind`, the
+// colour under the panel. The focus ring is the keyboard focus.
+export component Panel inherits Rectangle {
+    in property <color> fill: Theme.panel;
+    in property <color> behind: Theme.ground;
+    in property <bool> focused;
+    in property <bool> small;
+    property <length> cut: root.small ? Theme.chamfer-s : Theme.chamfer;
+    background: root.fill;
+    border-radius: root.small ? Theme.radius-s : Theme.radius;
+    border-width: root.focused ? Theme.focus-w : Theme.border;
+    border-color: root.focused ? Theme.focus : Theme.line;
+    @children
+    if Theme.race: Image {
+        x: 0;
+        y: 0;
+        width: root.cut;
+        height: root.cut;
+        source: Icons.cut-tl;
+        image-fit: ImageFit.fill;
+        colorize: root.behind;
+    }
+    if Theme.race: Image {
+        x: root.width - root.cut;
+        y: root.height - root.cut;
+        width: root.cut;
+        height: root.cut;
+        source: Icons.cut-br;
+        image-fit: ImageFit.fill;
+        colorize: root.behind;
+    }
+}
+
+// An icon: a pre-rasterised alpha mask (ui/icons), tinted.
+export component Glyph inherits Image {
+    in property <color> tint: Theme.text;
+    colorize: root.tint;
+    image-fit: contain;
+}
+
+// A small caption: spaced capitals (the text is written in capitals), the Race theme's in its mono face.
+export component Label inherits Text {
+    color: Theme.faint;
+    font-family: Theme.label-font;
+    font-weight: Theme.label-weight;
+    font-size: Theme.t-xs;
+    letter-spacing: Theme.label-spacing;
+    overflow: elide;
+    vertical-alignment: center;
+}
+
+// A car's touch target: at least 64 px tall (R40). `label`, an `icon` left of it, or both; `note` under the
+// label (Home's old Media tile: the title playing); `on` (shuffle, repeat) turns the label the accent;
+// `primary` fills it with the accent.
+export component Btn inherits Panel {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> on;
+    in property <bool> primary;
+    in property <string> note;
+    // w1-calls: a fill of its own (Answer's green, End's red), the dark ink on it, as primary has on the accent.
+    in property <color> tone: transparent;
+    callback clicked;
+    small: true;
+    property <bool> toned: root.tone != transparent;
+    fill: touch.pressed ? Theme.pressed : root.toned ? root.tone : root.primary ? Theme.accent : Theme.raised;
+    // O-14: on a filled button (play/pause, Answer) an accent outline wouldn't show: the text's colour, as Key does.
+    border-color: root.focused ? (root.primary || root.toned ? Theme.text : Theme.focus) : Theme.line;
+    property <color> ink: root.primary || root.toned ? Theme.on-accent : root.on ? Theme.accent : Theme.text;
+    property <bool> has-icon: root.icon.width > 0;
+    property <length> glyph: 28px * Theme.u; // the icons' own size: shown pixel for pixel
+    property <length> text-h: root.note == "" ? root.height : root.height * 0.56;
+    HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.text-h;
+        alignment: center;
+        spacing: root.label == "" ? 0 : 8px * Theme.u;
+        padding-left: 6px * Theme.u;
+        padding-right: 6px * Theme.u;
+        if root.has-icon: Glyph {
+            width: root.glyph;
+            height: root.text-h;
+            source: root.icon;
+            tint: root.ink;
+        }
+        if root.label != "": Text {
+            text: Theme.race ? root.label.to-uppercase() : root.label;
+            color: root.ink;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: min(Theme.t-btn, root.height / 2.6);
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    if root.note != "": Text {
+        x: root.width * 6%;
+        y: root.height * 54%;
+        width: root.width * 88%;
+        height: root.height * 36%;
+        text: root.note;
+        color: root.primary || root.toned ? Theme.on-accent : Theme.accent;
+        font-size: Theme.t-s;
+        overflow: elide;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// A key of the rail or the bottom bar: its touch area the whole slot, the visible key `inset` inside it.
+export component Key inherits Rectangle {
+    in property <image> icon;
+    in property <string> caption;
+    in property <bool> active;
+    in property <bool> focused;
+    in property <bool> round;
+    in property <length> inset: 6px * Theme.u;
+    in property <length> glyph: 26px * Theme.u;
+    in property <color> tint: Theme.dim;
+    callback clicked;
+    property <bool> lit: root.active || touch.pressed;
+    Panel {
+        x: root.inset;
+        y: root.inset;
+        width: root.width - root.inset * 2;
+        height: root.height - root.inset * 2;
+        small: true;
+        behind: Theme.panel;
+        fill: touch.pressed ? Theme.pressed : root.active ? (Theme.race || root.round ? Theme.accent : Theme.raised) : transparent;
+        focused: root.focused; // the outline in the accent (Theme.focus), not the panel's line (b2-split, from the renders)
+        border-width: root.focused ? Theme.focus-w : 0px;
+        // An accent-filled key (Voice, and Race's lit key) takes the text's colour: an accent outline wouldn't show on it.
+        border-color: root.active && (Theme.race || root.round) ? Theme.text : Theme.focus;
+        border-radius: root.round && !Theme.race ? self.height / 2 : Theme.radius-s;
+        Glyph {
+            x: (parent.width - root.glyph) / 2;
+            y: root.caption != "" ? parent.height * 0.38 - root.glyph / 2 : (parent.height - root.glyph) / 2;
+            width: root.glyph;
+            height: root.glyph;
+            source: root.icon;
+            tint: root.active && (Theme.race || root.round) ? Theme.on-accent : root.active ? Theme.accent : root.tint;
+        }
+        if root.caption != "": Text {
+            y: parent.height * 0.64;
+            width: parent.width;
+            height: parent.height * 0.3;
+            text: Theme.race ? root.caption.to-uppercase() : root.caption;
+            color: root.active && (Theme.race || root.round) ? Theme.on-accent : root.active ? Theme.accent : Theme.faint;
+            font-family: Theme.label-font;
+            font-weight: Theme.label-weight;
+            font-size: Theme.t-xs;
+            letter-spacing: Theme.race ? 1px * Theme.u : 0px;
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// A setting, as tall as a button: a tap on the left half steps it down, on the right half up.
+export component Stepper inherits Panel {
+    in property <SettingRow> setting;
+    callback step(int);
+    small: true;
+    fill: down.pressed || up.pressed ? Theme.pressed : Theme.raised;
+    property <length> side: min(root.width * 13%, 40px * Theme.u);
+    property <length> mark: root.setting.numeric ? 24px * Theme.u : 28px * Theme.u;
+    Glyph {
+        x: (root.side - self.width) / 2 + 4px * Theme.u;
+        y: (root.height - self.height) / 2;
+        width: root.mark;
+        height: self.width;
+        source: root.setting.numeric ? Icons.minus : Icons.back;
+        tint: root.setting.disabled ? Theme.off : Theme.dim;
+    }
+    Glyph {
+        x: root.width - root.side + (root.side - self.width) / 2 - 4px * Theme.u;
+        y: (root.height - self.height) / 2;
+        width: root.mark;
+        height: self.width;
+        source: root.setting.numeric ? Icons.plus : Icons.chevron;
+        tint: root.setting.disabled ? Theme.off : Theme.dim;
+    }
+    Text {
+        x: root.side;
+        y: root.setting.note == "" ? 0 : root.height * 8%;
+        width: root.width - root.side * 2;
+        height: root.setting.note == "" ? root.height : root.height * 50%;
+        text: root.setting.text;
+        color: root.setting.disabled ? Theme.faint : Theme.text;
+        font-size: Theme.t-m;
+        overflow: elide;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    // The note says when a change takes effect: it wraps rather than run off a narrow cell.
+    Text {
+        x: root.side;
+        y: root.height * 54%;
+        width: root.width - root.side * 2;
+        height: root.height * 42%;
+        text: root.setting.note;
+        color: root.setting.disabled ? Theme.dim : Theme.faint;
+        font-size: Theme.t-xs;
+        wrap: word-wrap;
+        overflow: elide;
+        horizontal-alignment: center;
+        vertical-alignment: top;
+    }
+    down := TouchArea {
+        x: 0;
+        width: root.width / 2;
+        height: 100%;
+        clicked => { root.step(-1); }
+    }
+    up := TouchArea {
+        x: root.width / 2;
+        width: root.width / 2;
+        height: 100%;
+        clicked => { root.step(1); }
+    }
+}
+
+// The brand wordmark: "One" white, "Auto" amber, Chakra Petch Bold. Text only, so the splash stays a cheap first frame.
+export component Wordmark inherits Rectangle {
+    in property <length> size;
+    HorizontalLayout {
+        alignment: center;
+        Text {
+            text: "One";
+            color: white;
+            font-family: "Chakra Petch";
+            font-weight: 700;
+            font-size: root.size;
+            vertical-alignment: center;
+        }
+        Text {
+            text: "Auto";
+            color: #FFB020;
+            font-family: "Chakra Petch";
+            font-weight: 700;
+            font-size: root.size;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The Race theme's shift lights: `count` skewed lights, green then amber then red, the first `lit` on.
+// seam(obd): the status bar's strip shows the engine speed once the OBD module gives it; dark until then.
+export component ShiftLights inherits Rectangle {
+    in property <int> count: 12;
+    in property <int> lit;
+    in property <float> glow: 1;
+    // The large lights (30 by 10 at 480 lines) or the small (12 by 6), each shown at its own size.
+    in property <bool> small;
+    property <length> led-w: (root.small ? 12px : 30px) * Theme.u;
+    property <length> step: root.width / root.count;
+    for i in root.count: Glyph {
+        x: i * root.step + (root.step - root.led-w) / 2;
+        y: (root.height - self.height) / 2;
+        width: root.led-w;
+        height: (root.small ? 6px : 10px) * Theme.u;
+        source: root.small ? Icons.led-s : Icons.led;
+        image-fit: ImageFit.fill;
+        tint: i >= root.lit ? Theme.off
+            : (i < root.count * 5 / 12 ? #3BE37A : i < root.count * 9 / 12 ? #FFB020 : #FF3B30).with-alpha(root.glow);
+    }
+}
+
+// The connect flow's steps: numbered, the current one lit, those before it done.
+export component Steps inherits Panel {
+    in property <string> title;
+    in property <[string]> items;
+    in property <int> current;
+    in property <string> note;
+    Label {
+        x: 18px * Theme.u;
+        y: 16px * Theme.u;
+        width: root.width - 36px * Theme.u;
+        height: 20px * Theme.u;
+        text: root.title;
+    }
+    for item[i] in root.items: Rectangle {
+        x: 12px * Theme.u;
+        y: 46px * Theme.u + i * 52px * Theme.u;
+        width: root.width - 24px * Theme.u;
+        height: 46px * Theme.u;
+        border-radius: Theme.radius-s;
+        background: i == root.current ? Theme.raised : transparent;
+        Rectangle {
+            x: 8px * Theme.u;
+            y: (parent.height - self.height) / 2;
+            width: 28px * Theme.u;
+            height: self.width;
+            border-radius: Theme.race ? 0px : self.width / 2;
+            background: i < root.current ? Theme.ok : i == root.current ? Theme.accent : transparent;
+            border-width: i > root.current ? 1px : 0px;
+            border-color: Theme.faint;
+            if i < root.current: Glyph {
+                width: 20px * Theme.u;
+                height: self.width;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: Icons.check-s;
+                tint: Theme.on-accent;
+            }
+            if i >= root.current: Text {
+                text: i + 1;
+                color: i == root.current ? Theme.on-accent : Theme.faint;
+                font-family: Theme.data-font;
+                font-weight: 700;
+                font-size: Theme.t-s;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            x: 46px * Theme.u;
+            width: parent.width - 52px * Theme.u;
+            text: item;
+            color: i == root.current ? Theme.text : i < root.current ? Theme.dim : Theme.faint;
+            font-size: Theme.t-s * 1.1;
+            font-weight: i == root.current ? 600 : 400;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+    Text {
+        x: 18px * Theme.u;
+        y: root.height - self.height - 14px * Theme.u;
+        width: root.width - 36px * Theme.u;
+        height: root.height * 30%;
+        text: root.note;
+        color: Theme.faint;
+        font-size: Theme.t-s;
+        wrap: word-wrap;
+        vertical-alignment: bottom;
+    }
+}

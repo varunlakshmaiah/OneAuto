@@ -1,0 +1,21 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.12.1"
+edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/varunlakshmaiah/OneAuto"
+description = "A fast-booting Android Auto head unit for the Raspberry Pi 4"
+keywords = ["android-auto", "head-unit", "raspberry-pi", "automotive", "buildroot"]
+publish = false
+
+# Tests and dev builds: the dependencies optimised (Slint's runtime above all: the touch-target test dispatches about
+# a million pointer events, 4.8 times faster so), the workspace's own crates as before. Release is unchanged.
+[profile.dev.package."*"]
+opt-level = 2
+
+# f-radio: the radio's DSP (a second of FM is about 10^8 operations) optimised in tests too, or its tests take minutes.
+[profile.dev.package.oneauto-radio]
+opt-level = 2

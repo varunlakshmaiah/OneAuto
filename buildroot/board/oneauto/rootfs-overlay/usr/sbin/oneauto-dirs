@@ -1,0 +1,36 @@
+#!/bin/sh
+# Init's sysinit step for the directories root and OneAuto share (R112, R129, R138, R142a), run after mount -a and
+# before anything runs as oneauto: OneAuto starts after every sysinit line, so nothing here can change under it.
+# - /run/oneauto: OneAuto's runtime files (its ui-up), root:oneauto 0775.
+# - /run/oneauto-wireless: root's (0755); oneauto-wireless's files, and the state's mount point.
+# - the data partition's wireless/ (p5 since R116): root's state (BlueZ's keys, the AP's ap.conf). Its root is
+#   oneauto's, so an earlier boot's OneAuto could have left anything there. Whatever isn't root's own 0700 directory is renamed aside in one rename (never
+#   walked or removed: a tree too deep to remove, a link, a FIFO all rename the same), a fresh directory is made, and
+#   only once it checks out is it bound at /run/oneauto-wireless/state. Root uses only that path from then on. On any
+#   failure nothing is bound: wireless stays off, and Home says why; the boot goes on.
+# No globbing: nothing oneauto wrote (a link's target) is ever expanded. The check is stat's, not a parse of ls.
+set -f
+run=/run data=/var/lib/oneauto
+mkdir -m 0775 "$run/oneauto" && chown root:oneauto "$run/oneauto"
+mkdir -m 0755 "$run/oneauto-wireless" "$run/oneauto-wireless/state"
+d=$data/wireless
+ok() { [ ! -L "$d" ] && [ "$(stat -c '%F %u %a' "$d" 2>/dev/null)" = 'directory 0 700' ]; }
+off() { echo 'state directory unavailable' >"$run/oneauto-wireless/wireless-off"; exit 0; }
+if ! ok; then
+  if [ -e "$d" ] || [ -L "$d" ]; then
+    # The first free aside name of ten, then one rename within the data partition. L12: with all ten taken (an earlier
+    # OneAuto planted them), a random one, so wireless is never off for good; at most one more name a boot.
+    i=0
+    while [ -e "$d.bad.$i" ] || [ -L "$d.bad.$i" ]; do
+      i=$((i + 1))
+      [ $i -lt 10 ] && continue
+      read -r i </proc/sys/kernel/random/uuid || off
+      { [ -e "$d.bad.$i" ] || [ -L "$d.bad.$i" ]; } && off
+      break
+    done
+    mv "$d" "$d.bad.$i" 2>/dev/null || off
+  fi
+  mkdir -m 0700 "$d" 2>/dev/null || off
+  ok || off
+fi
+mount -o bind "$d" "$run/oneauto-wireless/state" 2>/dev/null || off

@@ -1,0 +1,13 @@
+[package]
+name = "oneauto-maps"
+description = "OneAuto's offline map, OneAuto's side: the tile cache and the thread that asks the map reader process for tiles, its protocol, Web-Mercator maths, places, the breadcrumb track and GPX, and the map layers' targets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# No file-format parsing or image decoding here: that is the map reader's (crates/oneauto-mapread, its own process).
+# oneauto-data for the places and the track on the data partition.
+[dependencies]
+oneauto-data = { path = "../oneauto-data" }

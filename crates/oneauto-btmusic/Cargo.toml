@@ -1,0 +1,12 @@
+[package]
+name = "oneauto-btmusic"
+description = "OneAuto's Bluetooth music, pure: the SBC decoder, A2DP's codec capabilities, RTP, and the jitter buffer that follows the phone's clock"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Pure std: the phone's stream is untrusted input, parsed here with bounds and no unsafe code. BlueZ's side (D-Bus,
+# the transport's fd) is aa-wireless's; the mixer that plays the feed is OneAuto's.
+[dependencies]

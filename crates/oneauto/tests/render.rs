@@ -1,0 +1,1276 @@
+//! R52: each screen drawn by the real software renderer into the display's buffer (premultiplied
+//! B, G, R, A), saved as PNGs to look at without the Pi:
+//! `ONEAUTO_RENDER_DIR=/src/target-renders bash tools/ci.sh -p oneauto --test render -- --ignored render_screens_to_png`
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::{Arc, Mutex};
+
+use aa_channels::{CurrentPosition, MediaUpdate, NavUpdate, NextTurn, Playback, RouteState, Track, TurnDistance};
+use aa_wireless::{Confirmation, WirelessState};
+use oneauto::diagnostics::{Diag, DiagSources, VideoDiag, snapshot};
+use oneauto::display::geometry::{LayoutMode, ProjectionLayout};
+use oneauto::logging::LogRing;
+use oneauto::metadata::Metadata;
+use oneauto::media::browse::{Item, Kind};
+use oneauto::media::queue::{QItem, Repeat};
+use oneauto::media::sources::Source;
+use oneauto::settings::Settings;
+use oneauto::ui::{Art, Folder, MediaView, NowPlaying, PageKind, Screen, Ui, UiInput, UiKey, VideoView, format_line, page_rect};
+use oneauto_dsp::{Cmd as Dsp, Field};
+use oneauto_obd::pid::Ch;
+use oneauto_obd::telemetry::{Source as ObdSource, Status, Telemetry};
+
+const LOG: [&str; 33] = [
+    "[2026-11-28T09:14:01Z INFO  oneauto] oneauto started 2.31s after boot",
+    "[2026-11-28T09:14:01Z INFO  oneauto] settings loaded in 1 ms",
+    "[2026-11-28T09:14:01Z INFO  oneauto::display::kms] display HDMI-A-1 1920x1080@60 on CRTC 99 (/dev/dri/card1, plane layout A)",
+    "[2026-11-28T09:14:02Z INFO  oneauto::display::run] first frame on screen 2.95s after boot",
+    "[2026-11-28T09:14:02Z INFO  oneauto::audio::out] audio ducking: media at 30% while guidance or system audio plays",
+    "[2026-11-28T09:14:02Z INFO  oneauto::audio::mic] mic clock: monotonic µs",
+    "[2026-11-28T09:14:02Z INFO  oneauto::input::devices] input /dev/input/event0 (Logitech USB Receiver): Mouse",
+    "[2026-11-28T09:14:02Z INFO  oneauto::input::devices] input /dev/input/event1 (Logitech USB Keyboard): Keyboard",
+    "[2026-11-28T09:14:04Z INFO  aa_transport::usb] 1:4 (22d9:2765) speaks AOAP v2",
+    "[2026-11-28T09:14:04Z INFO  aa_transport::usb] 1:4 (22d9:2765) asked to switch to accessory mode",
+    "[2026-11-28T09:14:05Z INFO  oneauto::session] phone connected in accessory mode",
+    "[2026-11-28T09:14:05Z INFO  oneauto::m1] phone speaks protocol 1.7",
+    "[2026-11-28T09:14:06Z INFO  oneauto::m1] TLS handshake complete (TLSv1_2)",
+    "[2026-11-28T09:14:06Z INFO  oneauto::m1] input: key binding request ([]) answered with status 0",
+    "[2026-11-28T09:14:06Z INFO  oneauto::m1] phone accepted video config 0: H.264 1920x1080@60",
+    "[2026-11-28T09:14:07Z INFO  oneauto::audio::out] audio hdmi:CARD=vc4hdmi0,DEV=0: opened, 48000 Hz, 2 channels, S16_LE, period 480 frames, buffer 1920 frames",
+    "[2026-11-28T09:14:07Z INFO  oneauto::m1] audio focus request 1, answered 1",
+    "[2026-11-28T09:14:07Z INFO  oneauto::m1] audio ch 4 start, session 4",
+    "[2026-11-28T09:14:07Z INFO  oneauto::m1] audio ch 4 media 1: 3840 bytes of PCM, timestamp 1764321247000",
+    "[2026-11-28T09:14:09Z INFO  oneauto::m1] media status: 0x8003 received (#1)",
+    "[2026-11-28T09:14:09Z INFO  oneauto::m1] media status: 0x8001 received (#1)",
+    "[2026-11-28T09:14:12Z INFO  oneauto::m1] nav: 0x8001 received (#1)",
+    "[2026-11-28T09:14:12Z INFO  oneauto::m1] nav: 0x8004 received (#1)",
+    "[2026-11-28T09:14:12Z INFO  oneauto::m1] nav: 0x8005 received (#1)",
+    "[2026-11-28T09:14:12Z INFO  oneauto::m1] nav: turn image, 2210 bytes, starting [89, 50, 4e, 47, 0d, 0a, 1a, 0a] (#1)",
+    "[2026-11-28T09:14:13Z INFO  oneauto::m1] nav: 0x8005 received (#2)",
+    "[2026-11-28T09:14:15Z INFO  oneauto::m1] audio ch 5 start, session 5",
+    "[2026-11-28T09:14:17Z INFO  oneauto::m1] audio ch 5 stop",
+    "[2026-11-28T09:14:20Z INFO  oneauto::settings] settings: Night(true)",
+    "[2026-11-28T09:14:31Z INFO  oneauto::m1] video focus request: mode Some(2), reason Some(1); answered native",
+    "[2026-11-28T09:15:06Z INFO  oneauto::display::run] video: shown 3593 repeats 2 drops 8 idle 400 (0.28% bad)",
+    "[2026-11-28T09:15:09Z WARN  oneauto::display::run] Android Auto button: no session took the projected focus",
+    "[2026-11-28T09:15:10Z WARN  oneauto::display::run] decoder restart #3: GStreamer: Internal data stream error. (streaming stopped, reason not-negotiated (-4)) [src]",
+];
+
+/// The diagnostics page mid-route: built by the real `snapshot`, from a fake sysfs (the board kernel's `throttled`, S-M3)
+/// and sample metadata.
+/// N-2: the Software update page's states, as the update worker and the root helper make them.
+fn sample_update() -> Vec<(&'static str, oneauto_update::ui::Model)> {
+    use oneauto_update::download::Want;
+    use oneauto_update::format::{Kind, Release, Version};
+    use oneauto_update::helper::{Outcome, Phase, Record, State, Status};
+    use oneauto_update::slots::Slot;
+    use oneauto_update::ui::{Model, Offer, Source, Step};
+    let v = |s: &str| Version::parse(s).unwrap();
+    let rel = |s: &str| Release { version: v(s), build: "20261201.8c3eeb9abcde".into(), kind: Kind::Car, from: v("0.9.0") };
+    let helper = |state, last| Some(Status { running: rel("0.9.0"), slot: Some(Slot::A), state, last, notice: true });
+    let notes = vec![
+        "Over-the-air updates: Settings › System › About › Check for update.".into(),
+        "Wi-Fi: join a network from Settings › Network.".into(),
+        "Fixes: the volume keys during Android Auto, the DAC after a re-plug, the Controls page's Reset all.".into(),
+    ];
+    let offer = Offer { release: rel("0.10.0"), source: Source::Online(Want { url: String::new(), size: 36_741_120, sha256: [0; 32] }), notes, size: 36_741_120 };
+    let m = |step, state, last| Model { step, helper: helper(state, last), auto: false, moving: false };
+    let back = Record { phase: Phase::Done, slot: Slot::B, version: v("0.10.0"), previous: v("0.9.0"), outcome: Some(Outcome::RolledBack), reason: "no picture on the screen within 90 s".into(), shown: false };
+    vec![
+        ("idle", m(Step::Idle, State::Idle, None)),
+        ("found", m(Step::Found(offer.clone()), State::Idle, None)),
+        ("downloading", m(Step::Downloading { offer: offer.clone(), done: 15_400_000, total: 36_741_120 }, State::Idle, None)),
+        ("installing", m(Step::Handed(offer.clone()), State::Installing { target: v("0.10.0"), done: 20_000_000, total: 36_741_120 }, None)),
+        ("ready", m(Step::Idle, State::Ready { target: v("0.10.0") }, None)),
+        ("ready-moving", Model { moving: true, ..m(Step::Idle, State::Ready { target: v("0.10.0") }, None) }),
+        ("trial", m(Step::Idle, State::Trial { target: v("0.10.0") }, None)),
+        ("rolled-back", m(Step::Idle, State::Idle, Some(back))),
+        ("failed", m(Step::Idle, State::Failed("the update file is cut short".into()), None)),
+        ("not-published", Model { auto: true, ..m(Step::Nothing("Updates aren't published yet, or the update address is wrong (HTTP 404)".into()), State::Idle, None) }),
+    ]
+}
+
+fn sample_diag() -> Diag {
+    let root = std::env::temp_dir().join(format!("oneauto-render-{}", std::process::id()));
+    for (dir, file, text) in [("sys/class/thermal/thermal_zone0", "temp", "52618\n"), ("sys/class/hwmon/hwmon0", "name", "rpi_volt\n"), ("sys/class/hwmon/hwmon0", "in0_lcrit_alarm", "1\n"), ("sys/class/hwmon/hwmon0", "throttled", "0x50005\n")] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+        std::fs::write(root.join(dir).join(file), text).unwrap();
+    }
+    let mut s = DiagSources::new(LogRing::default(), Metadata::new(), root);
+    for (slot, ms) in [(&s.boot.started, 2310), (&s.boot.first_frame, 2950), (&s.boot.phone_connected, 5120)] {
+        slot.store(ms + 1, Relaxed);
+    }
+    s.video = Arc::new(Mutex::new(VideoDiag { mode: "1920x1080@60".into(), last_minute: "shown 3593 repeats 2 drops 8 idle 400 (0.28% bad)".into() }));
+    s.metadata.apply_nav(NavUpdate {
+        guidance: Some(true),
+        status: Some(1),
+        next_turn: Some(NextTurn { road: "Elm Street".into(), side: Some(1), turn_type: Some(4), roundabout_exit: None, image_len: Some(2210) }),
+        turn_distance: Some(TurnDistance { distance_m: 250, time_s: 18, display_e3: Some(250_000), unit: Some(1) }),
+        state: Some(RouteState { maneuver: Some(7), roundabout_exit: None, road: Some("Elm Street".into()), destination: Some("1600 Amphitheatre Pkwy".into()), ..Default::default() }),
+        position: Some(CurrentPosition { distance_m: Some(250), display_distance: Some("250 m".into()), unit: Some(1), time_s: Some(18), eta: Some("09:42".into()), ..Default::default() }),
+    });
+    s.metadata.apply_media(MediaUpdate {
+        playback: Some(Playback { state: Some(2), source: Some("Spotify".into()), position_s: Some(83), ..Default::default() }),
+        track: Some(Track { song: Some("Blue Monday".into()), artist: Some("New Order".into()), album: Some("Power, Corruption & Lies".into()), ..Default::default() }),
+    });
+    LOG.iter().for_each(|l| s.ring.push(l));
+    *oneauto::audio::out::DIAG_LINE.lock().unwrap() = "audio: USB Audio DAC (usb) 48000 Hz S32_LE bit-perfect".into();
+    snapshot(&s)
+}
+
+/// Premultiplied B, G, R, A over black is the colour seen: R, G, B as they are, opaque.
+fn save(path: &Path, w: u32, h: u32, bgra: &[u8]) {
+    let rgba: Vec<u8> = bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
+    let mut png = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(path).unwrap()), w, h);
+    png.set_color(png::ColorType::Rgba);
+    png.set_depth(png::BitDepth::Eight);
+    png.write_header().unwrap().write_image_data(&rgba).unwrap();
+}
+
+#[test]
+#[ignore = "writes PNGs to $ONEAUTO_RENDER_DIR, for a look by eye"]
+fn render_screens_to_png() {
+    let Some(dir) = std::env::var_os("ONEAUTO_RENDER_DIR").map(PathBuf::from) else {
+        return eprintln!("ONEAUTO_RENDER_DIR is not set: nothing rendered");
+    };
+    std::fs::create_dir_all(&dir).unwrap();
+    let diag = sample_diag();
+    assert!(diag.temp.contains("52.6") && diag.throttled.contains("under-voltage now"), "{diag:?}");
+    let sizes: Vec<(u32, u32)> = match std::env::var("ONEAUTO_RENDER_SIZES") {
+        Ok(list) => list.split(',').filter_map(|s| s.split_once('x')).map(|(w, h)| (w.parse().unwrap(), h.parse().unwrap())).collect(),
+        Err(_) => vec![(800, 480), (1920, 1080)],
+    };
+    let draw = |ui: &mut Ui, name: &str, w: u32, h: u32| {
+        ui.redraw();
+        let mut buf = vec![0u8; (w * h * 4) as usize];
+        assert!(ui.render_into(&mut buf), "{name} drew nothing");
+        let path = dir.join(format!("{name}-{w}x{h}.png"));
+        save(&path, w, h, &buf);
+        println!("{}", path.display());
+    };
+    // 2026-11-28 19:24 UTC: the clock shows it in the default zone (India, 00:54 the next day).
+    const NOW: i64 = 1_795_893_840;
+    let meta = sample_meta();
+    for theme in ["oneauto", "race"] {
+        let settings = Settings { theme: theme.into(), ..Default::default() };
+        for &(w, h) in &sizes {
+            // The boot animation over the splash: two frames into it.
+            let mut ui = Ui::new(w, h);
+            ui.set_settings(&settings, false);
+            ui.tick(NOW);
+            ui.set_screen(Screen::Home);
+            draw(&mut ui, &format!("{theme}-splash"), w, h);
+            ui.load_shell(true);
+            for (ms, name) in [(560, "boot-a"), (1060, "boot-b")] {
+                std::thread::sleep(std::time::Duration::from_millis(ms) - std::time::Duration::from_millis(if name == "boot-a" { 0 } else { 560 }));
+                draw(&mut ui, &format!("{theme}-{name}"), w, h);
+            }
+
+            let mut ui = Ui::new(w, h);
+            ui.load_shell(false);
+            ui.set_modes(&[(1920, 1080), (1280, 720)]);
+            ui.set_settings(&settings, false);
+            ui.set_diag(&diag);
+            ui.tick(NOW);
+            ui.set_audio_line("audio: USB Audio DAC (usb) 48000 Hz S32_LE bit-perfect");
+            let ready = WirelessState::Ready;
+            let request = Some(Confirmation { device: "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF".into(), code: 4821 });
+            let window = WirelessState::Pairing { secs_left: 97, request: None };
+            let code = WirelessState::Pairing { secs_left: 63, request };
+            let none = Metadata::new().snapshot();
+            for (name, screen, phone, no_cert, wireless, nav) in [
+                ("home", Screen::Home, false, false, &ready, &none),
+                ("home-no-cert", Screen::Home, false, true, &WirelessState::NoAdapter, &none),
+                ("home-phone", Screen::Home, true, false, &WirelessState::Projecting, &none),
+                ("home-nav", Screen::Home, true, false, &ready, &meta),
+                ("settings", Screen::Settings, false, false, &ready, &none),
+                ("pair-waiting", Screen::Settings, false, false, &window, &none),
+                ("pair-code", Screen::Settings, false, false, &code, &none),
+                ("home-pairing", Screen::Home, false, false, &window, &none),
+                ("diagnostics", Screen::Diagnostics, false, false, &ready, &none),
+                ("phone", Screen::Phone, true, false, &ready, &none),
+                ("connect", Screen::Connect, false, false, &ready, &none),
+                ("connect-wired", Screen::ConnectWired, false, true, &ready, &none),
+                ("connect-wireless", Screen::ConnectWireless, false, false, &WirelessState::Connecting("RFCOMM"), &none),
+                ("apps", Screen::Apps, false, false, &ready, &none),
+                ("apps-phone", Screen::Apps, true, false, &WirelessState::Projecting, &none),
+            ] {
+                ui.set_wireless(wireless, None);
+                ui.set_screen(screen);
+                ui.set_phone(phone);
+                ui.set_cert_missing(no_cert);
+                ui.set_metadata(&nav.nav, &nav.media);
+                draw(&mut ui, &format!("{theme}-{name}"), w, h);
+            }
+            // f-mesh: the Messages page on the simulated mesh.
+            ui.set_wireless(&ready, None);
+            ui.set_messages_demo(10);
+            ui.set_screen(Screen::Messages);
+            draw(&mut ui, &format!("{theme}-messages"), w, h);
+            // g-batch: the unread messages' card on Home.
+            ui.set_screen(Screen::Home);
+            draw(&mut ui, &format!("{theme}-home-messages"), w, h);
+            ui.set_phone(false);
+            ui.set_cert_missing(false);
+            // w1-sys: Home with a clock no reliable source set (the card's saved time): the status bar's "?".
+            ui.set_wireless(&ready, None);
+            ui.set_metadata(&none.nav, &none.media);
+            ui.set_screen(Screen::Home);
+            ui.set_clock_verified(false);
+            draw(&mut ui, &format!("{theme}-home-clock-unverified"), w, h);
+            ui.set_clock_verified(true);
+            // The maintainer's Pi: wireless AA (the session's own link), a route from 0x8006/0x8007 alone, the phone's music
+            // with its controls; the paired phones on the Phone page, and Forget's question.
+            let newer = NavUpdate { guidance: None, next_turn: None, turn_distance: None, ..meta.nav.clone() };
+            ui.set_phone(true);
+            ui.set_phone_link(true);
+            ui.set_phone_name("realme RMX3851");
+            ui.set_wireless(&WirelessState::Connecting("RFCOMM"), None);
+            ui.set_screen(Screen::Home);
+            ui.set_metadata(&newer, &meta.media);
+            let cover = (0..200u32 * 200).flat_map(|i| [0x20, (i / 200 * 255 / 200) as u8, (i % 200 * 255 / 200) as u8, 255]).collect();
+            ui.set_aa_art(Some(&std::sync::Arc::new(Art { width: 200, height: 200, rgba: cover })));
+            draw(&mut ui, &format!("{theme}-home-wireless"), w, h);
+            let phone = |name: &str, address: &str, connected| aa_wireless::Phone { name: name.into(), address: address.into(), connected, ..Default::default() };
+            // O-19: the maintainer's Home: the wireless phone's hands-free signal and battery on its card (they overlapped
+            // its caption and link before), a long phone name, and the simulated car's speed.
+            ui.set_paired(&[aa_wireless::Phone { aa: true, signal: Some(3), battery: Some(4), ..phone("realme RMX3851", "AA:AA:AA:AA:AA:01", true) }]);
+            draw(&mut ui, &format!("{theme}-home-signal"), w, h);
+            ui.set_phone_name("Google Pixel 9 Pro XL");
+            ui.set_paired(&[aa_wireless::Phone { aa: true, signal: Some(5), battery: Some(1), ..phone("Google Pixel 9 Pro XL", "AA:AA:AA:AA:AA:01", true) }]);
+            draw(&mut ui, &format!("{theme}-home-long-name"), w, h);
+            ui.set_phone_name("realme RMX3851");
+            // O-21: the volume over the projection (Full; the phone's video stands in as slate) after a change; O-17:
+            // the sound moved to the DAC, on Home.
+            {
+                let s = Settings { volume: settings.volume.saturating_sub(10), ..settings.clone() };
+                ui.set_settings(&s, false);
+                ui.set_layout(None);
+                ui.set_screen(Screen::Projection);
+                ui.redraw();
+                let mut buf = vec![0u8; (w * h * 4) as usize];
+                assert!(ui.render_into(&mut buf), "volume-aa drew nothing");
+                for px in buf.chunks_exact_mut(4) {
+                    let a = 255 - u32::from(px[3]);
+                    for (c, bg) in [(0, 0x4d), (1, 0x35), (2, 0x23)] {
+                        px[c] = (u32::from(px[c]) + a * bg / 255) as u8;
+                    }
+                    px[3] = 255;
+                }
+                let path = dir.join(format!("{theme}-volume-aa-{w}x{h}.png"));
+                save(&path, w, h, &buf);
+                println!("{}", path.display());
+                ui.set_muted(true);
+                ui.set_screen(Screen::Settings);
+                draw(&mut ui, &format!("{theme}-volume-muted-settings"), w, h);
+                ui.set_muted(false);
+                ui.set_settings(&settings, false);
+                ui.controls_tick(std::time::Instant::now() + std::time::Duration::from_secs(2));
+                ui.set_audio_line("audio: vc4-hdmi-0 (hdmi) 48000 Hz S32_LE via hdmi:CARD=vc4hdmi0,DEV=0");
+                ui.set_audio_line("audio: Fosi Audio ZD3 (usb) 48000 Hz S32_LE bit-perfect");
+                ui.set_screen(Screen::Home);
+                draw(&mut ui, &format!("{theme}-notice-moved"), w, h);
+                ui.controls_tick(std::time::Instant::now() + std::time::Duration::from_secs(5));
+                ui.set_audio_line("audio: USB Audio DAC (usb) 48000 Hz S32_LE bit-perfect");
+                ui.controls_tick(std::time::Instant::now() + std::time::Duration::from_secs(5));
+            }
+            ui.set_paired(&[phone("realme RMX3851", "AA:AA:AA:AA:AA:01", true), phone("Pixel 9", "BB:BB:BB:BB:BB:02", false), phone("Samsung Galaxy S24 Ultra of the family", "CC:CC:CC:CC:CC:03", false)]);
+            ui.set_screen(Screen::Phone);
+            draw(&mut ui, &format!("{theme}-phone-paired"), w, h);
+            for k in [UiKey::Down, UiKey::Down, UiKey::Down, UiKey::Down, UiKey::Enter] {
+                ui.input(UiInput::Key(k)); // Android Auto, Pair phone, Connect next, Forget: it asks
+            }
+            ui.take_actions();
+            draw(&mut ui, &format!("{theme}-phone-forget"), w, h);
+            ui.set_screen(Screen::Home);
+            ui.input(UiInput::Pointer { x: 1, y: 1, down: true });
+            ui.input(UiInput::Pointer { x: 1, y: 1, down: false });
+            ui.set_phone(false);
+            ui.set_phone_link(false);
+            ui.set_aa_art(None);
+            ui.set_metadata(&none.nav, &none.media);
+            // Round 2: a paired phone on Bluetooth with nothing projecting: Home offers to connect it; then the reason a
+            // Connect failed, on Home and on the Phone page.
+            draw(&mut ui, &format!("{theme}-home-nearby"), w, h);
+            let failed = "Couldn't connect: no Android Auto link came; is wireless Android Auto on in the phone's Android Auto settings?";
+            ui.set_paired(&[aa_wireless::Phone { progress: failed.into(), ..phone("realme RMX3851", "AA:AA:AA:AA:AA:01", true) }, phone("Pixel 9", "BB:BB:BB:BB:BB:02", false)]);
+            draw(&mut ui, &format!("{theme}-home-nearby-failed"), w, h);
+            ui.set_screen(Screen::Phone);
+            draw(&mut ui, &format!("{theme}-phone-failed"), w, h);
+            // The maintainer's O-2: the tablet, on hands-free with no Android Auto, says so on its row.
+            ui.set_paired(&[aa_wireless::Phone { no_aa: true, ..phone("VarTab", "DD:DD:DD:DD:DD:04", true) }, phone("realme RMX3851", "AA:AA:AA:AA:AA:01", false)]);
+            draw(&mut ui, &format!("{theme}-phone-tablet"), w, h);
+            ui.set_paired(&[]);
+            // w1-calls: the call screens. A call ringing over Home and over the projection (Full; the phone's video stands
+            // in as slate), then the Phone page: the keypad with a number typed, the recent calls, a call being dialled,
+            // the call card, tones in a call; and Home's Phone card during it.
+            {
+                use aa_wireless::hfp::{Call, Recent, Setup};
+                let u = h as f32 / 480.0;
+                let (cx, cy, cw, ch) = page_rect(PageKind::Normal, w, h);
+                let (cx, cy, cw, ch) = (cx as f32, cy as f32, cw as f32, ch as f32);
+                let tap = |ui: &mut Ui, x: f32, y: f32| {
+                    let (x, y) = (x as i32, y as i32);
+                    ui.input(UiInput::Pointer { x, y, down: true });
+                    ui.input(UiInput::Pointer { x, y, down: false });
+                    ui.take_actions()
+                };
+                let lw = (cw - 8.0 * u) * 0.5;
+                let tab_w = (lw - 40.0 * u) / 3.0;
+                let tab = |ui: &mut Ui, i: f32| tap(ui, cx + 12.0 * u + i * (tab_w + 8.0 * u) + tab_w / 2.0, cy + 144.0 * u);
+                let (rx, rw) = (cx + lw + 8.0 * u, cw - lw - 8.0 * u);
+                let (kw, kh) = ((rw - 42.0 * u) / 4.0, ((ch - 78.0 * u) / 4.0).max(64f32.max(64.0 * u)));
+                let key = |ui: &mut Ui, col: f32, row: f32| tap(ui, rx + 12.0 * u + col * (kw + 6.0 * u) + kw / 2.0, cy + 48.0 * u + row * (kh + 6.0 * u) + kh / 2.0);
+                let state = |active, setup, number: &str, name: Option<&str>, audio| aa_wireless::PhoneState {
+                    connected: true,
+                    call: Call { active, setup, number: Some(number.into()), name: name.map(str::to_string), ..Default::default() },
+                    audio,
+                    ..Default::default()
+                };
+                let mut idle = aa_wireless::PhoneState { connected: true, ..Default::default() };
+                let recents = [("Alice Fernandes", "+919845012345"), ("", "08041234567"), ("Office reception, Whitefield campus", "+918022223333")];
+                idle.recents[aa_wireless::hfp::MISSED] = recents.iter().map(|&(n, x)| Recent { number: x.into(), name: (!n.is_empty()).then(|| n.to_string()) }).collect();
+                ui.set_phone(true);
+                ui.set_phone_name("realme RMX3851");
+                ui.set_screen(Screen::Home);
+                ui.set_call(&idle);
+                let ringing = state(false, Setup::Incoming, "+919845012345", Some("Alice Fernandes"), false);
+                ui.set_call(&ringing);
+                draw(&mut ui, &format!("{theme}-call-incoming"), w, h);
+                ui.set_layout(None);
+                ui.set_screen(Screen::Projection);
+                ui.redraw();
+                let mut buf = vec![0u8; (w * h * 4) as usize];
+                assert!(ui.render_into(&mut buf), "call-incoming-aa drew nothing");
+                for px in buf.chunks_exact_mut(4) {
+                    let a = 255 - u32::from(px[3]);
+                    for (c, bg) in [(0, 0x4d), (1, 0x35), (2, 0x23)] {
+                        px[c] = (u32::from(px[c]) + a * bg / 255) as u8;
+                    }
+                    px[3] = 255;
+                }
+                let path = dir.join(format!("{theme}-call-incoming-aa-{w}x{h}.png"));
+                save(&path, w, h, &buf);
+                println!("{}", path.display());
+                ui.set_call(&idle);
+                ui.set_screen(Screen::Phone);
+                tab(&mut ui, 1.0);
+                for (col, row) in [(1.0, 1.0), (1.0, 1.0), (1.0, 1.0), (0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (0.0, 1.0)] {
+                    key(&mut ui, col, row); // 5 5 5 1 2 3 4
+                }
+                draw(&mut ui, &format!("{theme}-call-keypad"), w, h);
+                tab(&mut ui, 2.0);
+                draw(&mut ui, &format!("{theme}-call-recents"), w, h);
+                // The maintainer's O-6: an empty list says why, when the phone keeps its call history to itself.
+                ui.set_call(&aa_wireless::PhoneState { connected: true, history: aa_wireless::History::NotShared, ..Default::default() });
+                draw(&mut ui, &format!("{theme}-call-recents-not-shared"), w, h);
+                ui.set_call(&state(false, Setup::Alerting, "+919845012345", Some("Alice Fernandes"), false));
+                draw(&mut ui, &format!("{theme}-call-dialling"), w, h);
+                let talking = state(true, Setup::None, "+919845012345", Some("Alice Fernandes"), true);
+                ui.set_call(&talking);
+                draw(&mut ui, &format!("{theme}-call-card"), w, h);
+                ui.set_call(&aa_wireless::PhoneState { muted: true, audio: false, ..talking.clone() });
+                draw(&mut ui, &format!("{theme}-call-muted-on-phone"), w, h);
+                ui.set_call(&talking);
+                let (bw, row1) = ((rw - 24.0 * u - 8.0 * u) / 2.0, ch - 12.0 * u - 64f32.max(64.0 * u) * 2.0 - 8.0 * u);
+                tap(&mut ui, rx + 12.0 * u + bw * 1.5 + 8.0 * u, cy + row1 + 32.0 * u); // Keypad
+                key(&mut ui, 0.0, 0.0);
+                draw(&mut ui, &format!("{theme}-call-tones"), w, h);
+                ui.set_screen(Screen::Home);
+                draw(&mut ui, &format!("{theme}-home-call"), w, h);
+                ui.set_call(&aa_wireless::PhoneState::default());
+                ui.set_phone(false);
+                ui.take_actions();
+            }
+            // R114: Settings, category by category (tapped on the left), and the knob's focus on a row.
+            ui.set_wireless(&ready, None);
+            ui.set_screen(Screen::Settings);
+            let (tx, ty, tw, th) = page_rect(PageKind::Tall, w, h);
+            let s = h as i32 * 4 / 480;
+            let cat_h = (th - 2 * s - 5 * s) / 6;
+            for (i, name) in ["display", "sound", "phone", "media", "vehicle", "system"].into_iter().enumerate() {
+                let (x, y) = (tx + tw * 15 / 100, ty + s + i as i32 * (cat_h + s) + cat_h / 2);
+                ui.input(UiInput::Pointer { x, y, down: true });
+                ui.input(UiInput::Pointer { x, y, down: false });
+                draw(&mut ui, &format!("{theme}-settings-{name}"), w, h);
+            }
+            for k in [UiKey::Down, UiKey::Enter, UiKey::Down] {
+                ui.input(UiInput::Key(k));
+            }
+            ui.take_actions();
+            draw(&mut ui, &format!("{theme}-settings-focus"), w, h);
+            // O-18: Settings › System › About, with a Pi's details; its Check for update panel.
+            {
+                let storage = vec![("System", "2.1 GB, 0.4 GB free".to_string()), ("Data", "4.3 GB, 3.9 GB free".into()), ("Media", "10.6 GB, 7.2 GB free".into())];
+                let about = oneauto::about::About {
+                    version: "0.9.0-rc1".into(),
+                    commit: "v0.9.0-rc1-14-g9f00b71".into(),
+                    built: "2026-11-30".into(),
+                    image: "Car".into(),
+                    kernel: "6.12.25-v8".into(),
+                    board: "Raspberry Pi 4 Model B Rev 1.4".into(),
+                    revision: "c03114".into(),
+                    memory: "4.0 GB".into(),
+                    storage,
+                    uptime: "1 h 12 min".into(),
+                    slot: Some('A'),
+                };
+                ui.set_screen(Screen::About);
+                ui.set_about(&about);
+                draw(&mut ui, &format!("{theme}-about"), w, h);
+                ui.set_screen(Screen::Settings);
+            }
+            // w1-dsp: Sound with the DSP on; the Equaliser (a user preset shown; the same off, dimmed; a band the knob
+            // holds) and Speakers (aligned for the driver's seat; the knob's focus on a slider); the status bar's "DSP".
+            // fx-dsp: Sound with the DSP off (Loudness dimmed); the Equaliser's curve, a band dragged (its callout), the
+            // Presets and Reset panels, the keyboard naming a preset, the advanced view on a middle band and on the top
+            // band (its type); Speakers' Reset panel.
+            let mut tuned = settings.clone();
+            for c in [
+                Dsp::On(true),
+                Dsp::Loudness(true),
+                Dsp::Set(Field::LoudnessRef, 40.0 * 0.7f64.log10()),
+                Dsp::Preset("Bass".into()),
+                Dsp::Set(Field::Gain(6), 2.5),
+                Dsp::Set(Field::Gain(9), -3.0),
+                Dsp::SavePreset("Road trip".into()),
+                Dsp::Set(Field::ChannelGain(0), -1.5),
+                Dsp::Set(Field::Delay(0), 1.75),
+                Dsp::Set(Field::Highpass(0), 80.0),
+                Dsp::Set(Field::Highpass(1), 80.0),
+                Dsp::Set(Field::Lowpass(1), 12_000.0),
+            ] {
+                tuned.dsp.apply(c);
+            }
+            tuned.volume = 50;
+            let tap = |ui: &mut Ui, x: i32, y: i32| {
+                ui.input(UiInput::Pointer { x, y, down: true });
+                ui.input(UiInput::Pointer { x, y, down: false });
+                ui.take_actions();
+            };
+            let keys = |ui: &mut Ui, keys: &[UiKey]| {
+                keys.iter().for_each(|&k| ui.input(UiInput::Key(k)));
+                ui.take_actions();
+            };
+            use UiKey as K;
+            tap(&mut ui, 1, 1); // the focus off
+            let mut plain = settings.clone();
+            plain.dsp.loudness = true;
+            ui.set_settings(&plain, false);
+            tap(&mut ui, tx + tw * 15 / 100, ty + s + (cat_h + s) + cat_h / 2); // Sound
+            draw(&mut ui, &format!("{theme}-settings-sound-off"), w, h);
+            ui.set_settings(&tuned, false);
+            ui.set_audio_line("audio: USB Audio DAC (usb) 96000 Hz S32_LE DSP");
+            draw(&mut ui, &format!("{theme}-settings-sound-dsp"), w, h);
+            ui.set_screen(Screen::Equaliser);
+            draw(&mut ui, &format!("{theme}-equaliser"), w, h);
+            let mut off = tuned.clone();
+            off.dsp.on = false;
+            ui.set_settings(&off, false);
+            ui.set_audio_line("audio: USB Audio DAC (usb) 96000 Hz S32_LE bit-perfect");
+            draw(&mut ui, &format!("{theme}-equaliser-off"), w, h);
+            ui.set_settings(&tuned, false);
+            ui.set_audio_line("audio: USB Audio DAC (usb) 96000 Hz S32_LE DSP");
+            // Back, the preset row, Presets, Reset, Advanced, then the bands, turned through (O-14): the seventh (2 kHz)
+            // pushed. After a touch, `start` shows the focus and turns it back to Back.
+            let start = [K::Prev; 16];
+            keys(&mut ui, &[K::Next; 12]);
+            keys(&mut ui, &[K::Enter]);
+            draw(&mut ui, &format!("{theme}-equaliser-held"), w, h);
+            tap(&mut ui, 1, 1);
+            // A finger on the 1 kHz band, held: its value over the curve.
+            let (cx, cy, cw, ch) = page_rect(PageKind::Tall, w, h);
+            ui.input(UiInput::Pointer { x: cx + cw * 55 / 100, y: cy + ch * 60 / 100, down: true });
+            draw(&mut ui, &format!("{theme}-equaliser-drag"), w, h);
+            ui.input(UiInput::Pointer { x: cx + cw * 55 / 100, y: cy + ch * 60 / 100, down: false });
+            ui.take_actions();
+            tap(&mut ui, 1, 1);
+            keys(&mut ui, &start);
+            keys(&mut ui, &[K::Next, K::Next, K::Enter]);
+            draw(&mut ui, &format!("{theme}-equaliser-presets"), w, h);
+            keys(&mut ui, &[K::Next, K::Enter]); // Save as new…: the keyboard
+            draw(&mut ui, &format!("{theme}-equaliser-name"), w, h);
+            keys(&mut ui, &[K::Back]);
+            tap(&mut ui, 1, 1);
+            keys(&mut ui, &start);
+            keys(&mut ui, &[K::Next, K::Next, K::Next, K::Enter]);
+            draw(&mut ui, &format!("{theme}-equaliser-reset"), w, h);
+            keys(&mut ui, &[K::Back]);
+            tap(&mut ui, 1, 1);
+            keys(&mut ui, &start);
+            keys(&mut ui, &[K::Next; 4]);
+            keys(&mut ui, &[K::Enter]); // Advanced, on the band last touched: 1 kHz
+            draw(&mut ui, &format!("{theme}-equaliser-advanced"), w, h);
+            keys(&mut ui, &start);
+            keys(&mut ui, &[K::Next, K::Enter, K::Right, K::Right, K::Right, K::Right, K::Enter]); // the band row held: on to 16 kHz, a high shelf or a peak
+            draw(&mut ui, &format!("{theme}-equaliser-advanced-top"), w, h);
+            keys(&mut ui, &[K::Back]);
+            tap(&mut ui, 1, 1);
+            ui.set_screen(Screen::Speakers);
+            draw(&mut ui, &format!("{theme}-speakers"), w, h);
+            keys(&mut ui, &[K::Next; 4]); // Back, Reset, Left's level, its distance
+            draw(&mut ui, &format!("{theme}-speakers-focus"), w, h);
+            tap(&mut ui, 1, 1);
+            keys(&mut ui, &start);
+            keys(&mut ui, &[K::Next, K::Enter]);
+            draw(&mut ui, &format!("{theme}-speakers-reset"), w, h);
+            keys(&mut ui, &[K::Back]);
+            tap(&mut ui, 1, 1);
+            ui.set_screen(Screen::Home);
+            draw(&mut ui, &format!("{theme}-home-dsp"), w, h);
+            ui.set_audio_line("audio: USB Audio DAC (usb) 48000 Hz S32_LE bit-perfect");
+            ui.set_settings(&settings, false);
+            ui.set_screen(Screen::Home);
+            ui.input(UiInput::Key(UiKey::Down));
+            draw(&mut ui, &format!("{theme}-home-focus"), w, h);
+            ui.input(UiInput::Pointer { x: 1, y: 1, down: true });
+            ui.input(UiInput::Pointer { x: 1, y: 1, down: false });
+            // T7 M6: Pair phone tapped while Bluetooth isn't up, and Home's line with the launcher's reason.
+            let why = Some("the Bluetooth service stopped");
+            ui.set_screen(Screen::Settings);
+            ui.set_wireless(&ready, None);
+            let (x, y) = (tx + tw * 15 / 100, ty + s + 2 * (cat_h + s) + cat_h / 2); // Phone and wireless
+            ui.input(UiInput::Pointer { x, y, down: true });
+            ui.input(UiInput::Pointer { x, y, down: false });
+            let (cx, cy, cw, ch) = oneauto::ui::content_rect(w, h);
+            let tapped = (cy..cy + ch).any(|y| {
+                (cx..cx + cw).step_by(8).any(|x| {
+                    ui.input(UiInput::Pointer { x, y, down: true });
+                    ui.input(UiInput::Pointer { x, y, down: false });
+                    ui.take_actions().contains(&oneauto::ui::UiAction::PairPhone)
+                })
+            });
+            assert!(tapped, "no Pair phone button");
+            for (name, screen, wireless, off) in [
+                ("pair-starting", Screen::Settings, WirelessState::Unavailable, None),
+                ("pair-unavailable", Screen::Settings, WirelessState::Unavailable, why),
+                ("home-wireless-off", Screen::Home, WirelessState::Unavailable, why),
+            ] {
+                if screen == Screen::Home {
+                    ui.set_screen(screen);
+                }
+                ui.set_wireless(&wireless, off);
+                draw(&mut ui, &format!("{theme}-{name}"), w, h);
+            }
+            ui.set_wireless(&ready, None);
+            // The Vehicle page: simulated mid-drive, a USB adapter on a parked car, and the codes panel.
+            let now = std::time::Instant::now();
+            let (sim, parked) = (sample_vehicle(ObdSource::Simulated, now), sample_vehicle(ObdSource::Usb("ttyUSB0".into()), now));
+            ui.set_screen(Screen::Vehicle);
+            for (name, t, codes) in [("vehicle-simulated", &sim, false), ("vehicle-usb", &parked, false), ("vehicle-codes", &sim, true)] {
+                ui.set_vehicle(t, now);
+                if codes {
+                    for k in [UiKey::Down, UiKey::Down, UiKey::Enter] { // Drive, Codes
+                        ui.input(UiInput::Key(k));
+                    }
+                }
+                draw(&mut ui, &format!("{theme}-{name}"), w, h);
+            }
+            ui.input(UiInput::Key(UiKey::Back));
+            ui.take_actions();
+            // R114: Drive (from Vehicle), and Home's Vehicle card and status slot from the same telemetry, with the
+            // phone's own name (seam(session)) and Race's shift lights.
+            ui.set_screen(Screen::Drive);
+            draw(&mut ui, &format!("{theme}-drive"), w, h);
+            render_drive(&mut ui, &settings, &mut |ui: &mut Ui, name: &str| draw(ui, &format!("{theme}-{name}"), w, h));
+            ui.set_phone(true);
+            ui.set_phone_name("Google Pixel 9 Pro XL");
+            ui.set_screen(Screen::Home);
+            draw(&mut ui, &format!("{theme}-home-vehicle"), w, h);
+            ui.set_phone(false);
+            ui.set_muted(true);
+            draw(&mut ui, &format!("{theme}-muted"), w, h);
+            ui.set_muted(false);
+            ui.set_metadata(&none.nav, &none.media);
+            // R163: the media screens, with long names, an empty folder, a bad file, and Now Playing with and without art.
+            let (media, folder) = sample_media();
+            let empty = Folder { rel: "Music/Empty".into(), items: Vec::new(), ..folder.clone() };
+            let no_art = MediaView { now: media.now.clone().map(|n| NowPlaying { art: None, ..n }), ..media.clone() };
+            let paused = MediaView { now: media.now.clone().map(|n| NowPlaying { paused: true, shuffle: true, repeat: Repeat::One, ..n }), ..no_art.clone() };
+            let nothing = MediaView { now: None, queue: Vec::new(), ..media.clone() };
+            let last = MediaView { current: 11, ..no_art.clone() };
+            // Task 20: a film with two audio tracks and subtitles, resumed (Start over), with a phone connected.
+            let video = VideoView { tracks: vec!["ENG · AC-3 5.1".into(), "FRA · AAC stereo".into()], track: 0, subs: vec!["ENG · SRT".into()], sub: Some(0), start_over: true };
+            let film = MediaView { video: Some(video), now: no_art.now.clone().map(|n| NowPlaying { title: "Sintel".into(), ..n }), ..no_art.clone() };
+            // B-H5: the card's p4 kept (an exFAT it can't adopt): no internal storage, the helper's note beside a USB drive
+            // and the phone's tile, all of it on the tile.
+            let usb = no_art.sources.iter().filter(|s| s.removable).cloned().collect();
+            let kept = MediaView { sources: usb, notes: vec![format!("mmcblk0p4: {}", oneauto_storage::KEPT_EXFAT)], ..no_art.clone() };
+            for (name, screen, view, open) in [
+                ("home-media", Screen::Home, &media, None),
+                ("media", Screen::Media, &no_art, None),
+                ("media-phone", Screen::Media, &no_art, None),
+                ("media-kept", Screen::Media, &kept, None),
+                ("media-none", Screen::Media, &MediaView::default(), None),
+                ("browse", Screen::Browse, &no_art, Some(&folder)),
+                ("browse-empty", Screen::Browse, &nothing, Some(&empty)),
+                ("now-playing", Screen::NowPlaying, &no_art, None),
+                ("now-playing-art", Screen::NowPlaying, &media, None),
+                ("now-playing-paused", Screen::NowPlaying, &paused, None),
+                ("now-playing-nothing", Screen::NowPlaying, &nothing, None),
+                ("now-playing-drag", Screen::NowPlaying, &media, None),
+                ("queue", Screen::Queue, &no_art, None),
+                ("queue-end", Screen::Queue, &last, None),
+                ("browse-keys", Screen::Browse, &no_art, Some(&folder)),
+                ("video-subtitle", Screen::Video, &film, None),
+                ("video-controls", Screen::Video, &film, None),
+                ("video-drag", Screen::Video, &film, None),
+            ] {
+                ui.set_screen(screen);
+                ui.set_media(view);
+                if let Some(f) = open {
+                    ui.browse(&f.source, &f.rel);
+                    ui.set_folder(f.clone());
+                }
+                ui.set_phone(name.starts_with("video") || name == "media-phone" || name == "media-kept");
+                if name == "media-phone" {
+                    ui.set_metadata(&meta.nav, &meta.media); // Android Auto's media is a source, playing
+                }
+                if name == "video-controls" {
+                    ui.input(UiInput::Pointer { x: w as i32 / 2, y: h as i32 / 3, down: true }); // a tap on the picture
+                    ui.input(UiInput::Pointer { x: w as i32 / 2, y: h as i32 / 3, down: false });
+                }
+                // O-13: a finger held on the seek bar, moved: the time under it shows over the knob.
+                let u = h as f32 / 480.0;
+                let bar = match name {
+                    "video-drag" => Some(((16.0 * u) as i32, w as i32 - (16.0 * u) as i32, h as i32 - (16.0 * u + 64.0 * u * 1.5 + 8.0 * u) as i32)),
+                    "now-playing-drag" => {
+                        let (x, y, pw, ph) = oneauto::ui::page_rect(oneauto::ui::PageKind::Normal, w, h);
+                        let art = (ph as f32 - 72.0 * u).min(pw as f32 * 0.4);
+                        Some((x + (art + 16.0 * u) as i32, x + pw, y + ph - (64.0 * u * 1.5 + 8.0 * u) as i32))
+                    }
+                    _ => None,
+                };
+                if let Some((x0, x1, y)) = bar {
+                    let at = |f: f32| x0 + ((x1 - x0) as f32 * f) as i32;
+                    ui.input(UiInput::Pointer { x: at(0.5), y, down: true });
+                    ui.input(UiInput::Move { x: at(0.62), y });
+                }
+                ui.set_subtitle((name == "video-subtitle").then_some("I've come to take my dragon back.\nThey call me… Sintel."));
+                if name == "browse-keys" {
+                    // Back, Play all, Now Playing, then the rows (turned through in reading order): the keyboard focus on
+                    // the eighth row, scrolled into view.
+                    (0..11).for_each(|_| ui.input(UiInput::Key(UiKey::Next)));
+                }
+                draw(&mut ui, &format!("{theme}-{name}"), w, h);
+                if let Some((x0, x1, y)) = bar {
+                    ui.input(UiInput::Pointer { x: x0 + (x1 - x0) * 62 / 100, y, down: false });
+                    ui.take_actions();
+                }
+                if name == "media-phone" {
+                    ui.set_metadata(&none.nav, &none.media);
+                }
+            }
+            ui.set_phone(false);
+            ui.set_subtitle(None);
+            // w1-dsp: Now Playing while the DSP runs: "DSP" where its line said "bit-perfect", and in the status bar.
+            ui.set_audio_line("audio: USB Audio DAC (usb) 48000 Hz S32_LE DSP");
+            ui.set_screen(Screen::NowPlaying);
+            ui.set_media(&no_art);
+            draw(&mut ui, &format!("{theme}-now-playing-dsp"), w, h);
+            ui.set_audio_line("audio: USB Audio DAC (usb) 48000 Hz S32_LE bit-perfect");
+            // docs/design/power-clock.md: Home in the grace period, dimmed by the software dim, with the power banner.
+            ui.set_screen(Screen::Home);
+            ui.set_power(75, "Ignition off: power off in 4:59");
+            draw(&mut ui, &format!("{theme}-home-grace"), w, h);
+            ui.set_power(0, "");
+            // b2-split: Android Auto inside the shell (the default), split and strip, mid-route and playing, and the
+            // knob in the shell (Menu, then Down). The phone's video stands in as flat slate where it would be.
+            ui.set_media(&MediaView::default());
+            ui.set_metadata(&meta.nav, &meta.media);
+            ui.set_phone(true);
+            ui.set_screen(Screen::Projection);
+            for (name, mode, knob) in [("aa-shell", LayoutMode::Shell, false), ("aa-split", LayoutMode::Split, false), ("aa-strip", LayoutMode::Strip, false), ("aa-shell-knob", LayoutMode::Shell, true), ("aa-split-knob", LayoutMode::Split, true), ("aa-strip-knob", LayoutMode::Strip, true)] {
+                let layout = ProjectionLayout::new(mode, (w, h));
+                ui.set_layout(Some(layout));
+                if knob {
+                    ui.input(UiInput::Key(UiKey::Menu));
+                    ui.input(UiInput::Key(UiKey::Next));
+                }
+                ui.redraw();
+                let mut buf = vec![0u8; (w * h * 4) as usize];
+                assert!(ui.render_into(&mut buf), "{name} drew nothing");
+                let r = layout.region;
+                for i in (r.y as u32..r.y as u32 + r.h).flat_map(|y| (r.x as u32..r.x as u32 + r.w).map(move |x| ((y * w + x) * 4) as usize)) {
+                    let a = 255 - u32::from(buf[i + 3]);
+                    for (c, bg) in [(0, 0x4d), (1, 0x35), (2, 0x23)] {
+                        buf[i + c] = (u32::from(buf[i + c]) + a * bg / 255) as u8;
+                    }
+                }
+                let path = dir.join(format!("{theme}-{name}-{w}x{h}.png"));
+                save(&path, w, h, &buf);
+                println!("{}", path.display());
+            }
+            ui.set_layout(None);
+            // O-14: the focus outline, reached with the arrows: Home's Now Playing card (Down shows the focus on the first
+            // card, Right goes to Now Playing, Down onto its play key); Settings › System's Restart row (the categories
+            // down to System, pushed, then down its rows); Settings › Vehicle › Controls waiting for the key for Up.
+            ui.set_metadata(&none.nav, &none.media);
+            ui.set_phone(false);
+            ui.set_media(&media);
+            ui.set_screen(Screen::Home);
+            ui.input(UiInput::Pointer { x: 1, y: 1, down: true });
+            ui.input(UiInput::Pointer { x: 1, y: 1, down: false });
+            for k in [UiKey::Down, UiKey::Right, UiKey::Down] {
+                ui.input(UiInput::Key(k));
+            }
+            ui.take_actions();
+            draw(&mut ui, &format!("{theme}-focus-home"), w, h);
+            ui.set_screen(Screen::Settings);
+            ui.input(UiInput::Pointer { x: 1, y: 1, down: true });
+            ui.input(UiInput::Pointer { x: 1, y: 1, down: false });
+            ui.input(UiInput::Key(UiKey::Next));
+            (0..5).for_each(|_| ui.input(UiInput::Key(UiKey::Down)));
+            ui.input(UiInput::Key(UiKey::Enter));
+            (0..4).for_each(|_| ui.input(UiInput::Key(UiKey::Down)));
+            ui.take_actions();
+            draw(&mut ui, &format!("{theme}-focus-settings"), w, h);
+            let controls = oneauto::input::controls::Controls::new(dir.join(format!("controls-{theme}-{w}x{h}.toml")));
+            controls.seen("Logitech USB Receiver");
+            controls.action("Logitech USB Receiver", oneauto::input::controls::Input::Key(evdev::KeyCode::KEY_UP), std::time::Instant::now());
+            ui.set_controls(controls.clone());
+            ui.set_screen(Screen::Controls);
+            ui.controls_tick(std::time::Instant::now());
+            (0..3).for_each(|_| ui.input(UiInput::Key(UiKey::Down))); // a key opened it: the focus is on Back; down the rows
+            ui.input(UiInput::Key(UiKey::Enter)); // the row for Up: waits for its key
+            ui.controls_tick(std::time::Instant::now());
+            draw(&mut ui, &format!("{theme}-focus-controls"), w, h);
+            controls.cancel_learning();
+            // O-20: Reset all, the last row, asking first.
+            (0..40).for_each(|_| ui.input(UiInput::Key(UiKey::Down)));
+            ui.input(UiInput::Key(UiKey::Enter));
+            ui.controls_tick(std::time::Instant::now());
+            draw(&mut ui, &format!("{theme}-controls-reset-all"), w, h);
+            // devices: Settings › Vehicle › Devices at 800×480: the list, Detect hardware done, and the ignition's panel.
+            if (w, h) == (800, 480) {
+                use oneauto::ui::devices::Info;
+                use oneauto_sensors::chan::Chan;
+                let mut sd = settings.clone();
+                (sd.drive.added, sd.vehicle_connect_at_start) = (vec!["imu".into(), "power".into()], true);
+                ui.set_settings(&sd, false);
+                let st = |a: &str, b: &str, c: &str| (a.to_string(), b.to_string(), c.to_string());
+                let f = |a: &str, b: bool, c: &str| (a.to_string(), b, c.to_string());
+                let info = Info {
+                    sensors: vec![st("imu", "data", "MPU-6050 at 0x69 on I2C bus 1, 100 Hz"), st("gpio", "data", "ignition GPIO 17 high, reverse GPIO 16 low, lights GPIO 20 low")],
+                    found: vec![
+                        f("imu", true, "MPU-6050 at 0x69 on I2C bus 1"),
+                        f("gnss", true, "NMEA on /dev/ttyACM0 at 9600 baud"),
+                        f("temp", true, "DS18B20 28-0316a2794bff"),
+                        f("tpms", false, "no RTL-SDR (0bda:2838) on USB"),
+                        f("rtc", false, "nothing answers at 0x68 on I2C bus 1"),
+                        f("adc", false, "nothing answers at 0x48 on I2C bus 1 (ADDR to GND)"),
+                        f("gpio", true, "ignition GPIO 17 high, reverse GPIO 16 low, lights GPIO 20 low"),
+                    ],
+                    detect_done: Some(std::time::Instant::now()),
+                    values: vec![(Chan::Ignition, 1.0), (Chan::Reverse, 0.0), (Chan::Lights, 0.0), (Chan::GLon, 0.02), (Chan::GLat, -0.01), (Chan::Rpm, 812.0)],
+                    obd: "USB adapter /dev/ttyUSB0 · ELM327 v1.5 · ISO 15765-4 (CAN 11/500)".into(),
+                    obd_live: true,
+                    obd_supported: (11, 15),
+                    outputs: vec!["S.M.S.L PO100".into()],
+                    knobs: vec!["Logitech USB Receiver".into()],
+                    clock: "saved".into(),
+                    ..Default::default()
+                };
+                ui.set_screen(Screen::Devices);
+                ui.set_devices(info.clone());
+                draw(&mut ui, &format!("{theme}-devices"), w, h);
+                ui.set_screen(Screen::Home);
+                ui.input(UiInput::Pointer { x: 1, y: 1, down: true });
+                ui.input(UiInput::Pointer { x: 1, y: 1, down: false });
+                ui.set_screen(Screen::Devices);
+                (0..2).for_each(|_| ui.input(UiInput::Key(UiKey::Next))); // Back, then Detect hardware
+                ui.input(UiInput::Key(UiKey::Enter));
+                assert_eq!(ui.take_actions(), [oneauto::ui::UiAction::Detect]);
+                ui.set_devices(Info { detect_done: Some(std::time::Instant::now()), ..info.clone() });
+                draw(&mut ui, &format!("{theme}-devices-wizard"), w, h);
+                ui.input(UiInput::Key(UiKey::Back));
+                ui.take_actions();
+                ui.set_screen(Screen::Home);
+                ui.input(UiInput::Pointer { x: 1, y: 1, down: true });
+                ui.input(UiInput::Pointer { x: 1, y: 1, down: false });
+                ui.set_screen(Screen::Devices);
+                (0..9).for_each(|_| ui.input(UiInput::Key(UiKey::Next))); // Back, Detect hardware, rows 0 to 6
+                ui.input(UiInput::Key(UiKey::Enter));
+                draw(&mut ui, &format!("{theme}-devices-power"), w, h);
+                ui.set_settings(&settings, false);
+            }
+            // pre2: Settings › Sound with an External DSP output (the DSP rows dimmed, the volume's limits), its Output
+            // and microphone page with the car's two cards, and the Network page waiting on a saved 2.4 GHz network.
+            // One theme, 800×480.
+            if theme == "oneauto" && (w, h) == (800, 480) {
+                use oneauto::audio::out::Card;
+                use oneauto_net::proto::Phase;
+                let ext = Settings { audio_out: "card:PO100".into(), external_dsp: vec!["PO100".into()], volume: 30, wifi_internet: true, ..settings.clone() };
+                let mut ui = Ui::new(w, h);
+                ui.load_shell(false);
+                ui.set_settings(&ext, false);
+                ui.tick(NOW);
+                ui.set_audio_line("audio: S.M.S.L PO100 (usb) 48000 Hz S32_LE to external DSP");
+                ui.set_screen(Screen::Settings);
+                let (tx, ty, tw, th) = page_rect(PageKind::Tall, w, h);
+                let s = h as i32 * 4 / 480;
+                let cat_h = (th - 2 * s - 5 * s) / 6;
+                let (x, y) = (tx + tw * 15 / 100, ty + s + (cat_h + s) + cat_h / 2);
+                ui.input(UiInput::Pointer { x, y, down: true });
+                ui.input(UiInput::Pointer { x, y, down: false });
+                draw(&mut ui, "pre2-settings-sound-external", w, h);
+                ui.open_audio_page();
+                let card = |id: &str, name: &str, play, capture| Card { id: id.into(), driver: "USB-Audio".into(), name: name.into(), play, capture };
+                ui.set_cards(vec![card("PO100", "S.M.S.L PO100", true, false), card("Device", "USB Audio Device", false, true)]);
+                draw(&mut ui, "pre2-settings-output-and-microphone", w, h);
+                ui.set_settings(&Settings { audio_out: "card:PO100".into(), ..settings.clone() }, false);
+                ui.set_audio_line("audio: bcm2835 Headphones (jack) 48000 Hz S16_LE bit-perfect");
+                ui.set_cards(vec![card("Headphones", "bcm2835 Headphones", true, false)]);
+                draw(&mut ui, "pre2-settings-output-away", w, h);
+                let mut band24 = sample_net(Phase::Waiting, Some(oneauto_net::policy::Why::Band24));
+                if let Some(st) = band24.status.as_mut() {
+                    st.ssid = Some(b"Corner Caf\xc3\xa9".to_vec());
+                    st.nets[2].saved = true;
+                }
+                ui.set_screen(Screen::Network);
+                ui.set_settings(&ext, false);
+                ui.set_net(&band24);
+                draw(&mut ui, "pre2-network-band24", w, h);
+            }
+            // N-1: Settings › Phone and wireless with its Network row, then the Network page: off, the list online, a
+            // passphrase on the keyboard (dots), a saved network's panel, a hidden network's security, internet paused
+            // for wireless Android Auto, and the switch waiting for the next start-up.
+            {
+                use oneauto_net::proto::Phase;
+                let on = Settings { wifi_internet: true, ..settings.clone() };
+                let mut ui = Ui::new(w, h);
+                ui.load_shell(false);
+                ui.set_settings(&on, false);
+                ui.tick(NOW);
+                ui.set_net(&sample_net(Phase::Online, None));
+                ui.set_screen(Screen::Settings);
+                let next = |ui: &mut Ui, n: usize| (0..n).for_each(|_| ui.input(UiInput::Key(UiKey::Next)));
+                ui.input(UiInput::Pointer { x: 1, y: 1, down: true });
+                ui.input(UiInput::Pointer { x: 1, y: 1, down: false });
+                next(&mut ui, 3);
+                ui.input(UiInput::Key(UiKey::Enter)); // Phone and wireless
+                draw(&mut ui, &format!("{theme}-settings-phone"), w, h);
+                let mut ui = Ui::new(w, h);
+                ui.load_shell(false);
+                ui.set_settings(&settings, false);
+                ui.tick(NOW);
+                ui.set_screen(Screen::Network);
+                ui.set_net(&oneauto::net::NetView { on: false, up: true, loaded: true, status: None, ..Default::default() });
+                draw(&mut ui, &format!("{theme}-network-off"), w, h);
+                ui.set_settings(&on, false);
+                ui.set_net(&sample_net(Phase::Online, None));
+                draw(&mut ui, &format!("{theme}-network-list"), w, h);
+                // The WPA2/WPA3 network's row (Back, the switch, the country, then rows 0..): its passphrase (it joins
+                // with WPA2), two typed.
+                ui.input(UiInput::Pointer { x: 1, y: 1, down: true });
+                ui.input(UiInput::Pointer { x: 1, y: 1, down: false });
+                next(&mut ui, 5);
+                ui.input(UiInput::Key(UiKey::Enter));
+                ui.input(UiInput::Key(UiKey::Enter)); // the keyboard's first key, q
+                ui.input(UiInput::Key(UiKey::Right));
+                ui.input(UiInput::Key(UiKey::Enter)); // w
+                draw(&mut ui, &format!("{theme}-network-join"), w, h);
+                ui.input(UiInput::Key(UiKey::Back));
+                ui.take_actions();
+                ui.set_screen(Screen::Home);
+                ui.set_screen(Screen::Network);
+                next(&mut ui, 4);
+                ui.input(UiInput::Key(UiKey::Enter)); // Garage Net, saved and joined
+                draw(&mut ui, &format!("{theme}-network-saved"), w, h);
+                ui.input(UiInput::Key(UiKey::Back));
+                ui.set_screen(Screen::Home);
+                ui.input(UiInput::Pointer { x: 1, y: 1, down: true });
+                ui.input(UiInput::Pointer { x: 1, y: 1, down: false });
+                ui.set_screen(Screen::Network);
+                next(&mut ui, 10);
+                ui.input(UiInput::Key(UiKey::Enter)); // Hidden network…
+                for k in [UiKey::Enter, UiKey::Right, UiKey::Enter, UiKey::Enter] {
+                    ui.input(UiInput::Key(k)); // q, w, e
+                }
+                (0..3).for_each(|_| ui.input(UiInput::Key(UiKey::Down)));
+                ui.input(UiInput::Key(UiKey::Right));
+                ui.input(UiInput::Key(UiKey::Right));
+                ui.input(UiInput::Key(UiKey::Enter)); // Done
+                draw(&mut ui, &format!("{theme}-network-hidden"), w, h);
+                ui.input(UiInput::Key(UiKey::Back));
+                ui.take_actions();
+                ui.set_net(&sample_net(Phase::Waiting, Some(oneauto_net::policy::Why::Session)));
+                draw(&mut ui, &format!("{theme}-network-paused"), w, h);
+                ui.set_net(&oneauto::net::NetView { on: true, up: true, loaded: false, status: None, ..Default::default() });
+                draw(&mut ui, &format!("{theme}-network-restart"), w, h);
+            }
+            ui.set_screen(Screen::Home);
+            ui.set_media(&MediaView::default());
+            // N-2: the Software update page in each of its states, and Home's line after an update rolled back.
+            for (name, model) in sample_update() {
+                ui.set_screen(Screen::SoftwareUpdate);
+                ui.set_update(&model.page());
+                draw(&mut ui, &format!("{theme}-update-{name}"), w, h);
+                if name == "rolled-back" {
+                    ui.set_update_notice(model.home_line());
+                    ui.set_screen(Screen::Home);
+                    ui.set_wireless(&WirelessState::Ready, None);
+                    draw(&mut ui, &format!("{theme}-home-update-notice"), w, h);
+                    ui.set_update_notice(None);
+                    ui.set_wireless(&WirelessState::Ready, None);
+                }
+            }
+            ui.set_screen(Screen::Home);
+            // Tasks 23, 25 and 30: the library's tabs, an album, search with the keyboard up and its results, and
+            // saving the queue. Each from a new UI, reached as the maintainer would: with the arrows and taps on the keys.
+            let lib = sample_library(&dir);
+            use oneauto::ui::UiKey::{Down, Enter, Next, Right};
+            let keys = |s: &str| sample_keys(w, h, s);
+            // The knob's line: on a list Back, the search field, then the rows; on the source's page Back, the field, then
+            // Continue, Artists, Albums, Songs, Videos, Playlists and Folders. `pick(n)` presses its stop n.
+            let downs = |n: usize| Step::Keys(vec![Next; n].into_iter().chain([Enter]).collect());
+            let pick = |n: usize| Step::Keys(vec![oneauto::ui::UiKey::Prev; 20].into_iter().chain(vec![Next; n]).chain([Enter]).collect());
+            // Local music playing (the media thread gives no art): its file's own picture, fetched by the UI.
+            let now = sample_media().0.now.map(|n| NowPlaying { title: "Human Behaviour".into(), artist: "Björk".into(), album: "Debut".into(), art: None, ..n });
+            let local = MediaView { now, current: 0, recent: lib.queue.clone(), ..lib.clone() }; // g-batch: Recently played
+            let shots: [(&str, Screen, Vec<Step>); 18] = [
+                ("library-none", Screen::Library, vec![Step::View(MediaView { library: None, ..lib.clone() }), Step::Source]),
+                ("media-library", Screen::Media, vec![]),
+                ("source", Screen::Library, vec![Step::Source]),
+                ("source-playing", Screen::Library, vec![Step::View(local.clone()), Step::Source]),
+                ("library-artists", Screen::Library, vec![Step::Source, pick(3)]),
+                ("library-albums", Screen::Library, vec![Step::Source, pick(4)]),
+                ("library-songs", Screen::Library, vec![Step::Source, pick(5)]),
+                ("library-album", Screen::Library, vec![Step::Source, pick(4), pick(2)]),
+                ("library-playlists", Screen::Library, vec![Step::Source, pick(7)]),
+                ("library-playlists-none", Screen::Library, vec![Step::View(MediaView { playlists: Vec::new(), ..lib.clone() }), Step::Source, pick(7)]),
+                ("playlist", Screen::Library, vec![Step::Source, pick(7), pick(2)]),
+                ("playlist-delete", Screen::Library, vec![Step::Source, pick(7), pick(2), pick(3)]),
+                ("search-typing", Screen::Library, vec![Step::Source, pick(1), Step::Taps(keys("the"))]),
+                ("search-results", Screen::Library, vec![Step::Source, pick(1), Step::Taps(keys("the\n"))]),
+                // The symbols layer, reached by the knob: the bottom row's 123, then #+=.
+                ("search-symbols", Screen::Library, vec![Step::Source, pick(1), Step::Keys(vec![Down, Down, Down, Down, Enter, Right, Enter])]),
+                ("queue-save", Screen::Queue, vec![downs(2), Step::Taps(keys("Road trip"))]),
+                ("home-local-art", Screen::Home, vec![Step::View(local.clone())]),
+                ("aa-split-local-art", Screen::Projection, vec![Step::View(local.clone()), Step::Split]),
+            ];
+            for (name, screen, steps) in shots {
+                let mut ui = Ui::new(w, h);
+                ui.load_shell(false);
+                ui.set_settings(&settings, false);
+                ui.tick(NOW);
+                ui.set_audio_line("audio: USB Audio DAC (usb) 48000 Hz S32_LE bit-perfect");
+                ui.set_media(&lib);
+                ui.set_screen(screen);
+                for step in steps {
+                    match step {
+                        Step::View(v) => ui.set_media(&v),
+                        Step::Split => {
+                            ui.set_phone(true);
+                            ui.set_layout(Some(ProjectionLayout::new(LayoutMode::Split, (w, h))));
+                        }
+                        Step::Keys(k) => k.into_iter().for_each(|k| ui.input(UiInput::Key(k))),
+                        Step::Taps(t) => t.into_iter().for_each(|(x, y)| {
+                            ui.input(UiInput::Pointer { x, y, down: true });
+                            ui.input(UiInput::Pointer { x, y, down: false });
+                        }),
+                        Step::Source => {
+                            ui.set_screen(Screen::Media);
+                            // The one source's tile: the left of two columns under the header (media.slint's TileGrid).
+                            let (x, y, pw, ph) = oneauto::ui::page_rect(oneauto::ui::PageKind::Normal, w, h);
+                            let (tap, g) = ((64.0 * h as f32 / 480.0).max(64.0), 8.0 * h as f32 / 480.0);
+                            let (tx, ty) = (x + ((pw as f32 - g) / 4.0) as i32, y + (tap + g + (ph as f32 - tap - g) / 2.0) as i32);
+                            ui.input(UiInput::Pointer { x: tx, y: ty, down: true });
+                            ui.input(UiInput::Pointer { x: tx, y: ty, down: false });
+                            assert_eq!(ui.take_actions(), [oneauto::ui::UiAction::OpenLibrary], "{name}");
+                            ui.set_screen(Screen::Library);
+                            ui.input(UiInput::Pointer { x: 0, y: 0, down: true }); // a touch: no outline left
+                            ui.input(UiInput::Pointer { x: 0, y: 0, down: false });
+                        }
+                    }
+                }
+                assert!(ui.take_actions().is_empty(), "{name}: only this UI's own steps");
+                // Album art comes from another thread: draw until the frame stops changing.
+                let mut buf = vec![0u8; (w * h * 4) as usize];
+                let mut last = Vec::new();
+                for _ in 0..100 {
+                    ui.redraw();
+                    ui.render_into(&mut buf);
+                    if buf == last {
+                        break;
+                    }
+                    last.clone_from(&buf);
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                let path = dir.join(format!("{theme}-{name}-{w}x{h}.png"));
+                save(&path, w, h, &buf);
+                println!("{}", path.display());
+            }
+        }
+    }
+}
+
+/// Android Auto mid-route, playing: the next turn and the phone's track, as the session's metadata holds them.
+/// N-1: the Network page's sample: joined to a 5 GHz network beside the hotspot, a dual-band network the hotspot
+/// could follow (WPA2/WPA3, joined with WPA2), a 2.4 GHz café, a WPA3-only network (not yet), an 802.1X one, and a saved
+/// network out of range. Invented names.
+pub fn sample_net(phase: oneauto_net::proto::Phase, why: Option<oneauto_net::policy::Why>) -> oneauto::net::NetView {
+    use oneauto_net::Security;
+    use oneauto_net::policy::{Verdict, Why};
+    use oneauto_net::proto::{Net, Radio, Status};
+    let net = |name: &str, freq: u32, bands: u8, signal: Option<i32>, sec: Option<Security>, saved: bool, verdict: Verdict| Net { ssid: name.as_bytes().to_vec(), freq, bands, signal, sec, saved, verdict };
+    let status = Status {
+        radio: Radio::BesideAp,
+        phase,
+        why,
+        ssid: Some(b"Garage Net".to_vec()),
+        ip: (phase == oneauto_net::proto::Phase::Online).then_some((std::net::Ipv4Addr::new(192, 168, 1, 23), 24)),
+        signal: Some(-52),
+        freq: Some(5180),
+        time: true,
+        nets: vec![
+            net("Garage Net", 5180, 3, Some(-52), Some(Security::Psk), true, Verdict::Join),
+            net("Upstairs 5G", 5745, 2, Some(-63), Some(Security::PskSae), false, Verdict::MoveHotspot(5745)),
+            net("Corner Café", 2437, 1, Some(-71), Some(Security::Open), false, Verdict::Not(Why::Band24)),
+            net("Studio WPA3", 5200, 2, Some(-78), Some(Security::Sae), false, Verdict::Join),
+            net("Office", 5500, 2, Some(-84), None, false, Verdict::Not(Why::Channel)),
+            net("Holiday Flat", 0, 0, None, Some(Security::Psk), true, Verdict::Join),
+        ],
+        ..Default::default()
+    };
+    oneauto::net::NetView { on: true, up: true, loaded: true, status: Some(status), ..Default::default() }
+}
+
+fn sample_meta() -> oneauto::metadata::MetadataView {
+    let m = Metadata::new();
+    m.apply_nav(NavUpdate {
+        guidance: Some(true),
+        status: Some(1),
+        next_turn: Some(NextTurn { road: "100 Feet Road".into(), side: Some(2), turn_type: Some(4), roundabout_exit: None, image_len: Some(2210) }),
+        turn_distance: Some(TurnDistance { distance_m: 400, time_s: 30, display_e3: None, unit: Some(1) }),
+        state: Some(RouteState {
+            maneuver: Some(8),
+            roundabout_exit: None,
+            road: Some("100 Feet Road".into()),
+            destination: Some("Indiranagar Metro Station".into()),
+            then_maneuver: Some(7),
+            then_road: Some("CMH Road".into()),
+            lanes: [(vec![4], false), (vec![1], false), (vec![1, 5], true), (vec![5], true)].into_iter().map(|(shapes, highlighted)| aa_channels::Lane { shapes, highlighted }).collect(),
+        }),
+        position: Some(CurrentPosition { distance_m: Some(400), display_distance: Some("400 m".into()), unit: Some(1), time_s: Some(1080), eta: Some("19:42".into()), remaining_display: Some("6.2".into()), remaining_unit: Some(3), remaining_s: Some(1080), ..Default::default() }),
+    });
+    m.apply_media(MediaUpdate {
+        playback: Some(Playback { state: Some(2), source: Some("YouTube Music".into()), position_s: Some(98), ..Default::default() }),
+        track: Some(Track { song: Some("Long Way Home".into()), artist: Some("The Night Shift".into()), album: Some("Northbound".into()), duration_s: Some(245), ..Default::default() }),
+    });
+    m.snapshot()
+}
+
+enum Step {
+    View(MediaView),
+    /// The projection beside the side (b2-split's Split), a phone connected.
+    Split,
+    Keys(Vec<oneauto::ui::UiKey>),
+    Taps(Vec<(i32, i32)>),
+    /// O-11: the first source's page, opened as the maintainer does: Media, then its tile (the display thread's part done
+    /// here: the Library screen shown).
+    Source,
+}
+
+/// Taps on the keyboard's keys for `text` (capitals with Shift; `\n` is Done), as pages.slint lays the keyboard out: the
+/// foot of the page, which is tall while typing, four rows of `Theme.tap`, keys in twentieths of its width.
+fn sample_keys(w: u32, h: u32, text: &str) -> Vec<(i32, i32)> {
+    use oneauto::ui::keyboard::{Key, Keyboard, Layout};
+    let caps = Keyboard::new(Layout::Qwerty, "", 1).caps();
+    let (px, py, pw, ph) = page_rect(PageKind::Tall, w, h);
+    let row = (64.0 * h as f32 / 480.0).max(64.0);
+    let top = (py + ph) as f32 - row * 4.0;
+    let unit = pw as f32 / 20.0;
+    let at = |key: Key| {
+        let c = caps.iter().find(|c| c.key == key).unwrap();
+        ((px as f32 + (f32::from(c.x) + f32::from(c.w) / 2.0) * unit) as i32, (top + (f32::from(c.row) + 0.5) * row) as i32)
+    };
+    let mut taps = Vec::new();
+    for c in text.chars() {
+        match c {
+            '\n' => taps.push(at(Key::Done)),
+            ' ' => taps.push(at(Key::Space)),
+            c if c.is_uppercase() => taps.extend([at(Key::Shift), at(Key::Char(c.to_ascii_lowercase()))]),
+            c => taps.push(at(Key::Char(c))),
+        }
+    }
+    taps
+}
+
+/// A library of a few albums with long names, two of them with art in their files (written under `dir`), a song
+/// with no tags, and a video.
+fn sample_library(dir: &Path) -> MediaView {
+    use lofty::config::WriteOptions;
+    use lofty::picture::{MimeType, Picture, PictureType};
+    use lofty::prelude::*;
+    use lofty::tag::{Tag, TagType};
+    use oneauto::media::library::{Entry, Index, Library};
+    use oneauto::media::tags::Tags;
+    let root = dir.join("sample-stick");
+    let _ = std::fs::remove_dir_all(&root);
+    let mp3: Vec<u8> = (0..40).flat_map(|_| {
+        let mut f = vec![0u8; 417];
+        f[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0x44]);
+        f
+    }).collect();
+    for (rel, rgb) in [("New Order/Substance/01.mp3", [0x20, 0x60, 0xd0]), ("Björk/Debut/01.mp3", [0xd0, 0x50, 0x30])] {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &mp3).unwrap();
+        let mut png = Vec::new();
+        let mut e = png::Encoder::new(&mut png, 200, 200);
+        e.set_color(png::ColorType::Rgb);
+        e.set_depth(png::BitDepth::Eight);
+        let px: Vec<u8> = (0..200u32 * 200).flat_map(|i| [rgb[0], ((i % 200) * rgb[1] as u32 / 200) as u8, ((i / 200) * rgb[2] as u32 / 200) as u8]).collect();
+        e.write_header().unwrap().write_image_data(&px).unwrap();
+        let mut tag = Tag::new(TagType::Id3v2);
+        tag.push_picture(Picture::unchecked(png).pic_type(PictureType::CoverFront).mime_type(MimeType::Png).build());
+        tag.save_to_path(&path, WriteOptions::default()).unwrap();
+    }
+    let song = |rel: &str, title: Option<&str>, artist: &str, album: &str, track: u32, ms: u64| Entry {
+        rel: rel.into(),
+        size: 1,
+        mtime: 0,
+        kind: Kind::Audio,
+        tags: Tags { title: title.map(str::to_string), artist: Some(artist.into()).filter(|a: &String| !a.is_empty()), album: Some(album.into()).filter(|a: &String| !a.is_empty()), track: Some(track), duration_ms: Some(ms), ..Tags::default() },
+    };
+    let entries = vec![
+        song("New Order/Substance/01.mp3", Some("Blue Monday '88 (Extended 12\" Version, Remastered)"), "New Order", "Substance 1987 (Deluxe Edition)", 1, 449_000),
+        song("New Order/Substance/02.mp3", Some("True Faith"), "New Order", "Substance 1987 (Deluxe Edition)", 2, 355_000),
+        song("Björk/Debut/01.mp3", Some("Human Behaviour"), "Björk", "Debut", 1, 252_000),
+        song("Björk/Debut/02.mp3", Some("Crying"), "Björk", "Debut", 2, 289_000),
+        song("The Beatles/Help/01.mp3", Some("Help!"), "The Beatles", "Help!", 1, 138_000),
+        song("Unsorted/track07.mp3", None, "", "", 7, 0),
+        Entry { rel: "Videos/Road trip.mkv".into(), size: 1, mtime: 0, kind: Kind::Video, tags: Tags { title: Some("Road trip".into()), duration_ms: Some(3_725_000), ..Tags::default() } },
+    ];
+    let lib = Library::new(vec![("usb-9f00".into(), std::sync::Arc::new(Index { entries }))]);
+    let source = Source { id: "usb-9f00".into(), root, name: "SanDisk Ultra Fit".into(), bytes: 61_500_000_000, removable: true };
+    let queue = vec![QItem { source: "usb-9f00".into(), rel: "Björk/Debut/01.mp3".into() }, QItem { source: "usb-9f00".into(), rel: "Björk/Debut/02.mp3".into() }];
+    let playlists = vec!["Road trip".into(), "Sunday morning".into(), "Workout · 2026 (fast songs only, no ballads)".into()];
+    MediaView { sources: vec![source], library: Some(std::sync::Arc::new(lib)), queue, playlists, ..MediaView::default() }
+}
+
+/// Two sources and a note, a track with art (a gradient), a 12-entry queue with a bad file, and a folder of long names.
+fn sample_media() -> (MediaView, Folder) {
+    let gb = 1_000_000_000;
+    let sources = vec![
+        Source { id: "internal".into(), root: "/run/media/internal".into(), name: "Internal storage".into(), bytes: 15_670 * gb / 1000, removable: false },
+        Source { id: "usb-9f00".into(), root: "/run/media/usb-9f00".into(), name: "SanDisk Ultra Fit".into(), bytes: 61_500 * gb / 1000, removable: true },
+    ];
+    let rgba = (0..300u32 * 300).flat_map(|i| [(i % 300 * 255 / 300) as u8, 0x70, 0x20, 255]).collect();
+    let now = NowPlaying {
+        title: "Blue Monday '88 (Extended 12\" Version, Remastered)".into(),
+        artist: "New Order".into(),
+        album: "Substance 1987 (Deluxe Edition)".into(),
+        format: format_line("FLAC", 24, 96_000, 96_000, false),
+        position_ms: 83_000,
+        duration_ms: 449_000,
+        paused: false,
+        shuffle: false,
+        repeat: Repeat::Off,
+        art: Some(Art { width: 300, height: 300, rgba }),
+    };
+    let names = ["Blue Monday '88 (Extended)", "True Faith", "Bizarre Love Triangle", "Temptation (7\" version, 1982)", "Age of Consent", "Ceremony", "Everything's Gone Green", "Confusion", "Thieves Like Us", "Perfect Kiss", "Sub-culture", "Shellshock"];
+    let queue: Vec<QItem> = names.iter().enumerate().map(|(i, n)| QItem { source: "usb-9f00".into(), rel: format!("Music/Substance/{:02} {n}.flac", i + 1).into() }).collect();
+    let bad = vec![queue[7].clone()];
+    let media = MediaView { sources, notes: vec!["sdb1: APFS isn't supported. Format it as exFAT on your Mac.".into()], now: Some(now), queue, current: 5, bad: bad.clone(), video: None, error: None, library: None, playlists: Vec::new(), videos: Vec::new(), recent: Vec::new(), bluetooth: None };
+    let item = |name: &str, kind| Item { name: name.into(), rel: Path::new("Music/Substance").join(name), kind };
+    let items = vec![
+        item("Bonus Disc — Rarities, B-sides and Unreleased Mixes (2008 Collector's Edition)", Kind::Folder),
+        item("Scans", Kind::Folder),
+        item("01 Blue Monday '88 (Extended).flac", Kind::Audio),
+        item("02 True Faith.flac", Kind::Audio),
+        item("03 A Really Quite Extraordinarily Long Track Title That Goes On And On (Extended 12'' Remix feat. Somebody Else).flac", Kind::Audio),
+        item("04 Tëmptätiön — Ünïcödé Tïtlé.flac", Kind::Audio),
+        item("05 Ceremony.flac", Kind::Audio),
+        item("06 Everything's Gone Green.flac", Kind::Audio),
+        item("07 Confusion.flac", Kind::Audio),
+        item("08 Thieves Like Us.flac", Kind::Audio),
+    ];
+    let bad_item = QItem { source: "usb-9f00".into(), rel: Path::new("Music/Substance").join("02 True Faith.flac") };
+    let media = MediaView { bad: [bad, vec![bad_item]].concat(), ..media };
+    (media, Folder { source: "usb-9f00".into(), rel: "Music/Substance".into(), items, error: None })
+}
+
+/// The telemetry mid-drive on the simulator's car (fuel estimated, no fuel level), or a USB adapter's with the
+/// coolant gone stale and the car not answering.
+/// drive: every Drive view in the demo 95 s in (a lap timed, the car braking for a bend), then a car whose signals are
+/// missing (no boost, coolant stale, no tyres), and the alerts: a caution strip, the block, the takeover and its strip.
+fn render_drive(ui: &mut Ui, settings: &Settings, draw: &mut dyn FnMut(&mut Ui, &str)) {
+    use oneauto::vehicle::drive::{Drive, DriveCmd};
+    use oneauto_sensors::chan::{Chan, Src};
+    let t0 = std::time::Instant::now();
+    let ds = oneauto::settings::DriveSettings { demo: true, tyres: vec!["Toyota-1c2d3e4f".into(); 4], ..Default::default() };
+    ui.set_settings(&Settings { drive: ds.clone(), ..settings.clone() }, false);
+    let mut d = Drive::new(t0);
+    let mut at = t0;
+    while at < t0 + std::time::Duration::from_secs(95) {
+        at += std::time::Duration::from_millis(50);
+        d.tick(at, &ds);
+    }
+    let alerts = d.tick(at, &ds);
+    for (view, name) in oneauto::ui::drive::VIEWS.iter().enumerate() {
+        ui.set_drive_view(view);
+        ui.set_drive(&d, &alerts, at);
+        draw(ui, &format!("drive-{}", name.to_lowercase().replace(' ', "-")));
+    }
+    // g-batch: Touring at the demo's start, parked: the driver's door open and the parking sensors on.
+    let mut p = Drive::new(t0);
+    let mut parked = t0;
+    while parked < t0 + std::time::Duration::from_secs(1) {
+        parked += std::time::Duration::from_millis(50);
+        p.tick(parked, &ds);
+    }
+    let quiet = p.tick(parked, &ds);
+    ui.set_drive_view(1);
+    ui.set_drive(&p, &quiet, parked);
+    draw(ui, "drive-touring-parked");
+    // A car on OBD-II alone: no boost, the coolant 15 s old (its timeout is 10 s), no tyre sensors, no IMU or GNSS.
+    let plain = oneauto::settings::DriveSettings::default();
+    let mut m = Drive::new(t0);
+    for (c, v, age) in [(Chan::Rpm, 2180.0, 0), (Chan::SpeedKph, 72.0, 0), (Chan::CoolantC, 88.0, 15), (Chan::LoadPct, 38.0, 0), (Chan::BattV, 14.1, 0), (Chan::FuelLph, 3.9, 0), (Chan::PedalPct, 34.0, 0)] {
+        m.store.publish(c, v, at - std::time::Duration::from_secs(age), Src::Obd);
+    }
+    let none = m.tick(at, &plain);
+    ui.set_drive_view(0);
+    ui.set_drive(&m, &none, at);
+    draw(ui, "drive-missing");
+    // The alerts on Main: coolant past its caution, then the test's block, takeover and acknowledged strip.
+    d.tick(at, &ds); // the demo's own values first, then the hot coolant over them
+    d.store.publish(Chan::CoolantC, 106.0, at, Src::Obd);
+    let a = d.alerts.eval(&d.store, at, &ds);
+    ui.set_drive(&d, &a, at);
+    draw(ui, "drive-alert-caution");
+    d.cmd(DriveCmd::TestAlert, at, &ds);
+    let a = d.tick(at, &ds);
+    ui.set_drive(&d, &a, at);
+    draw(ui, "drive-alert-block");
+    let later = at + std::time::Duration::from_secs(3);
+    let a = d.tick(later, &ds);
+    ui.set_drive(&d, &a, later);
+    draw(ui, "drive-alert-takeover");
+    d.cmd(DriveCmd::Ack, later, &ds);
+    let a = d.tick(later, &ds);
+    ui.set_drive(&d, &a, later);
+    draw(ui, "drive-alert-strip");
+    ui.set_drive(&Drive::new(t0), &(None, None, None), at);
+    ui.set_settings(settings, false);
+}
+
+fn sample_vehicle(source: ObdSource, now: std::time::Instant) -> Telemetry {
+    let mut t = Telemetry::new();
+    t.set_supported(|ch| !matches!(ch, Ch::FuelLevel | Ch::FuelRate));
+    let real = source != ObdSource::Simulated;
+    (t.adapter, t.protocol) = ("ELM327 v1.5".into(), "CAN 11-bit 500 kbit/s".into());
+    (t.status, t.source) = (if real { Status::NoCar } else { Status::Live }, source);
+    let old = now - std::time::Duration::from_secs(20);
+    for (ch, v) in [(Ch::Baro, 100.0), (Ch::Speed, 62.0), (Ch::Rpm, 1640.0), (Ch::Load, 34.0), (Ch::Throttle, 27.0), (Ch::Maf, 21.4), (Ch::Map, 131.0), (Ch::Intake, 34.0), (Ch::Voltage, 14.2), (Ch::Ambient, 29.0), (Ch::Runtime, 1520.0), (Ch::Distance, 1234.0)] {
+        t.sample(ch, v, if real { old } else { now });
+    }
+    t.sample(Ch::Coolant, 88.0, if real { old } else { now });
+    t.trip = oneauto_obd::telemetry::Trip { distance_km: 18.6, time_s: 1830.0, fuel_l: 1.02 };
+    t.codes.read = true;
+    t.codes.stored = vec!["P0401".into()];
+    t
+}

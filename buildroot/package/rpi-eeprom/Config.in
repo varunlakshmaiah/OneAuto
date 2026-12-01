@@ -1,0 +1,10 @@
+config BR2_PACKAGE_RPI_EEPROM
+	bool "rpi-eeprom"
+	help
+	  The Raspberry Pi 4 bootloader (BCM2711) from a pinned
+	  rpi-eeprom release: its default EEPROM image, recovery.bin
+	  and the tools that set the image's configuration.
+	  OneAuto's post-image.sh writes pieeprom.upd and pieeprom.sig
+	  with R59's settings onto the boot partition (R83).
+
+	  https://github.com/raspberrypi/rpi-eeprom

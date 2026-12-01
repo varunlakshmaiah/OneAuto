@@ -1,0 +1,9 @@
+//! The screen: direct KMS with the video under the UI (spec 7.2), and the thread that drives it.
+
+pub mod geometry;
+mod kms;
+pub mod mode;
+pub mod run;
+
+pub use kms::{CommitError, Display, PlaneCaps, VBLANK_TIMEOUT, arrow_argb, copy_i420_to_nv12, cursor_plane};
+pub(crate) use kms::poll_readable;

@@ -1,0 +1,22 @@
+[package]
+name = "oneauto-can"
+description = "OneAuto's vehicle networks: SocketCAN (the car's buses listen-only), DBC decoding, the sniffer, the private sensor bus, the canbox reader, and their simulator"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# The frames, the parsers, the decoding and the simulator are pure std; the channel names are oneauto-sensors'. The
+# process (src/bin) is Linux only: SocketCAN raw sockets through libc, rustix's termios for the canbox's UART, the sandbox.
+[dependencies]
+oneauto-sensors = { path = "../oneauto-sensors" }
+oneauto-data = { path = "../oneauto-data" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["fs", "termios"] }
+libc = "0.2"
+
+[[bin]]
+name = "oneauto-can"
+path = "src/bin/oneauto-can.rs"

@@ -1,0 +1,25 @@
+[package]
+name = "oneauto-net"
+description = "Wi-Fi internet for OneAuto (N-1): the network helper (oneauto-net, uid net), its radio policy and state machine, and the HTTPS client every feature shares"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Pure std for the policy, the machine and the parsers; the saved networks through oneauto-data's capped, no-follow
+# reads; rustls (already in the tree for Android Auto's TLS, same features) for https.rs.
+[dependencies]
+oneauto-data = { path = "../oneauto-data" }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+log = "0.4"
+# HMAC-SHA256 for each network's own MAC address (lib.rs net_mac); already in the tree for rustls.
+ring = "0.17"
+rustix = { version = "1", features = ["fs", "event", "net", "process"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[[bin]]
+name = "oneauto-net"
+path = "src/bin/oneauto-net.rs"

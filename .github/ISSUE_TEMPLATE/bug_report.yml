@@ -1,0 +1,47 @@
+name: Bug report
+description: Something does not work as described
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: OneAuto version
+      description: Settings › System › About, or the release you flashed
+      placeholder: "0.12.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: image
+    attributes:
+      label: Image
+      options: [dev image, car image, built from source]
+    validations:
+      required: true
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Hardware
+      description: Pi model and RAM, display and touch, audio device, phone model and Android version, other devices fitted
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Android Auto connection
+      options: [USB cable, wireless, not relevant]
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: A support bundle or the relevant lines of oneauto.log. Remove anything private (locations, network names).
+      render: text

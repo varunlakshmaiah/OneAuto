@@ -1,0 +1,8 @@
+target/
+target-renders/
+secrets/
+captures/
+*.pem
+*.key
+.DS_Store
+dist/

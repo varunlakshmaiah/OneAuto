@@ -1,0 +1,18 @@
+# The dev image's firewall (R121, R127): the car's (nft-car.nft), plus SSH on the AP, SSH and the Mac's DHCP on the
+# USB-C link (oneauto-usb's usb0), and the dev image's other interfaces (eth0) open as they were before M5.
+table inet oneauto {
+	chain input {
+		type filter hook input priority filter; policy drop;
+		iifname "lo" accept
+		ct state established,related accept
+		iifname "wlan0" udp dport 67 accept
+		iifname "wlan0" tcp dport 5277 accept
+		iifname "wlan0" tcp dport 22 accept
+		iifname "usb0" tcp dport 22 accept
+		iifname "usb0" udp dport 67 accept
+		iifname != "wlan0" accept
+	}
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+	}
+}

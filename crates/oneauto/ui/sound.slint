@@ -1,0 +1,498 @@
+// w1-dsp: Settings › Sound's DSP pages, the Equaliser and Speakers (ui::sound has their model). Tall pages, as
+// Settings is: no bottom bar. Every slider is one target, its whole column or row; the knob's line reaches each.
+// fx-dsp: a slider follows a drag and a double tap puts it back to its default; the Equaliser draws its response
+// above the sliders, has an advanced view one step away (a band's frequency, gain, Q and type, and the preamp), and
+// Presets and Reset panels; Speakers has a Reset panel. The keyboard names a preset.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId, SettingRow, DspSlider, DspChoice, DspCol } from "types.slint";
+import { Panel, Label, Btn, Stepper } from "parts.slint";
+import { EntryField, KeyCap, Keyboard } from "keyboard.slint";
+
+// A slider: a press or a drag anywhere on it sets the value under the finger (`slide`, 0 at the bottom or left, 1 at
+// the top or right); a double tap is `zero`, its default. The knob's focus outlines it; pushed, the knob holds it and
+// its thumb turns the accent, as it does under a finger. `centre` fills from the middle (a band's 0 dB), else from
+// the start. `active` dims it while the DSP is off. `grabbed` says when a finger takes it and lets it go.
+component Slider inherits Panel {
+    in property <DspSlider> s;
+    in property <bool> vertical;
+    in property <bool> centre;
+    in property <bool> active: true;
+    callback slide(float);
+    callback zero();
+    callback grabbed(bool);
+    small: true;
+    fill: touch.pressed ? Theme.pressed : Theme.raised;
+    property <length> head: 26px * Theme.u;
+    property <length> foot: 24px * Theme.u;
+    property <length> inset: 14px * Theme.u;
+    property <length> bar: 6px * Theme.u;
+    property <bool> lit: root.s.held || touch.pressed;
+    property <color> ink: root.lit ? Theme.accent : root.active ? Theme.text : Theme.dim;
+    property <color> track-lit: root.active ? Theme.accent : Theme.faint;
+    // The track: down the middle (vertical) or across the foot (horizontal).
+    property <length> t0: root.vertical ? root.head + 6px * Theme.u : root.inset;
+    property <length> tl: root.vertical ? root.height - root.head - root.foot - 12px * Theme.u : root.width - root.inset * 2;
+    property <float> from: root.centre ? 0.5 : 0;
+    // The thumb's centre along the track, from its start (the bottom when vertical).
+    property <length> at: root.tl * root.s.pos;
+    if root.vertical: Text {
+        x: 2px * Theme.u;
+        y: 4px * Theme.u;
+        width: root.width - 4px * Theme.u;
+        height: root.head - 4px * Theme.u;
+        text: root.s.value;
+        color: root.ink;
+        font-family: Theme.data-font;
+        font-size: Theme.t-s;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.vertical: Label {
+        x: 2px * Theme.u;
+        y: root.height - root.foot - 2px * Theme.u;
+        width: root.width - 4px * Theme.u;
+        height: root.foot;
+        text: root.s.caption;
+        color: root.lit ? Theme.accent : Theme.dim;
+        font-size: Theme.t-s;
+        horizontal-alignment: center;
+    }
+    if !root.vertical: Label {
+        x: root.inset;
+        y: 6px * Theme.u;
+        width: root.width * 50%;
+        height: root.height * 40%;
+        text: Theme.race ? root.s.caption.to-uppercase() : root.s.caption;
+        color: Theme.dim;
+        font-size: Theme.t-s;
+    }
+    if !root.vertical: Text {
+        x: root.width * 40%;
+        y: 6px * Theme.u;
+        width: root.width * 60% - root.inset;
+        height: root.height * 40%;
+        text: root.s.value;
+        color: root.ink;
+        font-family: Theme.data-font;
+        font-size: Theme.t-m;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    // The track, and its fill from `from` to the value.
+    Rectangle {
+        x: root.vertical ? (root.width - root.bar) / 2 : root.t0;
+        y: root.vertical ? root.t0 : root.height * 70% - root.bar / 2;
+        width: root.vertical ? root.bar : root.tl;
+        height: root.vertical ? root.tl : root.bar;
+        background: Theme.off;
+        border-radius: root.bar / 2;
+    }
+    Rectangle {
+        property <float> lo: min(root.from, root.s.pos);
+        property <float> hi: max(root.from, root.s.pos);
+        x: root.vertical ? (root.width - root.bar) / 2 : root.t0 + root.tl * self.lo;
+        y: root.vertical ? root.t0 + root.tl * (1 - self.hi) : root.height * 70% - root.bar / 2;
+        width: root.vertical ? root.bar : root.tl * (self.hi - self.lo);
+        height: root.vertical ? root.tl * (self.hi - self.lo) : root.bar;
+        background: root.track-lit;
+        border-radius: root.bar / 2;
+    }
+    if root.centre: Rectangle {
+        x: root.vertical ? (root.width - self.width) / 2 : root.t0 + root.tl / 2 - self.width / 2;
+        y: root.vertical ? root.t0 + root.tl / 2 - self.height / 2 : root.height * 70% - self.height / 2;
+        width: root.vertical ? root.bar * 3 : max(1px, 2px * Theme.u);
+        height: root.vertical ? max(1px, 2px * Theme.u) : root.bar * 3;
+        background: Theme.faint;
+    }
+    // The thumb.
+    Rectangle {
+        property <length> long: root.vertical ? min(root.width * 60%, 40px * Theme.u) : 12px * Theme.u;
+        property <length> short: root.vertical ? 12px * Theme.u : min(root.height * 40%, 30px * Theme.u);
+        x: root.vertical ? (root.width - self.long) / 2 : root.t0 + root.at - self.long / 2;
+        y: root.vertical ? root.t0 + root.tl - root.at - self.short / 2 : root.height * 70% - self.short / 2;
+        width: self.long;
+        height: self.short;
+        background: root.lit ? Theme.accent : root.active ? Theme.text : Theme.dim;
+        border-radius: Theme.race ? 0px : 4px * Theme.u;
+    }
+    touch := TouchArea {
+        pure function f() -> float {
+            return root.vertical ? 1 - (self.mouse-y - root.t0) / root.tl : (self.mouse-x - root.t0) / root.tl;
+        }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.grabbed(true);
+                root.slide(clamp(self.f(), 0, 1));
+            }
+            if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                root.grabbed(false);
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.slide(clamp(self.f(), 0, 1));
+            }
+        }
+        double-clicked => { root.zero(); }
+    }
+}
+
+// The Equaliser's response, ±18 dB, an octave a slider's width across (so each band's centre is over its slider):
+// the line, a light fill to it from 0 dB, the grid at 6 dB, and the band edited (`mark`, across, -1 for none). The
+// peak's level top right (the clip warning in the warning colour); top left, the value a finger is dragging.
+component Curve inherits Panel {
+    in property <[DspCol]> cols;
+    in property <float> mark: -1;
+    in property <string> peak;
+    in property <bool> clips;
+    in property <string> callout;
+    in property <bool> active;
+    small: true;
+    property <length> pad: 6px * Theme.u;
+    property <length> gh: root.height - root.pad * 2;
+    property <length> cw: root.width / max(1, root.cols.length);
+    property <length> t: max(2px, 2px * Theme.u);
+    property <color> ink: root.active ? Theme.accent : Theme.dim;
+    for g in [-12, -6, 0, 6, 12]: Rectangle {
+        x: 0;
+        y: root.pad + root.gh * (18 - g) / 36;
+        width: root.width;
+        height: max(1px, 1px * Theme.u);
+        background: g == 0 ? Theme.off : Theme.line;
+    }
+    for c[i] in root.cols: Rectangle {
+        x: i * root.cw;
+        y: root.pad + root.gh * (1 - max(c.fill, 0.5));
+        width: root.cw + 1px;
+        height: root.gh * abs(c.fill - 0.5);
+        background: root.ink.transparentize(82%);
+    }
+    for c[i] in root.cols: Rectangle {
+        x: i * root.cw;
+        y: root.pad + root.gh * (1 - c.hi) - root.t / 2;
+        width: root.cw + 1px;
+        height: root.gh * (c.hi - c.lo) + root.t;
+        background: root.ink;
+    }
+    if root.mark >= 0: Rectangle {
+        x: root.width * root.mark - root.t / 2;
+        y: root.pad;
+        width: root.t;
+        height: root.gh;
+        background: Theme.text.transparentize(50%);
+    }
+    // Where 100 Hz, 1 kHz and 10 kHz fall: log2(f / 31.25) + 0.5 octaves of the ten.
+    for f[i] in [{ at: 0.218, name: "100" }, { at: 0.55, name: "1k" }, { at: 0.882, name: "10k" }]: Text {
+        x: root.width * f.at - 30px * Theme.u;
+        y: root.height - self.height;
+        width: 60px * Theme.u;
+        height: 16px * Theme.u;
+        text: f.name;
+        color: Theme.faint;
+        font-size: Theme.t-xs;
+        horizontal-alignment: center;
+    }
+    Text {
+        x: 6px * Theme.u;
+        y: 0;
+        width: root.width * 50%;
+        height: root.gh * 0.4;
+        text: root.callout;
+        color: Theme.accent;
+        font-family: Theme.data-font;
+        font-weight: Theme.head-weight;
+        font-size: min(Theme.t-l, root.height / 3);
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        x: root.width * 45%;
+        y: 0;
+        width: root.width * 55% - 8px * Theme.u;
+        height: root.gh * 0.3;
+        text: root.peak;
+        color: root.clips ? Theme.warn : Theme.faint;
+        font-size: Theme.t-xs;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// A DSP page's panel over it: its title and its choices top to bottom, each a button saying what it does; Cancel is
+// one of them. Nothing under it takes a tap.
+component ChoicePanel inherits Rectangle {
+    in property <string> title;
+    in property <[DspChoice]> choices;
+    in property <ButtonId> focused;
+    callback clicked(ButtonId);
+    background: Theme.ground;
+    TouchArea { }
+    property <length> g: 6px * Theme.u;
+    property <length> title-h: Theme.tap * 0.7;
+    property <length> bh: min(Theme.tap * 1.2, (root.height - root.title-h - root.g * root.choices.length) / max(1, root.choices.length));
+    Text {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.title-h;
+        text: root.title;
+        color: Theme.text;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-l;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    for c[i] in root.choices: Btn {
+        x: root.width * 15%;
+        y: root.title-h + root.g + i * (root.bh + root.g);
+        width: root.width * 70%;
+        height: root.bh;
+        label: c.label;
+        note: c.note;
+        focused: root.focused == c.id;
+        clicked => { root.clicked(c.id); }
+    }
+}
+
+// The Equaliser. Simple: Back, the preset (a step left or right: Flat, Bass, Vocal, Night, then the user's own),
+// Presets (save as, rename, delete), Reset (flat, or the shipped equaliser) and Advanced; the response; the ten bands'
+// gains, each a slider with its value over it and its centre under it. Advanced (`detail`): Back to the bands, the
+// band edited (a step for the next), its filter type (the outer bands: shelf or peak), 0 dB, Reset; the response with
+// the band marked; its frequency, gain and Q, and the preamp. While a name is typed: the field and the keyboard.
+export component EqualiserPage inherits Rectangle {
+    in property <[DspSlider]> sliders;
+    in property <SettingRow> preset;
+    in property <bool> active;
+    in property <ButtonId> focused;
+    in property <int> focused-row;
+    in property <bool> detail;
+    in property <SettingRow> band;
+    in property <SettingRow> kind;
+    in property <[DspCol]> curve;
+    in property <float> mark: -1;
+    in property <string> peak;
+    in property <bool> clips;
+    in property <string> panel-title;
+    in property <[DspChoice]> choices;
+    in property <bool> typing;
+    in property <string> entry-text;
+    in property <string> entry-placeholder;
+    in property <[KeyCap]> kb-keys;
+    in property <int> kb-focus: -1;
+    callback clicked(ButtonId);
+    callback step-setting(ButtonId, int);
+    callback slide(int, float);
+    callback zero(int);
+    callback key-pressed(int);
+    property <length> g: Theme.gap;
+    property <length> s: 4px * Theme.u;
+    property <length> top-h: Theme.tap;
+    property <length> back-w: max(Theme.tap * 1.5, root.width * 15%);
+    property <length> rest: root.width - root.back-w - root.g * 4;
+    property <length> x1: root.back-w + root.g;
+    property <length> w1: root.rest * (root.detail ? 40% : 46%);
+    property <length> wb: (root.rest - root.w1) / 3;
+    property <length> curve-y: root.top-h + root.g;
+    property <length> curve-h: max(Theme.tap, root.height * 20%);
+    property <length> body-y: root.curve-y + root.curve-h + root.g;
+    property <length> body-h: root.height - root.body-y;
+    property <length> col-w: (root.width - root.s * (root.sliders.length - 1)) / max(1, root.sliders.length);
+    property <length> cell-w: (root.width - root.g) / 2;
+    property <length> cell-h: (root.body-h - root.s) / 2;
+    // The slider a finger holds, for the callout (-1: none).
+    property <int> dragging: -1;
+    property <bool> panel: root.choices.length > 0;
+    Btn {
+        x: 0;
+        y: 0;
+        width: root.back-w;
+        height: root.top-h;
+        label: "Back";
+        icon: Icons.back;
+        focused: root.focused == ButtonId.back;
+        clicked => { root.clicked(ButtonId.back); }
+    }
+    if root.typing: EntryField {
+        x: root.x1;
+        y: 0;
+        width: root.width - root.x1;
+        height: root.top-h;
+        text: root.entry-text;
+        placeholder: root.entry-placeholder;
+        typing: true;
+        focused: root.focused == ButtonId.entry;
+    }
+    if !root.typing && !root.detail: Stepper {
+        x: root.x1;
+        y: 0;
+        width: root.w1;
+        height: root.top-h;
+        setting: root.preset;
+        focused: root.focused == ButtonId.preset;
+        step(by) => { root.step-setting(ButtonId.preset, by); }
+    }
+    if !root.typing && root.detail: Stepper {
+        x: root.x1;
+        y: 0;
+        width: root.w1;
+        height: root.top-h;
+        setting: root.band;
+        focused: root.focused == ButtonId.eq-band;
+        step(by) => { root.clicked(by < 0 ? ButtonId.eq-prev : ButtonId.eq-next); }
+    }
+    for b[i] in root.detail
+        ? [{ id: ButtonId.eq-type, label: "" }, { id: ButtonId.eq-zero, label: "0 dB" }, { id: ButtonId.dsp-reset, label: "Reset" }]
+        : [{ id: ButtonId.eq-presets, label: "Presets" }, { id: ButtonId.dsp-reset, label: "Reset" }, { id: ButtonId.eq-advanced, label: "Advanced" }]: Rectangle {
+        x: root.x1 + root.w1 + root.g + i * (root.wb + root.g);
+        y: 0;
+        width: root.wb;
+        height: root.top-h;
+        visible: !root.typing;
+        if b.id == ButtonId.eq-type: Stepper {
+            width: parent.width;
+            height: parent.height;
+            setting: root.kind;
+            focused: root.focused == ButtonId.eq-type;
+            step(by) => { root.step-setting(ButtonId.eq-type, by); }
+        }
+        if b.id != ButtonId.eq-type: Btn {
+            width: parent.width;
+            height: parent.height;
+            label: b.label;
+            focused: root.focused == b.id;
+            clicked => { root.clicked(b.id); }
+        }
+    }
+    Curve {
+        x: 0;
+        y: root.curve-y;
+        width: root.width;
+        height: root.curve-h;
+        cols: root.curve;
+        mark: root.mark;
+        peak: root.peak;
+        clips: root.clips;
+        active: root.active;
+        callout: root.dragging >= 0 && root.dragging < root.sliders.length
+            ? root.sliders[root.dragging].caption + (root.detail ? ": " : " Hz: ") + root.sliders[root.dragging].value : "";
+    }
+    for sl[i] in root.sliders: Slider {
+        x: root.detail ? Math.mod(i, 2) * (root.cell-w + root.g) : i * (root.col-w + root.s);
+        y: root.detail ? root.body-y + Math.floor(i / 2) * (root.cell-h + root.s) : root.body-y;
+        width: root.detail ? root.cell-w : root.col-w;
+        height: root.detail ? root.cell-h : root.body-h;
+        visible: !root.typing;
+        s: sl;
+        vertical: !root.detail;
+        centre: !root.detail || i == 1;
+        active: root.active;
+        focused: root.focused == ButtonId.row && root.focused-row == i;
+        slide(f) => { root.slide(i, f); }
+        zero => { root.zero(i); }
+        grabbed(on) => { root.dragging = on ? i : -1; }
+    }
+    if root.typing: Keyboard {
+        y: root.height - root.top-h * 4;
+        width: root.width;
+        height: root.top-h * 4;
+        key-height: root.top-h;
+        keys: root.kb-keys;
+        focused-key: root.kb-focus;
+        pressed(i) => { root.key-pressed(i); }
+    }
+    if root.panel: ChoicePanel {
+        width: root.width;
+        height: root.height;
+        title: root.panel-title;
+        choices: root.choices;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+}
+
+// Speakers: each channel's level, distance (time alignment: delay the nearer speaker by how much nearer it is) and its
+// crossover's high-pass and low-pass (off at the slider's far end), Left in the left column and Right in the right.
+// fx-dsp: Reset opens a panel: the levels, the distances, the crossovers, or all of them.
+export component SpeakersPage inherits Rectangle {
+    in property <[DspSlider]> sliders;
+    in property <bool> active;
+    in property <ButtonId> focused;
+    in property <int> focused-row;
+    in property <string> panel-title;
+    in property <[DspChoice]> choices;
+    callback clicked(ButtonId);
+    callback slide(int, float);
+    callback zero(int);
+    property <length> g: Theme.gap;
+    property <length> s: 4px * Theme.u;
+    property <length> top-h: Theme.tap;
+    property <length> back-w: max(Theme.tap * 1.5, root.width * 15%);
+    property <length> reset-w: max(Theme.tap * 1.5, root.width * 15%);
+    property <length> head: 24px * Theme.u;
+    property <length> cw: (root.width - root.g) / 2;
+    property <length> y0: root.top-h + root.g + root.head + root.s;
+    property <length> sh: (root.height - root.y0 - root.s * 3) / 4;
+    Btn {
+        x: 0;
+        y: 0;
+        width: root.back-w;
+        height: root.top-h;
+        label: "Back";
+        icon: Icons.back;
+        focused: root.focused == ButtonId.back;
+        clicked => { root.clicked(ButtonId.back); }
+    }
+    Text {
+        x: root.back-w + root.g * 2;
+        y: 0;
+        width: root.width - root.back-w - root.reset-w - root.g * 4;
+        height: root.top-h;
+        text: "Distance delays a speaker: set the nearer one to how much nearer it is to you.";
+        color: Theme.faint;
+        font-size: Theme.t-s;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Btn {
+        x: root.width - root.reset-w;
+        y: 0;
+        width: root.reset-w;
+        height: root.top-h;
+        label: "Reset";
+        focused: root.focused == ButtonId.dsp-reset;
+        clicked => { root.clicked(ButtonId.dsp-reset); }
+    }
+    for name[c] in ["Left", "Right"]: Label {
+        x: c * (root.cw + root.g) + 6px * Theme.u;
+        y: root.top-h + root.g;
+        width: root.cw - 12px * Theme.u;
+        height: root.head;
+        text: name.to-uppercase();
+    }
+    for sl[i] in root.sliders: Slider {
+        x: Math.floor(i / 4) * (root.cw + root.g);
+        y: root.y0 + Math.mod(i, 4) * (root.sh + root.s);
+        width: root.cw;
+        height: root.sh;
+        s: sl;
+        active: root.active;
+        focused: root.focused == ButtonId.row && root.focused-row == i;
+        slide(f) => { root.slide(i, f); }
+        zero => { root.zero(i); }
+    }
+    if root.choices.length > 0: ChoicePanel {
+        width: root.width;
+        height: root.height;
+        title: root.panel-title;
+        choices: root.choices;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+}

@@ -1,0 +1,53 @@
+#!/bin/sh
+# Dev image only (post-build.sh installs it as /usr/sbin/oneauto-usb; the one late-module loader, oneauto-modules,
+# starts it once, as root): the USB-C port as a USB network adapter (CDC NCM, which macOS, Linux and Windows 11 drive
+# with no driver), so one cable from a Mac gives the Pi both power and SSH. Load tier 2: the loader starts it after
+# OneAuto's ui-up (or its 30 s without one), once the late modules are in and module loading is locked, so the first
+# frame never waits for it; the gadget's modules (modules.dev) are the loader's too, loaded only when config.txt put
+# the port in device mode (dtoverlay=dwc2, config-dev.txt), as this checks too. It makes the gadget in configfs, gives
+# the link 10.55.0.1/30, and runs udhcpd on that link only: the Mac gets 10.55.0.2, with no route or DNS, so its own network
+# stays its default. dropbear listens on every address, so SSH is root@10.55.0.1. The address goes to Diagnostics'
+# "ip:" line (/run/oneauto-ip), beside Wi-Fi's.
+kmsg=/dev/kmsg run=/run sys=/sys dt=/proc/device-tree mounts=/proc/mounts
+d=$run/oneauto-usb ipfile=$run/oneauto-ip cfs=$sys/kernel/config g=$sys/kernel/config/usb_gadget/oneauto
+pi=10.55.0.1 mac=10.55.0.2
+log() { echo "oneauto-usb: $*" >>"$kmsg"; }
+# ipline IFACE [ADDRESS]: IFACE's line of Diagnostics' ip: file set to ADDRESS, or dropped, keeping the others
+# (oneauto-wifi writes wlan0's the same way, under the same lock).
+ipline() {
+  { flock 9; { grep -v "^$1 " "$ipfile" 2>/dev/null; [ -z "${2:-}" ] || echo "$1 $2"; } >"$ipfile.$1"
+    if [ -s "$ipfile.$1" ]; then mv -f "$ipfile.$1" "$ipfile"; else rm -f "$ipfile.$1" "$ipfile"; fi; } 9>"$ipfile.lock"
+}
+
+# The firmware applied dtoverlay=dwc2: the OTG controller's node is on. Without it (QEMU, or the line taken out of
+# config.txt), nothing loads.
+if [ "$(tr -d '\0' <"$dt/soc/usb@7e980000/status" 2>/dev/null)" != okay ]; then
+  log "the USB-C port is not in device mode (no dtoverlay=dwc2 in config.txt): no USB network"
+  exit 0
+fi
+grep -q " $cfs configfs " "$mounts" || mount -t configfs configfs "$cfs" || { log "failed: mounting configfs"; exit 0; }
+# Linux Foundation's multifunction composite gadget ID, with locally administered MACs that stay the same, so the Mac
+# keeps its settings for the link. Already bound (run again by hand): left as it is.
+if [ -z "$(cat "$g/UDC" 2>/dev/null)" ]; then
+  mkdir -p "$g/strings/0x409" "$g/configs/c.1/strings/0x409" "$g/functions/ncm.usb0"
+  echo 0x1d6b >"$g/idVendor" && echo 0x0104 >"$g/idProduct" && echo 0x0200 >"$g/bcdUSB"
+  echo OneAuto >"$g/strings/0x409/manufacturer" && echo 'OneAuto dev' >"$g/strings/0x409/product"
+  echo NCM >"$g/configs/c.1/strings/0x409/configuration" && echo 500 >"$g/configs/c.1/MaxPower"
+  echo 02:4f:41:00:00:01 >"$g/functions/ncm.usb0/dev_addr" && echo 02:4f:41:00:00:02 >"$g/functions/ncm.usb0/host_addr"
+  [ -e "$g/configs/c.1/ncm.usb0" ] || ln -s "$g/functions/ncm.usb0" "$g/configs/c.1/ncm.usb0"
+  udc=
+  for u in "$sys"/class/udc/*; do [ -e "$u" ] && { udc=${u##*/}; break; }; done
+  [ -n "$udc" ] || { log "no USB device controller (dwc2 did not bind): no USB network"; exit 0; }
+  echo "$udc" >"$g/UDC" || { log "failed: binding the gadget to $udc"; exit 0; }
+fi
+ifn=$(cat "$g/functions/ncm.usb0/ifname" 2>/dev/null)
+case $ifn in usb[0-9]*) ;; *) ifn=usb0 ;; esac
+{ ip addr flush dev "$ifn" && ip addr add "$pi/30" dev "$ifn" && ip link set "$ifn" up; } ||
+  { log "failed: setting up $ifn"; exit 0; }
+ipline "$ifn" "$pi"
+[ -d "$d" ] || mkdir -m 0700 "$d"
+# Its own lease and pid files, apart from the AP's udhcpd on wlan0 (M5).
+printf 'interface %s\nstart %s\nend %s\nmax_leases 1\nlease_file %s/udhcpd.leases\npidfile %s/udhcpd.pid\noption subnet 255.255.255.252\n' \
+  "$ifn" "$mac" "$mac" "$d" "$d" >"$d/udhcpd.conf"
+log "$ifn has $pi; a Mac on the USB-C cable gets $mac (ssh root@$pi)"
+exec udhcpd -f "$d/udhcpd.conf" >/dev/null 2>&1

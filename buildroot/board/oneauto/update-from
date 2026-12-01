@@ -1,0 +1,3 @@
+# N-2 (docs/design/ota-design.md §11): the oldest running version a bundle of this build installs over. Raise it when a
+# release relies on a data migration an older version lacks.
+0.1.0

@@ -1,0 +1,31 @@
+# OneAuto dev image (R71): the car defconfig with these lines (tools/br.sh config dev writes the result to
+# /build/out-dev/oneauto_rpi4_dev_defconfig). For the bench only, never for the car.
+BR2_PACKAGE_DROPBEAR=y
+# Ethernet DHCP: BusyBox udhcpc, run by ifup from ifupdown-scripts' /etc/network/interfaces.
+BR2_PACKAGE_IFUPDOWN_SCRIPTS=y
+BR2_SYSTEM_DHCP="eth0"
+# The dev user: key-only SSH (post-build.sh writes $ONEAUTO_DEV_PUBKEY), and group oneauto for the triage tools.
+BR2_ROOTFS_USERS_TABLES="$(BR2_EXTERNAL_ONEAUTO_PATH)/board/oneauto/users.table $(BR2_EXTERNAL_ONEAUTO_PATH)/board/oneauto/users-dev.table"
+# Serial console for triage: root logs in there with no password (physical access only); dropbear stays key-only.
+# The getty is on the kernel console (inittab.dev): ttyS0 on the Pi (R127), ttyAMA0 in QEMU.
+BR2_TARGET_ENABLE_ROOT_LOGIN=y
+BR2_TARGET_GENERIC_GETTY=y
+BR2_TARGET_GENERIC_GETTY_PORT="console"
+# Triage tools: aplay/amixer, evtest, modetest, gst-launch-1.0/gst-inspect-1.0.
+BR2_PACKAGE_ALSA_UTILS=y
+BR2_PACKAGE_EVTEST=y
+BR2_PACKAGE_LIBDRM=y
+BR2_PACKAGE_LIBDRM_INSTALL_TESTS=y
+BR2_PACKAGE_GSTREAMER1_INSTALL_TOOLS=y
+# The Wi-Fi client (no Ethernet needed): the car's brcmfmac module, firmware, regulatory database and (N-1)
+# wpa_supplicant, plus packet sockets for udhcpc (linux-dev.fragment). oneauto-wifi (post-build.sh) joins the network in
+# wifi.txt on p1. The car image has the AP instead, and no client (R127).
+BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_ONEAUTO_PATH)/board/oneauto/linux.fragment $(BR2_EXTERNAL_ONEAUTO_PATH)/board/oneauto/linux-dev.fragment"
+# Bluetooth triage: bluetoothctl and btmon.
+BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y
+BR2_PACKAGE_BLUEZ5_UTILS_MONITOR=y
+# oneauto-wifi's iw (R104: "iw reg reload", power save off at each join, and the scan list that tells "not found" from
+# "WPA3-only"; this wpa_supplicant has no SAE) is the car's now, for the AP (oneauto-wireless).
+# post-image.sh adds console=ttyS0,115200 to cmdline.txt and enable_uart=1 to config.txt (R127); the post-build
+# script gets it too.
+BR2_ROOTFS_POST_SCRIPT_ARGS="dev"

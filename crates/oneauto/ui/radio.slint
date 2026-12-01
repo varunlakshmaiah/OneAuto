@@ -1,0 +1,230 @@
+// f-radio: the Radio page (Media › Radio; ui/radio.rs). Left: the band, Scan and Back; the frequency, the station's
+// name and text, its signal and stereo; seek, play and Save. Right: the presets or the stations a scan found, and
+// their editing (rename with the keyboard, move, delete). Every value comes from Rust, already formatted. A theme
+// changes the look (Theme's tokens), never this layout; every button is a 64 px target at 800x480.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId } from "types.slint";
+import { Panel, Label, Btn } from "parts.slint";
+import { RowList, MediaRow } from "media.slint";
+import { Keyboard, KeyCap, EntryField } from "keyboard.slint";
+
+export global RadioData {
+    in property <string> freq: "98.3";
+    in property <string> unit: "MHz";
+    in property <string> band: "FM";
+    in property <string> name;
+    in property <string> text;
+    in property <string> pty;
+    // 0 to 5 bars; -1: no signal reading.
+    in property <int> bars: -1;
+    in property <string> signal;
+    in property <bool> stereo;
+    in property <bool> playing;
+    // Live radio: how far behind (or paused), and the recording's time ("" none).
+    in property <string> shift;
+    in property <string> recording;
+    // The line under the station: scanning, the radio's state, why there is no radio.
+    in property <string> note;
+    in property <bool> warn;
+    // The list: its title (Presets, Stations), its rows, the text when empty; the edit mode and its selection.
+    in property <string> list-title: "Presets";
+    in property <[MediaRow]> rows;
+    in property <string> empty;
+    in property <bool> edit;
+    in property <bool> selected;
+}
+
+export component RadioPage inherits Rectangle {
+    in property <ButtonId> focused;
+    in property <int> focused-row: -1;
+    in property <bool> typing;
+    in property <string> entry-text;
+    in property <string> entry-placeholder;
+    in property <[KeyCap]> kb-keys;
+    in property <int> kb-focus: -1;
+    callback clicked(ButtonId);
+    callback row-clicked(int);
+    callback key-pressed(int);
+    property <length> g: Theme.gap;
+    property <length> h: Theme.tap;
+    property <length> left-w: root.width * 0.56;
+    property <length> right-x: root.left-w + root.g;
+    property <length> right-w: root.width - root.right-x;
+    property <length> kb-h: root.h * 4;
+
+    // --- Left: the header row, the station, the controls ---
+    Btn {
+        x: 0;
+        y: 0;
+        width: root.h;
+        height: root.h;
+        icon: Icons.back;
+        focused: root.focused == ButtonId.back;
+        clicked => { root.clicked(ButtonId.back); }
+    }
+    // The band, Scan; live radio's Back 15 s, Live and Record.
+    property <length> head-w: (root.left-w - root.h - root.g) / 5;
+    for b[i] in [ButtonId.radio-band, ButtonId.radio-scan, ButtonId.radio-rewind, ButtonId.radio-live, ButtonId.radio-record]: Btn {
+        x: root.h + root.g + i * root.head-w;
+        y: 0;
+        width: root.head-w - root.g;
+        height: root.h;
+        label: i == 0 ? RadioData.band : i == 1 ? "Scan" : i == 2 ? "-15s" : i == 3 ? "Live" : RadioData.recording != "" ? RadioData.recording : "Rec";
+        on: (i == 3 && RadioData.shift == "") || (i == 4 && RadioData.recording != "");
+        focused: root.focused == b;
+        clicked => { root.clicked(b); }
+    }
+    Panel {
+        x: 0;
+        y: root.h + root.g;
+        width: root.left-w;
+        height: root.height - 2 * (root.h + root.g);
+        property <length> pad: 10px * Theme.u;
+        // The frequency, big, with its unit; the stereo mark and the signal bars on its right.
+        Text {
+            x: parent.pad;
+            y: parent.pad / 2;
+            width: parent.width * 0.62;
+            height: parent.height * 0.42;
+            text: RadioData.freq;
+            color: Theme.text;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: min(self.height * 0.95, self.width / 3.6);
+            vertical-alignment: center;
+        }
+        Label {
+            x: parent.width * 0.62;
+            y: parent.pad;
+            width: parent.width * 0.36 - parent.pad;
+            height: parent.height * 0.14;
+            text: RadioData.unit;
+            horizontal-alignment: right;
+        }
+        Label {
+            x: parent.width * 0.62;
+            y: parent.pad + parent.height * 0.14;
+            width: parent.width * 0.36 - parent.pad;
+            height: parent.height * 0.14;
+            text: RadioData.stereo ? "STEREO" : "MONO";
+            color: RadioData.stereo ? Theme.accent : Theme.faint;
+            horizontal-alignment: right;
+        }
+        // The signal: five bars, lit to the reading.
+        for i in 5: Rectangle {
+            x: parent.width - parent.pad - (5 - i) * parent.height * 0.055;
+            y: parent.pad + parent.height * 0.40 - (i + 1) * parent.height * 0.025;
+            width: parent.height * 0.035;
+            height: (i + 1) * parent.height * 0.025;
+            background: i < RadioData.bars ? Theme.text : Theme.line;
+        }
+        Text {
+            x: parent.pad;
+            y: parent.height * 0.46;
+            width: parent.width - 2 * parent.pad;
+            height: parent.height * 0.2;
+            text: RadioData.name;
+            color: Theme.accent;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: self.height * 0.75;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: parent.pad;
+            y: parent.height * 0.66;
+            width: parent.width - 2 * parent.pad;
+            height: parent.height * 0.2;
+            text: RadioData.text;
+            color: Theme.dim;
+            font-size: Theme.t-s;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+        Text {
+            x: parent.pad;
+            y: parent.height * 0.86;
+            width: parent.width - 2 * parent.pad;
+            height: parent.height * 0.12;
+            text: RadioData.note != "" ? RadioData.note : RadioData.shift != "" ? RadioData.shift : RadioData.pty + (RadioData.pty != "" && RadioData.signal != "" ? " · " : "") + RadioData.signal;
+            color: RadioData.warn ? Theme.warn : Theme.faint;
+            font-size: Theme.t-xs;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+    // Seek down, play/pause, seek up, Save.
+    for b[i] in [ButtonId.radio-seek-down, ButtonId.radio-play, ButtonId.radio-seek-up, ButtonId.radio-save]: Btn {
+        x: i * (root.left-w + root.g) / 4;
+        y: root.height - root.h;
+        width: (root.left-w + root.g) / 4 - root.g;
+        height: root.h;
+        icon: i == 0 ? Icons.prev : i == 2 ? Icons.next : i == 1 ? (RadioData.playing ? Icons.pause : Icons.play) : Icons.plus;
+        primary: i == 1;
+        focused: root.focused == b;
+        clicked => { root.clicked(b); }
+    }
+
+    // --- Right: the list and its header ---
+    // The list's switch, Edit, and Tools (the spectrum and the calibration).
+    for b[i] in [ButtonId.radio-list, ButtonId.radio-edit, ButtonId.radio-tools]: Btn {
+        visible: !RadioData.edit;
+        x: root.right-x + (i == 0 ? 0 : i == 1 ? 0.42 : 0.71) * (root.right-w + root.g);
+        y: 0;
+        width: (i == 0 ? 0.42 : 0.29) * (root.right-w + root.g) - root.g;
+        height: root.h;
+        label: i == 0 ? RadioData.list-title : i == 1 ? "Edit" : "Tools";
+        focused: root.focused == b;
+        clicked => { if !RadioData.edit { root.clicked(b); } }
+    }
+    // Editing: the selected preset's name, its place, Delete; Done ends it.
+    for b[i] in [ButtonId.radio-rename, ButtonId.radio-up, ButtonId.radio-down, ButtonId.radio-delete, ButtonId.radio-done]: Btn {
+        visible: RadioData.edit;
+        x: root.right-x + i * (root.right-w + root.g) / 5;
+        y: 0;
+        width: (root.right-w + root.g) / 5 - root.g;
+        height: root.h;
+        label: i == 0 ? "Name" : i == 1 ? "Up" : i == 2 ? "Down" : i == 3 ? "Del" : "OK";
+        focused: root.focused == b;
+        clicked => { if RadioData.edit { root.clicked(b); } }
+    }
+    RowList {
+        x: root.right-x;
+        y: root.h + root.g;
+        width: root.right-w;
+        height: root.height - root.h - root.g;
+        rows: RadioData.rows;
+        row-height: root.h;
+        focused-row: root.focused == ButtonId.row ? root.focused-row : -1;
+        empty: RadioData.empty;
+        clicked(i) => { root.row-clicked(i); }
+    }
+
+    // Renaming a preset: the field and the keyboard over the page.
+    if root.typing: Rectangle {
+        background: Theme.ground;
+        TouchArea { }
+        EntryField {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.h;
+            text: root.entry-text;
+            placeholder: root.entry-placeholder;
+            typing: true;
+            focused: false;
+        }
+        Keyboard {
+            y: root.height - root.kb-h;
+            width: root.width;
+            height: root.kb-h;
+            key-height: root.h;
+            keys: root.kb-keys;
+            focused-key: root.kb-focus;
+            pressed(i) => { root.key-pressed(i); }
+        }
+    }
+}

@@ -1,0 +1,22 @@
+[package]
+name = "oneauto-sensors"
+description = "OneAuto's cheap sensors: the normalised channels, the drive simulator, and the sensor process (IMU, GNSS, 1-Wire temperature, TPMS over rtl_433)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# The channels, parsers, filters and the simulator are pure std; serde_json reads rtl_433's JSON lines (untrusted,
+# bounded). The process (src/bin) is Linux only: rustix's termios for the GNSS UART, libc's I2C ioctl, the sandbox.
+[dependencies]
+serde_json = "1"
+oneauto-data = { path = "../oneauto-data" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["fs", "termios", "event"] }
+libc = "0.2"
+
+[[bin]]
+name = "oneauto-sensors"
+path = "src/bin/oneauto-sensors.rs"

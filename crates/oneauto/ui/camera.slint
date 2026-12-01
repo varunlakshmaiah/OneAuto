@@ -1,0 +1,75 @@
+// f-install: the reverse camera (src/ui/camera.rs). Full screen and transparent over the video plane, as the Video
+// screen is: the picture is the plane's; this page draws the static guide lines and a small header. The call panel
+// and the alerts are app.slint's and stay above it.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId } from "types.slint";
+import { Btn } from "parts.slint";
+
+// One guide mark in screen fractions (oneauto_camera::Mark): 0 red (nearest), 1 yellow, 2 green.
+export struct GuideMark { x: float, y: float, w: float, h: float, level: int }
+
+export component CameraPage inherits Rectangle {
+    in property <[GuideMark]> marks;
+    // "Reverse" or "Camera", and a problem to say over the picture ("" none: "No picture from the camera").
+    in property <string> title;
+    in property <string> note;
+    in property <ButtonId> focused;
+    callback clicked(ButtonId);
+    property <length> pad: Theme.pad * 2;
+    for m in root.marks: Rectangle {
+        x: root.width * m.x;
+        y: root.height * m.y;
+        width: max(2px, root.width * m.w);
+        height: max(2px, root.height * m.h);
+        background: m.level == 0 ? #e53935 : m.level == 1 ? #fdd835 : #43a047;
+        border-radius: 1px;
+    }
+    Rectangle {
+        y: 0;
+        height: root.pad * 2 + Theme.tap;
+        background: @linear-gradient(180deg, #000000a0 0%, #00000000 100%);
+    }
+    Btn {
+        x: root.pad;
+        y: root.pad;
+        width: root.width * 17%;
+        height: Theme.tap;
+        label: "Back";
+        icon: Icons.back;
+        focused: root.focused == ButtonId.back;
+        clicked => { root.clicked(ButtonId.back); }
+    }
+    Text {
+        x: root.pad * 2 + root.width * 17%;
+        y: root.pad;
+        width: root.width - self.x - root.pad;
+        height: Theme.tap;
+        text: root.title;
+        color: white;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-l;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.note != "": Rectangle {
+        x: root.width * 15%;
+        y: root.height * 40%;
+        width: root.width * 70%;
+        height: Theme.tap * 1.5;
+        background: #000000c0;
+        border-radius: Theme.radius-s;
+        Text {
+            x: Theme.pad;
+            width: parent.width - Theme.pad * 2;
+            height: 100%;
+            text: root.note;
+            color: Theme.warn;
+            font-size: Theme.t-m;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}

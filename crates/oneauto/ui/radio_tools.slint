@@ -1,0 +1,96 @@
+// f-radio: the radio's tools (Radio › Tools; ui/radio.rs): the spectrum and its waterfall (an image Rust draws), moved
+// a megahertz at a time and tuned to its strongest station; and the calibration wizard (docs/design/radio-design.md §7):
+// Calibrate runs the noise sweep, FM's gain steps and the frequency correction; Save keeps the gains and the correction
+// as the radio's settings. Its lines on the right: the noise floor by band (the radio's health), each gain's result.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId } from "types.slint";
+import { Panel, Label, Btn } from "parts.slint";
+import { RowList, MediaRow } from "media.slint";
+
+export global ToolsData {
+    in property <image> picture;
+    in property <string> centre;
+    in property <string> note;
+    in property <[MediaRow]> rows;
+    in property <bool> calibrating;
+    in property <bool> can-save;
+}
+
+export component ToolsPage inherits Rectangle {
+    in property <ButtonId> focused;
+    in property <int> focused-row: -1;
+    callback clicked(ButtonId);
+    callback row-clicked(int);
+    property <length> g: Theme.gap;
+    property <length> h: Theme.tap;
+    property <length> left-w: root.width * 0.62;
+    property <length> right-x: root.left-w + root.g;
+    property <length> right-w: root.width - root.right-x;
+    for b[i] in [ButtonId.back, ButtonId.spec-down, ButtonId.spec-up, ButtonId.spec-tune]: Btn {
+        x: i * (root.left-w + root.g) / 4;
+        y: 0;
+        width: (root.left-w + root.g) / 4 - root.g;
+        height: root.h;
+        icon: i == 0 ? Icons.back : i == 1 ? Icons.prev : i == 2 ? Icons.next : Icons.check;
+        focused: root.focused == b;
+        clicked => { root.clicked(b); }
+    }
+    Panel {
+        x: 0;
+        y: root.h + root.g;
+        width: root.left-w;
+        height: root.height - root.h - root.g;
+        Image {
+            x: 4px;
+            y: 4px;
+            width: parent.width - 8px;
+            height: parent.height - 8px - Theme.t-s * 1.6;
+            source: ToolsData.picture;
+            image-fit: fill;
+            image-rendering: pixelated;
+        }
+        Text {
+            x: 8px;
+            y: parent.height - Theme.t-s * 1.6 - 4px;
+            width: parent.width - 16px;
+            height: Theme.t-s * 1.6;
+            text: ToolsData.centre + (ToolsData.note != "" ? " · " + ToolsData.note : "");
+            color: Theme.dim;
+            font-size: Theme.t-s;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+    Btn {
+        x: root.right-x;
+        y: 0;
+        width: (root.right-w - root.g) * 0.6;
+        height: root.h;
+        label: ToolsData.calibrating ? "Calibrating" : "Calibrate";
+        primary: !ToolsData.calibrating;
+        focused: root.focused == ButtonId.radio-cal;
+        clicked => { root.clicked(ButtonId.radio-cal); }
+    }
+    Btn {
+        x: root.right-x + (root.right-w - root.g) * 0.6 + root.g;
+        y: 0;
+        width: (root.right-w - root.g) * 0.4;
+        height: root.h;
+        label: "Save";
+        on: ToolsData.can-save;
+        focused: root.focused == ButtonId.radio-cal-save;
+        clicked => { root.clicked(ButtonId.radio-cal-save); }
+    }
+    RowList {
+        x: root.right-x;
+        y: root.h + root.g;
+        width: root.right-w;
+        height: root.height - root.h - root.g;
+        rows: ToolsData.rows;
+        row-height: root.h * 0.75;
+        focused-row: root.focused == ButtonId.row ? root.focused-row : -1;
+        empty: "Calibrate: engine off first, then idling";
+        clicked(i) => { root.row-clicked(i); }
+    }
+}

@@ -1,0 +1,22 @@
+# Buildroot build host (R69, research §5.5): Debian Trixie, arm64 on the Mac or amd64 on an x86_64 server, with Buildroot's host packages, the image tools,
+# QEMU for the smoke test (Task 5) and rustup for the app cross-build (Task 4). Used by tools/br.sh.
+FROM debian:trixie
+# Buildroot's mandatory host packages (manual §2.1); `which` comes from debianutils, which is essential.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      debianutils sed make binutils build-essential diffutils gcc g++ bash patch gzip bzip2 perl tar cpio unzip \
+      rsync file bc findutils gawk wget python3 libncurses-dev git ca-certificates \
+      qemu-system-arm qemu-user fdisk squashfs-tools e2fsprogs dosfstools mtools xz-utils shellcheck \
+    && rm -rf /var/lib/apt/lists/*
+# Not root: GNU autoconf packages Buildroot builds (tar, coreutils) refuse root unless FORCE_UNSAFE_CONFIGURE=1,
+# and Buildroot's own CI image (support/docker/Dockerfile) builds as a user too. A new oneauto-br volume takes
+# /build's owner from the image.
+RUN useradd -m -u 1000 builder && mkdir /build && chown builder:builder /build
+USER builder
+# Task 4 pins the version it builds with; this matches tools/docker/Dockerfile.trixie's stable at the time of M4b.
+ARG RUST_TOOLCHAIN=1.100.0
+RUN wget -qO- https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$RUST_TOOLCHAIN"
+ENV PATH=/home/builder/.cargo/bin:$PATH LC_ALL=C.UTF-8
+# The target's std, for an x86_64 host's true cross-build (already there on arm64). On a Linux host the repo bind mount
+# keeps its owner (root on the server), and git refuses a repo builder doesn't own: build and release read its commit.
+RUN rustup target add aarch64-unknown-linux-gnu && git config --global --add safe.directory '*'
+WORKDIR /build

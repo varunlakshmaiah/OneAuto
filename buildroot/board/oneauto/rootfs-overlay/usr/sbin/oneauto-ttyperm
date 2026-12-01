@@ -1,0 +1,29 @@
+#!/bin/sh
+# mdev's helper for a new ttyACM or ttyUSB node (etc/mdev.conf), as root. drive: a u-blox GNSS receiver (USB vendor 1546)
+# goes to group sensors, the sensor process's. f-mesh: a Meshtastic board by its USB vendor (303a Espressif native USB,
+# 239a Adafruit and nRF52 boards, 2886 Seeed, 1915 Nordic, 10c4 Silicon Labs CP210x) goes to group mesh, the mesh
+# messenger's; a CH340 (1a86) board stays an OBD adapter's, as the chip is common on both. Any other (an OBD adapter)
+# stays group obd's. g-batch 7: the maintainer's role for the port (Settings > Vehicle > Devices) comes first: "mesh" gives
+# it to the mesh messenger, "obd" keeps it the OBD broker's, whatever the vendor. Only the kernel's own sysfs and
+# OneAuto's serial-roles file (read as oneauto) are read, the node's name is mdev's, checked, and nothing is globbed.
+set -f
+case ${MDEV:-} in ttyACM[0-9] | ttyACM[0-9][0-9] | ttyUSB[0-9] | ttyUSB[0-9][0-9]) ;; *) exit 0 ;; esac
+[ "${ACTION:-add}" = add ] || exit 0
+# H1 (security review 0.12.0): only the character device mdev made, never through a link or onto anything else.
+{ [ -c "/dev/$MDEV" ] && [ ! -L "/dev/$MDEV" ]; } || exit 0
+v=
+# ttyACM's device is the interface, whose parent is the USB device; ttyUSB's is one level further down.
+read -r v <"/sys/class/tty/$MDEV/device/../idVendor" 2>/dev/null || read -r v <"/sys/class/tty/$MDEV/device/../../idVendor" 2>/dev/null
+# vehicle::serial_line: "ttyUSB0=mesh ttyACM1=obd", read as oneauto (as oneauto-power reads the hw file), 1 KiB at most,
+# within 2 s; only this port's exact word counts.
+f=/var/lib/oneauto/serial-roles
+if [ -f "$f" ] && [ ! -L "$f" ]; then
+  for w in $(timeout -s KILL 2 setpriv --nnp chpst -u oneauto:oneauto head -c 1024 "$f" 2>/dev/null); do
+    case $w in "$MDEV=mesh") v=mesh ;; "$MDEV=obd") v=obd ;; esac
+  done
+fi
+case $v in
+  1546) chgrp sensors "/dev/$MDEV" && echo "oneauto-ttyperm: $MDEV is a u-blox receiver: the sensor process's" >>/dev/kmsg ;;
+  303a | 239a | 2886 | 1915 | 10c4 | mesh) chgrp mesh "/dev/$MDEV" && echo "oneauto-ttyperm: $MDEV looks like a mesh radio board: the mesh messenger's" >>/dev/kmsg ;;
+esac
+exit 0

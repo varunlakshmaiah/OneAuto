@@ -1,0 +1,115 @@
+// The boot animation (w2-ui-shell, tier 2): it plays over the text splash once the first frame is up and the
+// shell's icons and fonts are in, then fades to black and the shell appears. `t` is the time into it in ms,
+// set by Rust about 30 times a second, so it draws about 24 frames in 0.8 s (R114: Home never waits on it, and any
+// input skips it), and none once it ends.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Glyph, ShiftLights } from "parts.slint";
+
+export component Boot inherits Rectangle {
+    in property <float> t;
+    in property <string> greeting;
+    // The check list: what is up so far.
+    in property <bool> audio;
+    in property <bool> phone;
+    in property <bool> radio;
+    // 0 to 1 from `start` over `len` ms, eased out.
+    pure function ease(start: float, len: float) -> float {
+        return 1 - Math.pow(1 - clamp((root.t - start) / len, 0, 1), 3);
+    }
+    property <length> u: Theme.u * 1px;
+    property <float> out: root.ease(667, 123);
+
+    // OneAuto: an amber line drawn out from the middle under the wordmark, the check list, a greeting.
+    if !Theme.race: Rectangle {
+        x: (root.width - self.width) / 2;
+        y: root.height * 0.555;
+        width: root.width * 0.30 * root.ease(43, 277);
+        height: max(2px, 3 * root.u);
+        border-radius: self.height / 2;
+        background: Theme.accent;
+    }
+    // The check list: a row of four (OneAuto), or a column, name and state (Race).
+    for item[i] in [
+        { name: "Display", ok: true },
+        { name: "Audio", ok: root.audio },
+        { name: "Phone link", ok: root.phone },
+        { name: "Wireless", ok: root.radio },
+    ]: chip := Rectangle {
+        property <float> shown: root.ease(245 + i * 59, 139);
+        x: Theme.race ? (root.width - self.width) / 2 : (root.width - 4 * 150 * root.u) / 2 + i * 150 * root.u;
+        y: (Theme.race ? root.height * 0.58 + i * 24 * root.u : root.height * 0.62) + (1 - self.shown) * 10 * root.u;
+        width: Theme.race ? 300 * root.u : 150 * root.u;
+        height: Theme.race ? 22 * root.u : 30 * root.u;
+        if !Theme.race: HorizontalLayout {
+            alignment: center;
+            spacing: 7 * root.u;
+            Rectangle {
+                width: 9 * root.u;
+                Rectangle {
+                    x: 0;
+                    y: (parent.height - self.height) / 2;
+                    width: parent.width;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: (item.ok ? Theme.ok : Theme.faint).with-alpha(chip.shown);
+                }
+            }
+            Text {
+                text: item.name;
+                color: (item.ok ? Theme.text : Theme.faint).with-alpha(chip.shown);
+                font-size: Theme.t-s;
+                vertical-alignment: center;
+            }
+        }
+        if Theme.race: Text {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            text: item.name.to-uppercase();
+            color: Theme.dim.with-alpha(chip.shown);
+            font-family: Theme.label-font;
+            font-size: Theme.t-s;
+            vertical-alignment: center;
+        }
+        if Theme.race: Text {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            text: item.ok ? "OK" : "WAIT";
+            color: (item.ok ? Theme.ok : Theme.warn).with-alpha(chip.shown);
+            font-family: Theme.label-font;
+            font-size: Theme.t-s;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+    Text {
+        x: 0;
+        y: Theme.race ? root.height * 0.82 : root.height * 0.72;
+        width: root.width;
+        height: 40 * root.u;
+        text: Theme.race ? "READY" : root.greeting;
+        color: (Theme.race ? Theme.accent : Theme.dim).with-alpha(root.ease(480, 160));
+        font-family: Theme.race ? Theme.label-font : "Chakra Petch";
+        font-weight: 600;
+        font-size: Theme.t-l;
+        letter-spacing: Theme.race ? 6 * root.u : 0px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    // Race: the shift lights' self test, a sweep up and back.
+    if Theme.race: ShiftLights {
+        x: (root.width - self.width) / 2;
+        y: root.height * 0.24;
+        width: 12 * 36 * root.u;
+        height: 10 * root.u;
+        lit: root.t < 405 ? Math.floor(clamp(root.t / 21, 0, 12)) : Math.floor(clamp(12 - (root.t - 405) / 16, 0, 12));
+    }
+    // The fade to black, before the shell.
+    Rectangle {
+        background: Theme.ground.with-alpha(root.out);
+    }
+}

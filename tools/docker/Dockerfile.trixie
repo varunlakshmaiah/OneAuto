@@ -1,0 +1,25 @@
+FROM debian:trixie
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential pkg-config git ca-certificates curl cmake clang \
+      libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+      gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-plugins-ugly gstreamer1.0-tools \
+      libfontconfig1-dev fonts-dejavu-core libdrm-dev libudev-dev libasound2-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+ENV PATH=/root/.cargo/bin:$PATH
+# Shell-suite tools (M4); a separate layer so the Rust layers above stay cached.
+RUN apt-get update && apt-get install -y --no-install-recommends fdisk e2fsprogs dosfstools systemd shellcheck python3-yaml \
+    && rm -rf /var/lib/apt/lists/*
+# Clippy for ci.sh's lint step (R130); its own layer so the layers above stay cached.
+RUN rustup component add clippy
+# dbus-daemon for aa-wireless's fake BlueZ tests (M5 Task 6); its own layer so the layers above stay cached.
+RUN apt-get update && apt-get install -y --no-install-recommends dbus-daemon \
+    && rm -rf /var/lib/apt/lists/*
+# mkfs.exfat for oneauto-storage's file-backed disk tests (M6 Task 3; dosfstools and e2fsprogs are above); its own layer.
+RUN apt-get update && apt-get install -y --no-install-recommends exfatprogs \
+    && rm -rf /var/lib/apt/lists/*
+# FFmpeg and LAME for tools/make-media-fixtures.sh (M6 Task 8): the CI audio fixtures, made at test time. LAME's own
+# CLI for the gapless pair: GStreamer reads the encoder delay from a LAME tag, which FFmpeg's MP3s lack. Its own layer.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg lame \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /src

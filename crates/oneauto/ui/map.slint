@@ -1,0 +1,453 @@
+// f-maps: the Map page (canvas "Map-class page"): map-class, the rail collapsed and no bars; the map fills the page.
+// The north-up / heading-up key and the scale bar top left; zoom and follow at the right; a strip at the foot with
+// the knob's Move, Mark here, Places and GPX, and the position as an owner reads it out in an emergency; the
+// attribution above it. Saved places, the layers' targets and this drive's track over the map; a detail panel for a
+// tapped one. The picture is
+// Rust's (ui::map: made from the tiles, turned there for heading-up); the marker, its accuracy circle, the bar and the
+// keys are small items over it, so what moves alone redraws alone. A theme changes the look, never this layout.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId } from "types.slint";
+import { Panel, Btn } from "parts.slint";
+
+// A mark on the map, in the page's pixels: its kind (0 a saved place, 1 home, 2 an aircraft, 3 a vessel, 4 a mesh
+// node), its label, its glyph in a 28×28 box (turned to its heading), stale (faded), picked (ringed).
+export struct MapMark { x: length, y: length, kind: int, label: string, glyph: string, faded: bool, selected: bool }
+
+export global MapData {
+    in property <image> picture;
+    // g-mapproc: where the picture is while a drag moves it (ui::map makes it again every few moves).
+    in property <length> picture-x;
+    in property <length> picture-y;
+    // The position marker (in the page's pixels), its glyph in a 40×40 box (an arrow turned to the heading, or a dot),
+    // a stale fix (dimmed), and the accuracy circle's radius.
+    in property <bool> me;
+    in property <length> me-x;
+    in property <length> me-y;
+    in property <string> me-glyph: "M 20 10 A 10 10 0 1 1 19.99 10 Z";
+    in property <bool> me-stale;
+    in property <length> accuracy;
+    in property <length> scale-w;
+    in property <string> scale-text;
+    in property <string> attribution;
+    // The strip's two lines: decimal degrees; degrees and minutes, accuracy and speed.
+    in property <string> line1;
+    in property <string> line2;
+    // Why the map is blank or a file was skipped (empty: nothing to say).
+    in property <string> note;
+    in property <bool> follow;
+    in property <bool> heading-up;
+    in property <bool> moving;
+    // The saved places and the layers' targets; this drive's track as path commands in the page's pixels ("": none).
+    in property <[MapMark]> marks;
+    in property <string> track;
+    // The layer keys lit: aircraft, vessels, mesh nodes, the track.
+    in property <[bool]> layers: [true, true, true, true];
+    // The detail panel of what a tap picked: its title, its lines, and whether it is a saved place (Set as home and
+    // Delete).
+    in property <bool> sel;
+    in property <string> sel-title;
+    in property <string> sel-text;
+    in property <bool> sel-place;
+    // The page's size, and a finger's press, moves and lift on the map, in the page's pixels.
+    callback resized(length, length);
+    callback pressed(length, length);
+    callback moved(length, length);
+    callback released(length, length);
+}
+
+export component MapPage inherits Rectangle {
+    in property <ButtonId> focused;
+    callback clicked(ButtonId);
+    property <length> g: Theme.gap;
+    property <length> t: Theme.tap;
+    property <length> strip-y: root.height - root.g - root.t;
+    background: #0D1116;
+    clip: true;
+    init => {
+        MapData.resized(root.width, root.height);
+    }
+    changed width => {
+        MapData.resized(root.width, root.height);
+    }
+    changed height => {
+        MapData.resized(root.width, root.height);
+    }
+
+    Image {
+        x: MapData.picture-x;
+        y: MapData.picture-y;
+        width: root.width;
+        height: root.height;
+        source: MapData.picture;
+        image-fit: fill;
+    }
+    // A drag pans, a tap picks: the press, each move and the lift go to ui::map.
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                MapData.pressed(self.mouse-x, self.mouse-y);
+            }
+            if e.kind == PointerEventKind.up {
+                MapData.released(self.mouse-x, self.mouse-y);
+            }
+        }
+        moved => {
+            MapData.moved(self.mouse-x, self.mouse-y);
+        }
+    }
+
+    if MapData.track != "": Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.width / 1px;
+        viewbox-height: root.height / 1px;
+        clip: true;
+        commands: MapData.track;
+        stroke: Theme.accent.transparentize(25%);
+        stroke-width: 4px * Theme.u;
+    }
+    for m in MapData.marks: Rectangle {
+        x: m.x - self.width / 2;
+        y: m.y - self.height / 2;
+        width: 28px * Theme.u;
+        height: 28px * Theme.u;
+        opacity: m.faded ? 0.45 : 1;
+        property <color> tint: m.kind == 2 ? #7CC4FF : m.kind == 3 ? #2BD6C4 : m.kind == 4 ? #C58CFF : m.kind == 1 ? Theme.ok : Theme.accent;
+        if m.selected: Rectangle {
+            x: -4px * Theme.u;
+            y: -4px * Theme.u;
+            width: parent.width + 8px * Theme.u;
+            height: parent.height + 8px * Theme.u;
+            border-radius: self.width / 2;
+            border-width: 2px * Theme.u;
+            border-color: #FFFFFF;
+        }
+        Path {
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: 28;
+            viewbox-height: 28;
+            commands: m.glyph;
+            fill: parent.tint;
+            stroke: #07090C;
+            stroke-width: 1.5px;
+        }
+        if m.label != "": Rectangle {
+            x: parent.width + 4px * Theme.u;
+            y: (parent.height - self.height) / 2;
+            width: lbl.preferred-width + 12px * Theme.u;
+            height: 20px * Theme.u;
+            border-radius: 6px * Theme.u;
+            background: #12161Bd0;
+            lbl := Text {
+                x: 6px * Theme.u;
+                height: parent.height;
+                text: m.label;
+                color: #F2F4F7;
+                font-size: Theme.t-xs;
+                vertical-alignment: center;
+            }
+        }
+    }
+    if MapData.me && MapData.accuracy > 6px: Rectangle {
+        x: MapData.me-x - MapData.accuracy;
+        y: MapData.me-y - MapData.accuracy;
+        width: MapData.accuracy * 2;
+        height: MapData.accuracy * 2;
+        border-radius: MapData.accuracy;
+        background: Theme.accent.transparentize(88%);
+        border-width: 1px;
+        border-color: Theme.accent.transparentize(40%);
+    }
+    if MapData.me: Path {
+        x: MapData.me-x - self.width / 2;
+        y: MapData.me-y - self.height / 2;
+        width: 40px * Theme.u;
+        height: 40px * Theme.u;
+        viewbox-width: 40;
+        viewbox-height: 40;
+        commands: MapData.me-glyph;
+        fill: MapData.me-stale ? Theme.faint : Theme.accent;
+        stroke: #07090C;
+        stroke-width: 2px;
+    }
+
+    // Top left: north-up or heading-up; the scale bar beside it.
+    Btn {
+        x: root.g;
+        y: root.g;
+        width: root.t;
+        height: root.t;
+        icon: MapData.heading-up ? Icons.heading : Icons.north;
+        on: MapData.heading-up;
+        focused: root.focused == ButtonId.map-north;
+        clicked => {
+            root.clicked(ButtonId.map-north);
+        }
+    }
+    if MapData.scale-w > 0: Rectangle {
+        x: root.g * 2 + root.t;
+        y: root.g;
+        width: max(MapData.scale-w, scale.preferred-width) + 16px * Theme.u;
+        height: root.t * 0.6;
+        background: #000000a0;
+        border-radius: Theme.radius-s / 2;
+        scale := Text {
+            x: 8px * Theme.u;
+            y: 2px;
+            width: parent.width - 16px * Theme.u;
+            height: parent.height * 0.55;
+            text: MapData.scale-text;
+            color: #FFFFFF;
+            font-size: Theme.t-s;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            x: 8px * Theme.u;
+            y: parent.height * 0.7;
+            width: MapData.scale-w;
+            height: 3px;
+            background: #FFFFFF;
+        }
+    }
+    // Top right: the layers, each on or off.
+    property <length> chip-w: root.t * 1.45;
+    for name[i] in ["Aircraft", "Vessels", "Mesh", "Track"]: Btn {
+        x: root.width - (root.chip-w + root.g) * (4 - i);
+        y: root.g;
+        width: root.chip-w;
+        height: root.t;
+        label: name;
+        on: MapData.layers[i];
+        property <ButtonId> id: i == 0 ? ButtonId.map-aircraft : i == 1 ? ButtonId.map-vessels : i == 2 ? ButtonId.map-mesh : ButtonId.map-track;
+        focused: root.focused == self.id;
+        clicked => {
+            root.clicked(self.id);
+        }
+    }
+    if MapData.note != "": Rectangle {
+        x: root.g * 2 + root.t;
+        y: root.g * 2 + root.t;
+        width: root.width - (root.g * 2 + root.t) * 2;
+        height: 40px * Theme.u;
+        background: #000000c0;
+        border-radius: Theme.radius-s;
+        Text {
+            x: 12px * Theme.u;
+            width: parent.width - 24px * Theme.u;
+            height: parent.height;
+            text: MapData.note;
+            color: Theme.warn;
+            font-size: Theme.t-s;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+
+    // The detail panel of a picked place or target: its name, where it is, how far; Close (and for a place, Set as
+    // home and Delete).
+    if MapData.sel: Panel {
+        x: root.g;
+        y: root.g * 2 + root.t + (MapData.note != "" ? 40px * Theme.u + root.g : 0);
+        // Narrower than half the page: the car, at its centre while followed, stays in sight.
+        width: min(300px * Theme.u, root.width / 2 - root.g * 3);
+        height: root.t * 3 + root.g * 2;
+        small: true;
+        fill: Theme.panel.transparentize(5%);
+        Text {
+            x: root.g * 1.5;
+            y: root.g;
+            width: parent.width - root.g * 3;
+            height: root.t * 0.5;
+            text: MapData.sel-title;
+            color: Theme.text;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: Theme.t-l;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: root.g * 1.5;
+            y: root.g + root.t * 0.5;
+            width: parent.width - root.g * 3;
+            height: root.t * 1.5;
+            text: MapData.sel-text;
+            color: Theme.dim;
+            font-size: Theme.t-s;
+            wrap: word-wrap;
+            vertical-alignment: top;
+        }
+        property <length> bw: (self.width - root.g * 4) / 3;
+        Btn {
+            x: root.g;
+            y: parent.height - root.t - root.g;
+            width: parent.bw;
+            height: root.t;
+            label: "Close";
+            focused: root.focused == ButtonId.map-close;
+            clicked => {
+                root.clicked(ButtonId.map-close);
+            }
+        }
+        if MapData.sel-place: Btn {
+            x: root.g * 2 + parent.bw;
+            y: parent.height - root.t - root.g;
+            width: parent.bw;
+            height: root.t;
+            label: "Home";
+            focused: root.focused == ButtonId.map-home;
+            clicked => {
+                root.clicked(ButtonId.map-home);
+            }
+        }
+        if MapData.sel-place: Btn {
+            x: root.g * 3 + parent.bw * 2;
+            y: parent.height - root.t - root.g;
+            width: parent.bw;
+            height: root.t;
+            label: "Delete";
+            focused: root.focused == ButtonId.map-delete;
+            clicked => {
+                root.clicked(ButtonId.map-delete);
+            }
+        }
+    }
+
+    // The right column: zoom in, zoom out, follow, centred above the strip.
+    property <length> col-y: (root.strip-y - root.t * 3 - root.g * 2) / 2;
+    Btn {
+        x: root.width - root.g - root.t;
+        y: root.col-y;
+        width: root.t;
+        height: root.t;
+        icon: Icons.plus;
+        focused: root.focused == ButtonId.map-zoom-in;
+        clicked => {
+            root.clicked(ButtonId.map-zoom-in);
+        }
+    }
+    Btn {
+        x: root.width - root.g - root.t;
+        y: root.col-y + root.t + root.g;
+        width: root.t;
+        height: root.t;
+        icon: Icons.minus;
+        focused: root.focused == ButtonId.map-zoom-out;
+        clicked => {
+            root.clicked(ButtonId.map-zoom-out);
+        }
+    }
+    Btn {
+        x: root.width - root.g - root.t;
+        y: root.col-y + (root.t + root.g) * 2;
+        width: root.t;
+        height: root.t;
+        icon: Icons.locate;
+        on: MapData.follow;
+        focused: root.focused == ButtonId.map-follow;
+        clicked => {
+            root.clicked(ButtonId.map-follow);
+        }
+    }
+
+    // The attribution, as the licence asks, just above the strip at the right.
+    Rectangle {
+        x: root.width - self.width - root.g;
+        y: root.strip-y - self.height - 4px;
+        width: min(root.width - root.g * 2, att.preferred-width + 12px);
+        height: 20px * Theme.u;
+        background: #000000a0;
+        att := Text {
+            x: 6px;
+            width: parent.width - 12px;
+            height: parent.height;
+            text: MapData.attribution;
+            color: #FFFFFF;
+            font-size: Theme.t-xs;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+
+    // The strip: Move (the knob pans), then where the car is.
+    Panel {
+        x: root.g;
+        y: root.strip-y;
+        width: root.width - root.g * 2;
+        height: root.t;
+        small: true;
+        fill: Theme.panel.transparentize(10%);
+        Btn {
+            x: 0;
+            y: 0;
+            width: root.t;
+            height: root.t;
+            icon: Icons.move;
+            on: MapData.moving;
+            focused: root.focused == ButtonId.map-move;
+            clicked => {
+                root.clicked(ButtonId.map-move);
+            }
+        }
+        Btn {
+            x: root.t + root.g;
+            y: 0;
+            width: root.t;
+            height: root.t;
+            icon: Icons.pin;
+            focused: root.focused == ButtonId.map-mark;
+            clicked => {
+                root.clicked(ButtonId.map-mark);
+            }
+        }
+        Btn {
+            x: (root.t + root.g) * 2;
+            y: 0;
+            width: root.t * 1.6;
+            height: root.t;
+            label: "Places";
+            focused: root.focused == ButtonId.map-places;
+            clicked => {
+                root.clicked(ButtonId.map-places);
+            }
+        }
+        Btn {
+            x: (root.t + root.g) * 2 + root.t * 1.6 + root.g;
+            y: 0;
+            width: root.t * 1.3;
+            height: root.t;
+            label: "GPX";
+            focused: root.focused == ButtonId.map-gpx;
+            clicked => {
+                root.clicked(ButtonId.map-gpx);
+            }
+        }
+        Text {
+            x: root.t * 4.9 + root.g * 5;
+            y: 4px;
+            width: parent.width - self.x - root.g;
+            height: parent.height * 0.5;
+            text: MapData.line1;
+            color: Theme.text;
+            font-family: Theme.data-font;
+            font-size: Theme.t-m;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: root.t * 4.9 + root.g * 5;
+            y: parent.height * 0.5;
+            width: parent.width - self.x - root.g;
+            height: parent.height * 0.45;
+            text: MapData.line2;
+            color: Theme.dim;
+            font-size: Theme.t-s;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+}

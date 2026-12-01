@@ -1,0 +1,3 @@
+# N-2: the public keys any of which may sign an update (docs/design/ota-design.md §8): the release key, then the recovery key.
+82f551cc2cb7f04695079fce231095f471142f83fa32ee042275cc65db0c383f
+1688fb8f42211ad485b2ff34a2d5725407145e1ce5a5df5e886b591ee4fbfe0b

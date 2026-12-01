@@ -1,0 +1,7 @@
+{ "now" : 1796121000.0, "messages" : 1234, "aircraft" : [
+  {"hex":"800abc","flight":"AIC101  ","alt_baro":35000,"gs":450.2,"track":270.1,"lat":12.951,"lon":77.668,"seen":0.4},
+  {"hex":"~800def","flight":"IGO6E22 ","alt_baro":4200,"gs":180.0,"track":95.5,"lat":13.199,"lon":77.706,"seen":1.2},
+  {"hex":"801111","alt_baro":12000,"seen":3.0},
+  {"hex":"nothex","lat":1,"lon":1},
+  {"hex":"801222","lat":95.0,"lon":77.0}
+] }

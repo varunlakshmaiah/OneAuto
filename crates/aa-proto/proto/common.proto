@@ -1,0 +1,20 @@
+syntax = "proto2";
+package oneauto.aa;
+
+// Status codes shared by several replies (notes 6.1). Negative values are legal.
+enum MessageStatus {
+  STATUS_OK = 0;
+  STATUS_UNSOLICITED = 1;
+  STATUS_NO_COMPATIBLE_VERSION = -1;
+  STATUS_CERTIFICATE_ERROR = -2;
+  STATUS_AUTHENTICATION_FAILURE = -3;
+  STATUS_INVALID_SERVICE = -4;
+  STATUS_INVALID_CHANNEL = -5;
+  STATUS_INVALID_PRIORITY = -6;
+  STATUS_INTERNAL_ERROR = -7;
+  STATUS_MEDIA_CONFIG_MISMATCH = -8;
+  STATUS_INVALID_SENSOR = -9;
+  STATUS_PING_TIMEOUT = -25;
+  STATUS_UNEXPECTED_MESSAGE = -253;
+  STATUS_BUSY = -254;
+}

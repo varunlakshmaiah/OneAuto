@@ -1,0 +1,139 @@
+syntax = "proto2";
+package oneauto.aa;
+
+enum MediaCodec {
+  CODEC_AUDIO_PCM = 1;
+  CODEC_AUDIO_AAC_LC = 2;
+  CODEC_VIDEO_H264_BP = 3;
+  CODEC_AUDIO_AAC_LC_ADTS = 4;
+  CODEC_VIDEO_VP9 = 5;
+  CODEC_VIDEO_AV1 = 6;
+  CODEC_VIDEO_H265 = 7;
+}
+
+enum VideoResolution {
+  RES_800X480 = 1;
+  RES_1280X720 = 2;
+  RES_1920X1080 = 3;
+  RES_2560X1440 = 4;
+  RES_3840X2160 = 5;
+  RES_720X1280 = 6;
+  RES_1080X1920 = 7;
+  RES_1440X2560 = 8;
+  RES_2160X3840 = 9;
+}
+
+// Note the order: 1 is 60 fps, 2 is 30 fps.
+enum VideoFrameRate {
+  FPS_60 = 1;
+  FPS_30 = 2;
+}
+
+enum DisplayType {
+  DISPLAY_MAIN = 0;
+  DISPLAY_CLUSTER = 1;
+  DISPLAY_AUXILIARY = 2;
+}
+
+enum AvSetupStatus {
+  AV_SETUP_WAIT = 1;
+  AV_SETUP_READY = 2;
+}
+
+enum VideoFocusMode {
+  FOCUS_PROJECTED = 1;
+  FOCUS_NATIVE = 2;
+  FOCUS_NATIVE_TRANSIENT = 3;
+  FOCUS_PROJECTED_NO_INPUT = 4;
+}
+
+enum VideoFocusReason {
+  FOCUS_REASON_UNKNOWN = 0;
+  FOCUS_REASON_PHONE_SCREEN_OFF = 1;
+  FOCUS_REASON_LAUNCH_NATIVE = 2;
+  FOCUS_REASON_LAST_MODE = 3;
+  FOCUS_REASON_USER_SELECTION = 4;
+}
+
+message VideoConfig {
+  optional VideoResolution resolution = 1;
+  optional VideoFrameRate frame_rate = 2;
+  optional uint32 margin_width = 3;
+  optional uint32 margin_height = 4;
+  optional uint32 density_dpi = 5;
+  optional uint32 decoder_additional_depth = 6;
+  optional uint32 pixel_aspect_ratio_e4 = 8;
+  optional uint32 real_density_dpi = 9;
+  optional MediaCodec codec = 10;
+}
+
+// One PCM format (M2 notes 2.3).
+message AudioConfiguration {
+  required uint32 sample_rate = 1;
+  required uint32 bits_per_sample = 2;
+  required uint32 channel_count = 3;
+}
+
+// Audio/video sink entry of the service-discovery channel list.
+message AvChannelDescriptor {
+  optional MediaCodec codec = 1;
+  // 1 guidance, 2 system, 3 media, 4 telephony (M2 notes 2.2).
+  optional int32 audio_stream_type = 2;
+  repeated AudioConfiguration audio_configs = 3;
+  repeated VideoConfig video_configs = 4;
+  optional uint32 display_id = 6;
+  optional DisplayType display_type = 7;
+}
+
+message AvSetupRequest {
+  required MediaCodec codec = 1;
+}
+
+message AvSetupResponse {
+  required AvSetupStatus status = 1;
+  optional uint32 max_unacked = 2;
+  repeated uint32 config_indices = 3;
+}
+
+message AvStartIndication {
+  required int32 session_id = 1;
+  required uint32 config_index = 2;
+  optional int32 ack_mode = 3;
+}
+
+message AvStopIndication {}
+
+message AvMediaAck {
+  required int32 session_id = 1;
+  optional uint32 value = 2;
+  repeated uint64 receive_times_ns = 3;
+}
+
+message VideoFocusRequest {
+  optional VideoFocusMode mode = 2;
+  optional VideoFocusReason reason = 3;
+}
+
+message VideoFocusIndication {
+  optional VideoFocusMode mode = 1;
+  optional bool unrequested = 2;
+}
+
+// Microphone (source) entry of the service-discovery channel list (M2 notes 4.1).
+message AvInputChannelDescriptor {
+  optional MediaCodec codec = 1;
+  optional AudioConfiguration audio_config = 2;
+}
+
+// Phone asks the head unit to start or stop sending mic data (M2 notes 4.3).
+message AvInputOpenRequest {
+  required bool open = 1;
+  optional bool anc_enabled = 2;
+  optional bool ec_enabled = 3;
+  optional int32 max_unacked = 4;
+}
+
+message AvInputOpenResponse {
+  required int32 status = 1;
+  optional int32 session_id = 2;
+}

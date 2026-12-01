@@ -1,0 +1,28 @@
+// R136: mmcnr, the Wi-Fi chip's SDIO host, matches only bcm2835-mmc, a module oneauto-wireless loads after ui-up (after
+// brcmfmac's CYW part), so nothing enumerates the chip during boot. Its second compatible, brcm,bcm2835-sdhci, would let
+// sdhci-iproc, built in for the SD card on emmc2, take it at boot. post-image.sh compiles this for p1;
+// tools/br-dt-audit.sh applies it too, and tools/qemu-smoke.sh leaves it out (QEMU's SD card is on mmcnr).
+// RB1 (M5b, docs/design/bluetooth-calls-and-music.md section 1): the second fragment routes the CYW43455's SCO (call audio) over HCI, not to
+// the PCM pins. hci_bcm writes these 5 bytes with vendor command 0xfc1c when hci_uart loads, after ui-up (routing 1 =
+// transport, 512 kHz, short frame sync, master, master: btbcm.h's bcm_set_pcm_int_params). It sits in this overlay
+// because the firmware reads it anyway: a file of its own would be one more read before the kernel.
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2711";
+
+	fragment@0 {
+		target-path = "/soc/mmcnr@7e300000";
+		__overlay__ {
+			compatible = "brcm,bcm2835-mmc";
+		};
+	};
+
+	fragment@1 {
+		target-path = "/soc/serial@7e201000/bluetooth";
+		__overlay__ {
+			brcm,bt-pcm-int-params = [01 02 00 01 01];
+		};
+	};
+};

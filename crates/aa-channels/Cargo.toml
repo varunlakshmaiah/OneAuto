@@ -1,0 +1,13 @@
+[package]
+name = "aa-channels"
+description = "Video, sensor and input channel handlers for OneAuto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+prost = "0.14"
+aa-proto = { path = "../aa-proto" }
+aa-session = { path = "../aa-session" }

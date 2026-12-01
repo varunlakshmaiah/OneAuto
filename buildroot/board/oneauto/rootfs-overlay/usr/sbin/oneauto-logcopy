@@ -1,0 +1,97 @@
+#!/bin/sh
+# The FAT debug log (car and dev). With a file named oneauto-debug on the boot partition (p1), OneAuto runs at debug
+# level with GStreamer's debug log (oneauto-run), and this copies the logs into ONEAUTO-LOG/<boot number>/ on p1 every
+# 10 s and at shutdown, for the maintainer to read on the Mac. init runs it as root:
+#   check (sysinit, before OneAuto): mounts p1 read-only, looks for the flag (and B-H5's oneauto-format-media) and
+#     unmounts; without them, that is all.
+#     With it, it writes the boot number to /run/oneauto-debug (oneauto-run's switch) and starts the 10 s loop.
+#   copy (shutdown, after OneAuto is stopped): one last copy, if the flag was there at boot.
+# Each copy is staged in /run first, so p1 is read-write only while the files are copied, then synced and unmounted.
+# Root never opens a path oneauto controls: the data partition's log and GStreamer's are read by a process running
+# as oneauto.
+# ONEAUTO-LOG/ is kept under about 20 MB: the oldest boots go first.
+kmsg=/dev/kmsg run=/run data=/var/lib/oneauto dev=/dev
+flag=$run/oneauto-debug mnt=$run/oneauto-logcopy stage=$run/oneauto-logcopy.d gst=$run/oneauto-gst.log
+cap_kb=20480 gst_kb=2048
+# The boot-stage lines, from the kernel log and OneAuto's (boot.txt).
+marks='Run /sbin/init|mmcblk[0-9]p5\): mounted|oneauto started|first frame|oneauto-(import-cert|logcopy|wifi)|boot-trace'
+log() { echo "oneauto-logcopy: $*" >"$kmsg"; }
+# The card's p1: mmcblk0 on the Pi, mmcblk1 in QEMU. The card is the only MMC block device (Wi-Fi is SDIO).
+p1() { for d in "$dev"/mmcblk[0-9]p1; do [ -e "$d" ] && { echo "$d"; return 0; }; done; return 1; }
+# boots DIR: DIR's numbered boot directories, oldest first.
+boots() { for e in "$1"/*; do e=${e##*/}; case $e in '' | *[!0-9]*) ;; *) echo "$e" ;; esac; done | sort -n; }
+# mountp1 ro|rw DEV: a private mount, root-only files, no devices, setuid or exec.
+mountp1() { [ -d "$mnt" ] || mkdir -m 0700 "$mnt"; mount -t vfat -o "$1,nodev,nosuid,noexec,umask=077" "$2" "$mnt"; }
+
+check() {
+  d=$(p1) || return 0
+  mountp1 ro "$d" 2>/dev/null || { rmdir "$mnt"; return 0; }
+  n='' fmt=''
+  if [ -e "$mnt/oneauto-debug" ]; then
+    last=$(boots "$mnt/ONEAUTO-LOG" | tail -n 1)
+    n=$((${last:-0} + 1))
+  fi
+  # B-H5: the maintainer's word that the card's media area may be formatted, which oneauto-storage internal reads from
+  # root's /run; it formats only an area it can't adopt. p1 is this one look's, so the word needs no other mount.
+  [ ! -e "$mnt/oneauto-format-media" ] || fmt=1
+  umount "$mnt" && rmdir "$mnt"
+  [ -z "$fmt" ] || { : >"$run/oneauto-format-media"; log "oneauto-format-media on $d: the storage helper may format the media area"; }
+  [ -n "$n" ] || return 0
+  echo "$n" >"$flag"
+  log "on: copying the logs to ONEAUTO-LOG/$n on $d every 10 s"
+  # In the background: init goes on to OneAuto.
+  loop </dev/null >/dev/null 2>&1 &
+}
+
+loop() { while sleep 10; do copy; done; }
+
+copy() {
+  [ -s "$flag" ] || return 0
+  n=$(cat "$flag")
+  d=$(p1) || return 0
+  # A copy killed at shutdown (inittab) may have left p1 mounted.
+  ! grep -q " $mnt " /proc/mounts || umount "$mnt"
+  rm -rf "$stage" && mkdir -m 0700 "$stage" || return 0
+  # S-M4: the data partition's logs, each only if it is a regular file and no link, read as oneauto with nothing on
+  # its stdin and 5 s at most: a FIFO or a link planted there can't hang the shutdown or open a device. (The inittab
+  # line before this one stops every oneauto process, so none can swap a file in after the test.)
+  for f in "$data/oneauto.log.1" "$data/oneauto.log"; do
+    { [ -f "$f" ] && [ ! -L "$f" ]; } && timeout -s KILL 5 setpriv --nnp chpst -u oneauto:oneauto cat "$f" </dev/null
+  done >"$stage/oneauto.log" 2>/dev/null
+  # GStreamer's log, last gst_kb only. It writes at its own offset, so after a cut the file has a hole: its NULs go.
+  big=
+  for f in "$gst" "$run/oneauto-gst.prev.log"; do
+    { [ -f "$f" ] && [ ! -L "$f" ]; } || continue
+    timeout -s KILL 5 setpriv --nnp chpst -u oneauto:oneauto tail -c $((gst_kb * 1024)) "$f" </dev/null | tr -d '\000' >"$stage/${f##*/oneauto-}"
+  done
+  # du counts what tmpfs holds, which is only what was written since the last cut, not the hole.
+  [ -e "$gst" ] && [ "$(du -k "$gst" | cut -f1)" -gt "$gst_kb" ] && big=1
+  dmesg >"$stage/dmesg.txt" 2>&1
+  cat /proc/uptime >"$stage/uptime.txt"
+  grep -ahE "$marks" "$stage/dmesg.txt" "$stage/oneauto.log" >"$stage/boot.txt"
+  top=$mnt/ONEAUTO-LOG
+  if ! err=$(mountp1 rw "$d" 2>&1); then log "failed: mounting $d: $err"; return 0; fi
+  err=$({
+    mkdir -p "$top/$n" && cp "$stage"/* "$top/$n/" &&
+      # A full GStreamer log moves to gst.1.log, and the next copies start a new gst.log.
+      if [ -n "$big" ]; then mv -f "$top/$n/gst.log" "$top/$n/gst.1.log"; fi
+  } 2>&1) || log "failed: copying to $top/$n: $err"
+  while [ "$(du -sk "$top" | cut -f1)" -gt "$cap_kb" ]; do
+    o=$(boots "$top" | head -n 1)
+    if [ -z "$o" ] || [ "$o" = "$n" ]; then break; fi
+    rm -rf "${top:?}/$o"
+  done
+  sync
+  umount "$mnt"
+  # shortcut: lines GStreamer writes between the tail above and this cut are lost; fine for a debug log.
+  # shellcheck disable=SC2016  # expanded by the unprivileged sh
+  [ -z "$big" ] || timeout -s KILL 5 setpriv --nnp chpst -u oneauto:oneauto sh -c ': >"$1"' sh "$gst" </dev/null
+  rm -rf "$stage"
+}
+
+case ${1:-} in
+  check) check ;;
+  loop) loop ;;
+  copy) copy ;;
+  *) echo "usage: oneauto-logcopy check|loop|copy" >&2; exit 2 ;;
+esac

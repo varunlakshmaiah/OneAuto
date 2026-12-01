@@ -1,0 +1,16 @@
+[package]
+name = "oneauto-storage"
+description = "OneAuto's root helper for the card's media partition p4 and USB drives (R145)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "oneauto-storage"
+path = "src/main.rs"
+
+# R145: std and rustix only. The pure parts build anywhere; the I/O is Linux's.
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["fs", "mount"] }

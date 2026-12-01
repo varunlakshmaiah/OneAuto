@@ -1,0 +1,317 @@
+From: OneAuto <oneauto@localhost>
+Subject: [PATCH] v4l2codecs: find devices without gudev
+
+The plugin used gudev only to list the "media" subsystem's device nodes
+and to find the video node of a char device number. Without gudev (a
+system with mdev or a static /dev, as Buildroot's BR2_ROOTFS_DEVICE_
+CREATION_DYNAMIC_MDEV), it now tries /dev/media0 to /dev/media15 with
+the same MEDIA_IOC_G_TOPOLOGY analysis, and takes the video node from
+the kernel's DEVNAME in /sys/dev/char/<major>:<minor>/uevent. gudev is
+optional in meson.build (HAVE_GUDEV); with it, nothing changes. The
+per-device analysis moves into probe_media_device() for both paths.
+
+Upstream main (checked 2026-11-29) still requires gudev.
+
+Upstream: not sent (OneAuto's own; upstream requires gudev)
+Signed-off-by: OneAuto <oneauto@localhost>
+---
+--- a/sys/v4l2codecs/meson.build
++++ b/sys/v4l2codecs/meson.build
+@@ -14,7 +14,9 @@
+   'gstv4l2codecalphadecodebin.c',
+ ]
+ 
+-libgudev_dep = dependency('gudev-1.0', required: get_option('v4l2codecs'), allow_fallback: true)
++# Optional: without gudev, gstv4l2codecdevice.c finds the media devices in /dev and sysfs (an mdev or static /dev).
++libgudev_dep = dependency('gudev-1.0', required: false)
++cdata.set10('HAVE_GUDEV', libgudev_dep.found())
+ 
+ if get_option('v4l2codecs').disabled()
+   have_v4l2 = false
+@@ -36,7 +38,7 @@
+ endif
+ 
+ 
+-if have_v4l2 and libgudev_dep.found()
++if have_v4l2
+   gstv4l2codecs = library('gstv4l2codecs',
+     v4l2codecs_sources,
+     c_args : gst_plugins_bad_args,
+--- a/sys/v4l2codecs/gstv4l2codecdevice.c
++++ b/sys/v4l2codecs/gstv4l2codecdevice.c
+@@ -26,7 +26,11 @@
+ #include "linux/media.h"
+ 
+ #include <fcntl.h>
++#if HAVE_GUDEV
+ #include <gudev/gudev.h>
++#endif
++#include <stdio.h>
++#include <string.h>
+ #include <sys/ioctl.h>
+ #include <sys/stat.h>
+ 
+@@ -306,98 +310,126 @@
+   return "unknown";
+ }
+ 
+-GList *
+-gst_v4l2_codec_find_devices (void)
+-{
+-  GUdevClient *client;
+-  GList *udev_devices, *d;
+-  GQueue devices = G_QUEUE_INIT;
++/* The video node of char device major:minor, as "/dev/..." (to be freed), or NULL. */
++typedef gchar *(*GstV4l2CodecVideoPath) (guint32 major, guint32 minor,
++    gpointer data);
+ 
+-  client = g_udev_client_new (NULL);
+-  udev_devices = g_udev_client_query_by_subsystem (client, "media");
+-
+-  if (!udev_devices)
+-    GST_DEBUG ("Found no media devices");
++/* Adds the CODEC devices the media device at @path describes to @devices. */
++static void
++probe_media_device (const gchar * path, GQueue * devices,
++    GstV4l2CodecVideoPath video_path, gpointer data)
++{
++  gint fd;
++  struct media_v2_topology topology;
++  GList *codec_entities, *c;
++  gboolean ret;
+ 
+-  for (d = udev_devices; d; d = g_list_next (d)) {
+-    GUdevDevice *udev = (GUdevDevice *) d->data;
+-    const gchar *path = g_udev_device_get_device_file (udev);
+-    gint fd;
+-    struct media_v2_topology topology;
+-    GList *codec_entities, *c;
+-    gboolean ret;
++  fd = open (path, 0);
++  if (fd < 0)
++    return;
++
++  GST_DEBUG ("Analysing media device '%s'", path);
++
++  ret = get_topology (fd, &topology);
++  close (fd);
+ 
+-    fd = open (path, 0);
+-    if (fd < 0)
+-      continue;
++  if (!ret) {
++    clear_topology (&topology);
++    return;
++  }
+ 
+-    GST_DEBUG ("Analysing media device '%s'", path);
++  codec_entities = find_codec_entity (&topology);
++  if (!codec_entities) {
++    clear_topology (&topology);
++    return;
++  }
+ 
+-    ret = get_topology (fd, &topology);
+-    close (fd);
++  GST_DEBUG ("Found CODEC entities");
+ 
+-    if (!ret) {
+-      clear_topology (&topology);
+-      continue;
+-    }
+-
+-    codec_entities = find_codec_entity (&topology);
+-    if (!codec_entities) {
+-      clear_topology (&topology);
+-      continue;
+-    }
+-
+-    GST_DEBUG ("Found CODEC entities");
++  for (c = codec_entities; c; c = g_list_next (c)) {
++    struct media_v2_entity *entity = (struct media_v2_entity *) c->data;
++    struct media_v2_pad *source_pad;
++    struct media_v2_pad *sink_pad;
++    struct media_v2_entity *source_entity, *sink_entity;
++    struct media_v2_intf_devnode *source_dev, *sink_dev;
++    gchar *video;
+ 
+-    for (c = codec_entities; c; c = g_list_next (c)) {
+-      struct media_v2_entity *entity = (struct media_v2_entity *) c->data;
+-      struct media_v2_pad *source_pad;
+-      struct media_v2_pad *sink_pad;
+-      struct media_v2_entity *source_entity, *sink_entity;
+-      struct media_v2_intf_devnode *source_dev, *sink_dev;
+-      GUdevDevice *v4l2_udev;
++    GST_DEBUG ("Analysing entity %s", entity->name);
+ 
+-      GST_DEBUG ("Analysing entity %s", entity->name);
++    if (!find_codec_entity_pads (&topology, entity, &sink_pad, &source_pad))
++      continue;
+ 
+-      if (!find_codec_entity_pads (&topology, entity, &sink_pad, &source_pad))
+-        continue;
++    GST_DEBUG ("Found source and sink pads");
+ 
+-      GST_DEBUG ("Found source and sink pads");
++    source_entity = find_peer_v4l_entity (&topology, sink_pad);
++    sink_entity = find_peer_v4l_entity (&topology, source_pad);
+ 
+-      source_entity = find_peer_v4l_entity (&topology, sink_pad);
+-      sink_entity = find_peer_v4l_entity (&topology, source_pad);
++    if (!source_entity || !sink_entity)
++      continue;
+ 
+-      if (!source_entity || !sink_entity)
+-        continue;
++    GST_DEBUG ("Found source and sink V4L IO entities");
+ 
+-      GST_DEBUG ("Found source and sink V4L IO entities");
++    source_dev = find_video_devnode (&topology, source_entity);
++    sink_dev = find_video_devnode (&topology, source_entity);
+ 
+-      source_dev = find_video_devnode (&topology, source_entity);
+-      sink_dev = find_video_devnode (&topology, source_entity);
++    if (!source_dev || !sink_dev)
++      continue;
+ 
+-      if (!source_dev || !sink_dev)
+-        continue;
++    if (source_dev->major != sink_dev->major
++        || source_dev->minor != sink_dev->minor)
++      continue;
++
++    video = video_path (source_dev->major, source_dev->minor, data);
++    if (!video)
++      continue;
++
++    GST_INFO ("Found %s device %s", function_to_string (entity->function),
++        entity->name);
++    g_queue_push_tail (devices,
++        gst_v4l2_codec_device_new (entity->name, entity->function, path,
++            video));
++    g_free (video);
++  }
++
++  clear_topology (&topology);
++  g_list_free (codec_entities);
++}
+ 
+-      if (source_dev->major != sink_dev->major
+-          || source_dev->minor != sink_dev->minor)
+-        continue;
++#if HAVE_GUDEV
++static gchar *
++udev_video_path (guint32 major, guint32 minor, gpointer data)
++{
++  GUdevDevice *v4l2_udev;
++  gchar *path;
+ 
+-      v4l2_udev = g_udev_client_query_by_device_number (client,
+-          G_UDEV_DEVICE_TYPE_CHAR,
+-          makedev (source_dev->major, source_dev->minor));
+-      if (!v4l2_udev)
+-        continue;
++  v4l2_udev = g_udev_client_query_by_device_number ((GUdevClient *) data,
++      G_UDEV_DEVICE_TYPE_CHAR, makedev (major, minor));
++  if (!v4l2_udev)
++    return NULL;
+ 
+-      GST_INFO ("Found %s device %s", function_to_string (entity->function),
+-          entity->name);
+-      g_queue_push_tail (&devices,
+-          gst_v4l2_codec_device_new (entity->name, entity->function, path,
+-              g_udev_device_get_device_file (v4l2_udev)));
+-      g_object_unref (v4l2_udev);
+-    }
++  path = g_strdup (g_udev_device_get_device_file (v4l2_udev));
++  g_object_unref (v4l2_udev);
++  return path;
++}
+ 
+-    clear_topology (&topology);
+-    g_list_free (codec_entities);
++GList *
++gst_v4l2_codec_find_devices (void)
++{
++  GUdevClient *client;
++  GList *udev_devices, *d;
++  GQueue devices = G_QUEUE_INIT;
++
++  client = g_udev_client_new (NULL);
++  udev_devices = g_udev_client_query_by_subsystem (client, "media");
++
++  if (!udev_devices)
++    GST_DEBUG ("Found no media devices");
++
++  for (d = udev_devices; d; d = g_list_next (d)) {
++    GUdevDevice *udev = (GUdevDevice *) d->data;
++
++    probe_media_device (g_udev_device_get_device_file (udev), &devices,
++        udev_video_path, client);
+   }
+ 
+   g_list_free_full (udev_devices, g_object_unref);
+@@ -405,7 +437,61 @@
+ 
+   return devices.head;
+ }
++#else
++/* Without udev (mdev, or a static /dev): the node named by the kernel's
++ * DEVNAME in /sys/dev/char/<major>:<minor>/uevent. */
++static gchar *
++sysfs_video_path (guint32 major, guint32 minor, gpointer data)
++{
++  gchar *uevent, *contents = NULL, *path = NULL;
++  gchar **lines;
++  gint i;
+ 
++  uevent = g_strdup_printf ("/sys/dev/char/%u:%u/uevent", major, minor);
++  if (!g_file_get_contents (uevent, &contents, NULL, NULL)) {
++    g_free (uevent);
++    return NULL;
++  }
++  g_free (uevent);
++
++  lines = g_strsplit (contents, "\n", -1);
++  for (i = 0; lines[i]; i++) {
++    const gchar *name = lines[i] + strlen ("DEVNAME=");
++
++    if (g_str_has_prefix (lines[i], "DEVNAME=") && *name
++        && !strstr (name, "..")) {
++      path = g_strconcat ("/dev/", name, NULL);
++      break;
++    }
++  }
++  g_strfreev (lines);
++  g_free (contents);
++  return path;
++}
++
++#define GST_V4L2_MAX_MEDIA_DEVICES 16
++
++GList *
++gst_v4l2_codec_find_devices (void)
++{
++  GQueue devices = G_QUEUE_INIT;
++  gint i;
++
++  for (i = 0; i < GST_V4L2_MAX_MEDIA_DEVICES; i++) {
++    gchar *path = g_strdup_printf ("/dev/media%d", i);
++
++    if (g_file_test (path, G_FILE_TEST_EXISTS))
++      probe_media_device (path, &devices, sysfs_video_path, NULL);
++    g_free (path);
++  }
++
++  if (!devices.head)
++    GST_DEBUG ("Found no media devices");
++
++  return devices.head;
++}
++#endif
++
+ void
+ gst_v4l2_codec_device_list_free (GList * devices)
+ {
+-- 
+2.47.0

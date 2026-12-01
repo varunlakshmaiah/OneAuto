@@ -1,0 +1,14 @@
+# OneAuto (R72, R73). / is the read-only squashfs (cmdline.txt); inittab mounts /proc before mount -a.
+# <file system>    <mount pt>        <type>  <options>                                                  <dump> <pass>
+sysfs              /sys              sysfs   nosuid,nodev,noexec                                        0      0
+# S-M6: nothing runs from /run or /tmp (the dev image's pushed binary has its own exec tmpfs, inittab.dev). L6 (security
+# review 0.12.0): each capped at 32 MiB, so a helper filling its directory there can't take the RAM or root's own /run.
+tmpfs              /run              tmpfs   mode=0755,nosuid,nodev,noexec,size=32m                     0      0
+tmpfs              /tmp              tmpfs   mode=1777,nosuid,nodev,noexec,size=32m                     0      0
+# The data partition, p5 (genimage.cfg), with phase 1's options (legacy/image/m4-tune.sh): settings, the log, the caches and
+# the certificate. By device, not LABEL= (R116): a label made mount probe every block device. The card is mmcblk0 on
+# the Pi, where mount -a then skips the second line (its mount point is in use), and mmcblk1 in QEMU, where the first
+# fails at once for want of the device (ENOENT, which nofail keeps quiet). Last, and nofail: without it mount -a
+# carries on and OneAuto runs on defaults. BusyBox needs DESKTOP to know nofail (busybox.fragment).
+/dev/mmcblk0p5     /var/lib/oneauto  ext4    rw,noatime,nodev,nosuid,noexec,errors=remount-ro,nofail     0      0
+/dev/mmcblk1p5     /var/lib/oneauto  ext4    rw,noatime,nodev,nosuid,noexec,errors=remount-ro,nofail     0      0

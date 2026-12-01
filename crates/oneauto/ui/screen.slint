@@ -1,0 +1,96 @@
+// f-install: the in-dash display's setup (src/ui/screen.rs): the touch calibration page (four crosses, each tapped
+// in turn; the taps are the panel's own, uncalibrated) and the new display mode's "keep or go back" panel.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId } from "types.slint";
+import { Btn, Panel } from "parts.slint";
+
+export component TouchCalPage inherits Rectangle {
+    // The cross to tap, in fractions of the screen, and the line under it.
+    in property <float> tx;
+    in property <float> ty;
+    in property <string> line;
+    in property <ButtonId> focused;
+    callback clicked(ButtonId);
+    callback cal-tap(length, length);
+    background: black;
+    TouchArea {
+        clicked => { root.cal-tap(self.mouse-x, self.mouse-y); }
+    }
+    property <length> arm: 24px * Theme.u;
+    Rectangle {
+        x: root.width * root.tx - root.arm;
+        y: root.height * root.ty - 1px;
+        width: root.arm * 2;
+        height: 3px;
+        background: Theme.accent;
+    }
+    Rectangle {
+        x: root.width * root.tx - 1px;
+        y: root.height * root.ty - root.arm;
+        width: 3px;
+        height: root.arm * 2;
+        background: Theme.accent;
+    }
+    Text {
+        x: root.width * 20%;
+        y: root.height * 38%;
+        width: root.width * 60%;
+        height: Theme.tap;
+        text: root.line;
+        color: Theme.text;
+        font-size: Theme.t-l;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    // In the middle, far from every cross.
+    Btn {
+        x: (root.width - self.width) / 2;
+        y: root.height * 52%;
+        width: root.width * 20%;
+        height: Theme.tap;
+        label: "Back";
+        icon: Icons.back;
+        focused: root.focused == ButtonId.back;
+        clicked => { root.clicked(ButtonId.back); }
+    }
+}
+
+// Over every screen while a new display mode is on trial (ui::screen::TRIAL_RECT's place).
+export component ModeTrialPanel inherits Panel {
+    in property <int> left;
+    in property <ButtonId> knob;
+    callback clicked(ButtonId);
+    Text {
+        x: Theme.pad * 2;
+        y: Theme.pad;
+        width: root.width - Theme.pad * 4;
+        height: root.height * 45%;
+        text: "Keep this display mode? Going back in " + root.left + " s";
+        color: Theme.text;
+        font-size: Theme.t-l;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Btn {
+        x: Theme.pad * 2;
+        y: root.height - Theme.tap - Theme.pad * 2;
+        width: (root.width - Theme.pad * 6) / 2;
+        height: Theme.tap;
+        label: "Keep";
+        primary: true;
+        focused: root.knob == ButtonId.mode-keep;
+        clicked => { root.clicked(ButtonId.mode-keep); }
+    }
+    Btn {
+        x: root.width / 2 + Theme.pad;
+        y: root.height - Theme.tap - Theme.pad * 2;
+        width: (root.width - Theme.pad * 6) / 2;
+        height: Theme.tap;
+        label: "Go back";
+        focused: root.knob == ButtonId.mode-revert;
+        clicked => { root.clicked(ButtonId.mode-revert); }
+    }
+}

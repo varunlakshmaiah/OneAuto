@@ -1,0 +1,2 @@
+# Dev image only: SSH login, key-only (post-build.sh writes the key), in group oneauto for the triage tools.
+dev -1 dev -1 * /home/dev /bin/sh oneauto OneAuto dev

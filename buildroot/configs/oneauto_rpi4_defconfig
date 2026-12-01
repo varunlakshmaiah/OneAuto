@@ -1,0 +1,182 @@
+# OneAuto car image (R71): Buildroot 2025.02.20's raspberrypi4_64_defconfig plus research §5.3.
+# No shell on any console, and no network but M5's AP and N-1's Wi-Fi internet when the maintainer turns it on (below). tools/br.sh config checks each line here reached .config.
+# The dev image is this plus board/oneauto/dev.fragment (tools/br.sh config dev).
+BR2_aarch64=y
+BR2_cortex_a72=y
+BR2_ARM_FPU_VFPV4=y
+# The toolchain's headers are the pinned kernel's own (6.18); "6.12.x or later" is the newest series 2025.02 knows.
+BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_6_12=y
+BR2_TOOLCHAIN_BUILDROOT_CXX=y
+# Every download is checked: board/oneauto/patches holds the kernel and firmware hashes.
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_ONEAUTO_PATH)/board/oneauto/patches"
+BR2_DOWNLOAD_FORCE_CHECK_HASHES=y
+# rpi-firmware's version pin (R70); read before Buildroot's packages, so it can override one.
+BR2_PACKAGE_OVERRIDE_FILE="$(BR2_EXTERNAL_ONEAUTO_PATH)/board/oneauto/pins.mk"
+BR2_INIT_BUSYBOX=y
+# setpriv and chpst for oneauto-run, nofail for fstab, no network servers (R73) but the AP's udhcpd (R119).
+BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_ONEAUTO_PATH)/board/oneauto/busybox.fragment"
+BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_MDEV=y
+# BR2_TARGET_ENABLE_ROOT_LOGIN is not set
+# BR2_TARGET_GENERIC_GETTY is not set
+# BR2_TARGET_GENERIC_REMOUNT_ROOTFS_RW is not set
+BR2_ROOTFS_USERS_TABLES="$(BR2_EXTERNAL_ONEAUTO_PATH)/board/oneauto/users.table"
+# The second overlay is the output directory's: tools/build-br-app.sh installs the cross-built oneauto there (R74).
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_ONEAUTO_PATH)/board/oneauto/rootfs-overlay $(BASE_DIR)/oneauto-overlay"
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_ONEAUTO_PATH)/board/oneauto/post-build.sh"
+# R89: the baked certificate's owner and mode, set under fakeroot.
+BR2_ROOTFS_POST_FAKEROOT_SCRIPT="$(BR2_EXTERNAL_ONEAUTO_PATH)/board/oneauto/post-fakeroot.sh"
+BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_ONEAUTO_PATH)/board/oneauto/post-image.sh"
+# Kernel and firmware: the pair Pi OS Lite 2026-10-06 ships (R70), kernel 6.18.50 cff533ae and firmware 6f0881cb
+# (board/oneauto/pins.mk). bcm2711_defconfig plus linux.fragment with only the radio modules (external.mk, R111), an
+# uncompressed Image, and only the Pi 4 B's DTB.
+BR2_LINUX_KERNEL=y
+BR2_LINUX_KERNEL_CUSTOM_TARBALL=y
+BR2_LINUX_KERNEL_CUSTOM_TARBALL_LOCATION="$(call github,raspberrypi,linux,cff533aec2fa601846766b32ff57204e0a61bed7)/linux-cff533aec2fa601846766b32ff57204e0a61bed7.tar.gz"
+BR2_LINUX_KERNEL_DEFCONFIG="bcm2711"
+BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_ONEAUTO_PATH)/board/oneauto/linux.fragment"
+BR2_LINUX_KERNEL_IMAGE=y
+BR2_LINUX_KERNEL_DTS_SUPPORT=y
+BR2_LINUX_KERNEL_INTREE_DTS_NAME="broadcom/bcm2711-rpi-4-b"
+BR2_LINUX_KERNEL_NEEDS_HOST_OPENSSL=y
+BR2_PACKAGE_RPI_FIRMWARE=y
+BR2_PACKAGE_RPI_FIRMWARE_VARIANT_PI4=y
+BR2_PACKAGE_RPI_FIRMWARE_CONFIG_FILE="$(BR2_EXTERNAL_ONEAUTO_PATH)/board/oneauto/config.txt"
+# post-image.sh writes cmdline.txt; no second copy under images/rpi-firmware.
+BR2_PACKAGE_RPI_FIRMWARE_CMDLINE_FILE=""
+# R83: the bootloader update post-image.sh puts on p1, with R59's EEPROM settings (package/rpi-eeprom).
+BR2_PACKAGE_RPI_EEPROM=y
+BR2_PACKAGE_BUSYBOX_SHOW_OTHERS=y
+# Networking: Buildroot turns these on by default.
+# BR2_PACKAGE_IFUPDOWN_SCRIPTS is not set
+# M5 wireless Android Auto (R110, R113), all started by oneauto-wireless after the first frame. BlueZ 5.79's bluetoothd
+# on classic dbus, with no client, tool or plugin (the network plugin is on by default); hostapd for the 5 GHz AP on
+# the built-in CYW43455 (nl80211, internal crypto, no WPS, EAP, VLAN or ACS); nftables for its firewall (R121); the
+# chip's Bluetooth and Wi-Fi firmware, and the regulatory database for the AP's country. The Wi-Fi client is N-1's, below.
+BR2_PACKAGE_BLUEZ5_UTILS=y
+# BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_NETWORK is not set
+# O-3 Bluetooth music (f-btmusic): the audio plugins (Media1, A2DP, AVRCP), inside bluetoothd; OneAuto is the sink.
+BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_AUDIO=y
+BR2_PACKAGE_DBUS=y
+BR2_PACKAGE_HOSTAPD=y
+BR2_PACKAGE_HOSTAPD_DRIVER_NL80211=y
+# BR2_PACKAGE_HOSTAPD_ACS is not set
+# BR2_PACKAGE_HOSTAPD_EAP is not set
+# BR2_PACKAGE_HOSTAPD_WPS is not set
+# BR2_PACKAGE_HOSTAPD_VLAN is not set
+# iw, for the AP's country (regulatory.db read again, then set before hostapd starts), its check that the AP beacons,
+# and power save off (brcmfmac turns it on, and the link then drops in and out).
+BR2_PACKAGE_IW=y
+BR2_PACKAGE_NFTABLES=y
+BR2_PACKAGE_BRCMFMAC_SDIO_FIRMWARE_RPI=y
+BR2_PACKAGE_BRCMFMAC_SDIO_FIRMWARE_RPI_BT=y
+BR2_PACKAGE_BRCMFMAC_SDIO_FIRMWARE_RPI_WIFI=y
+BR2_PACKAGE_WIRELESS_REGDB=y
+# N-1 Wi-Fi internet (docs/design/network-design.md): the client, run only by the network helper (oneauto-net) when the maintainer
+# switches Wi-Fi internet on, never at boot. nl80211 with the control socket (the helper's alone), WPA2 on its internal
+# crypto: no WPA3 (SAE) and so no OpenSSL until the maintainer wants it (with the USB adapters, N6); no wireless extensions,
+# CLI, D-Bus, WPS, EAP, AP mode or mesh. The CA bundle for HTTPS (oneauto-net's https.rs; post-fakeroot.sh keeps the
+# bundle file only).
+BR2_PACKAGE_WPA_SUPPLICANT=y
+BR2_PACKAGE_WPA_SUPPLICANT_NL80211=y
+# BR2_PACKAGE_WPA_SUPPLICANT_WEXT is not set
+BR2_PACKAGE_WPA_SUPPLICANT_CTRL_IFACE=y
+# BR2_PACKAGE_WPA_SUPPLICANT_WPA3 is not set
+BR2_PACKAGE_CA_CERTIFICATES=y
+# M6 (R145, R146): mkfs.exfat, for the card's media partition p4 on the first boot; post-build.sh drops the other tools.
+BR2_PACKAGE_EXFATPROGS=y
+# devices, f-radio: the radio (oneauto-radio runs rtl_433 and rtl_sdr under its own uid, its filter allowing no network
+# socket, only while the tyres are added or the radio is used): rtl_433 and librtlsdr (the rtl-sdr-blog fork, pins.mk)
+# with libusb.
+BR2_PACKAGE_LIBRTLSDR=y
+BR2_PACKAGE_RTL_433=y
+# GStreamer: appsrc ! h264parse ! v4l2h264dec ! appsink for Android Auto (research §5.3), and M6's local audio
+# (R140, Task 9): filesrc ! parsebin ! decodebin ! audioconvert ! audioresample ! appsink, decoded by gst-libav.
+BR2_PACKAGE_GSTREAMER1=y
+BR2_PACKAGE_GSTREAMER1_PARSE=y
+# Spec 7.10: no tracer hooks, so no coretracers plugin. post-build.sh drops the plugins that have no option.
+# BR2_PACKAGE_GSTREAMER1_TRACE is not set
+# BR2_PACKAGE_GSTREAMER1_INSTALL_TOOLS is not set
+BR2_PACKAGE_GST1_PLUGINS_BASE=y
+BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_APP=y
+# M6: S32LE interleaved stereo at the device's rate (R150), with no dither.
+BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_AUDIOCONVERT=y
+BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_AUDIORESAMPLE=y
+# M6 (Task 16, R152): videoconvert, from a software decoder's output to the I420 the display copies.
+BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VIDEOCONVERTSCALE=y
+# 0.12 (f-install): the reverse camera's test pattern (its simulator, Devices › Reverse camera).
+BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VIDEOTESTSRC=y
+# M6: parsebin and decodebin, and typefind, which they use to tell a file's container.
+BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_PLAYBACK=y
+BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_TYPEFIND=y
+# M6: Ogg's demuxer, and Vorbis (libvorbis): the FFmpeg below has no Vorbis decoder. Opus is FFmpeg's (avdec_opus).
+BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_OGG=y
+BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VORBIS=y
+# BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VOLUME is not set
+BR2_PACKAGE_GST1_PLUGINS_GOOD=y
+# M6 (Task 16): local video's containers: AVI, Matroska and WebM, FLV (MP4 and MOV are isomp4's).
+BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_AVI=y
+BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_MATROSKA=y
+BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_FLV=y
+# M6: M4A (AAC, ALAC) through qtdemux; WAV; the MP3, AAC, FLAC, AC-3 and DTS parsers; ID3 and APE tags.
+BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_ISOMP4=y
+BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_WAVPARSE=y
+BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_AUDIOPARSERS=y
+BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_ID3DEMUX=y
+BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_APETAG=y
+BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_V4L2=y
+# 0.12 (f-install): the reverse camera's mirror and turn (videoflip). An MJPEG camera decodes through decodebin's
+# V4L2 JPEG decoder (bcm2835-codec), not libjpeg's jpegdec, which the image doesn't have.
+BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_VIDEOFILTER=y
+# v4l2h264dec is an m2m element, registered only by the probe, which defaults to off.
+BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_V4L2_PROBE=y
+BR2_PACKAGE_GST1_PLUGINS_BAD=y
+BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VIDEOPARSERS=y
+# M6: AIFF's demuxer.
+BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_AIFF=y
+# M6 (Task 16): MPEG transport and program streams (.ts, .m2ts, .mpg, .vob); MPEGDEMUX is the PS demuxer's symbol.
+BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_MPEGTSDEMUX=y
+BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_MPEGDEMUX=y
+# M6: WMA's container (ASF); the decoders are FFmpeg's.
+BR2_PACKAGE_GST1_PLUGINS_UGLY=y
+BR2_PACKAGE_GST1_PLUGINS_UGLY_PLUGIN_ASFDEMUX=y
+# M6 (R140, R162): every audio decoder is gst-libav's, on an LGPL FFmpeg that only decodes: no GPL or non-free code,
+# no CLI, devices, encoders, muxers, protocols, filters or network. Decoders and demuxers are allow-lists (Task 9);
+# parsers and bitstream filters stay "all" (small, and configure's own dependencies).
+BR2_PACKAGE_GST1_LIBAV=y
+BR2_PACKAGE_FFMPEG=y
+# BR2_PACKAGE_FFMPEG_GPL is not set
+# BR2_PACKAGE_FFMPEG_NONFREE is not set
+# BR2_PACKAGE_FFMPEG_FFMPEG is not set
+# BR2_PACKAGE_FFMPEG_INDEVS is not set
+# BR2_PACKAGE_FFMPEG_OUTDEVS is not set
+BR2_PACKAGE_FFMPEG_ENCODERS=""
+BR2_PACKAGE_FFMPEG_MUXERS=""
+BR2_PACKAGE_FFMPEG_PROTOCOLS=""
+BR2_PACKAGE_FFMPEG_FILTERS=""
+# APE has no GStreamer demuxer: gst-libav's avdemux_ape.
+BR2_PACKAGE_FFMPEG_DEMUXERS="ape"
+# AAC (and LATM), MP3 (float and fixed), MP2, ALAC, FLAC, APE, WMA 1, 2, Pro and Lossless, AC-3, E-AC-3, DTS and Opus;
+# then local video's software decoders (Task 16, R152, R115): H.264 and HEVC past the blocks' limits, MPEG-4 ASP
+# (Xvid, DivX 4+; it brings H.263), MPEG-1 and -2, VP8 and VP9. No VC-1/WMV, Flash, MS-MPEG4 or Theora (R115: the
+# system partition is 32 MiB). Each loads with gst-libav at the first play (tier 3).
+BR2_PACKAGE_FFMPEG_DECODERS="aac aac_latm mp3float mp3 mp2float alac flac ape wmav1 wmav2 wmapro wmalossless ac3 eac3 dca opus h264 hevc mpeg4 mpeg1video mpeg2video vp8 vp9"
+BR2_PACKAGE_FFMPEG_EXTRACONF="--disable-network"
+# M6 (R153): v4l2slh265dec for 8-bit HEVC on the Pi 4's HEVC block: gst-plugins-bad's v4l2codecs built again without
+# gudev (mdev here) and with the block's NC12 format (package/gst1-v4l2codecs). Tier 3: loaded with GStreamer.
+BR2_PACKAGE_GST1_V4L2CODECS=y
+BR2_PACKAGE_ALSA_LIB=y
+# OneAuto dlopens fontconfig (yeslogic-fontconfig-sys), and Slint needs a sans font.
+BR2_PACKAGE_FONTCONFIG=y
+BR2_PACKAGE_DEJAVU=y
+# BR2_PACKAGE_DEJAVU_MONO is not set
+BR2_PACKAGE_DEJAVU_SANS=y
+# BR2_PACKAGE_DEJAVU_SERIF is not set
+# BR2_PACKAGE_DEJAVU_SANS_CONDENSED is not set
+# BR2_PACKAGE_DEJAVU_SERIF_CONDENSED is not set
+BR2_TARGET_ROOTFS_SQUASHFS=y
+BR2_TARGET_ROOTFS_SQUASHFS4_LZ4=y
+# BR2_TARGET_ROOTFS_EXT2 is not set
+# BR2_TARGET_ROOTFS_TAR is not set
+BR2_PACKAGE_HOST_DOSFSTOOLS=y
+BR2_PACKAGE_HOST_GENIMAGE=y
+BR2_PACKAGE_HOST_MTOOLS=y

@@ -1,0 +1,111 @@
+syntax = "proto2";
+package oneauto.aa;
+
+// Navigation status, channel 12 (docs/protocol/sensors-navigation-and-media.md section 3). The phone sends; the head unit never
+// answers (3.4). Enums are read as plain numbers and shown as such when unknown (3.3), so they are int32
+// here. Messages are declared only as deep as the diagnostics page reads (6); prost skips the rest.
+
+// Turn icons as bitmaps of this size. Height comes first (3.1).
+message NavImageOptions {
+  required int32 height = 1;
+  required int32 width = 2;
+  required int32 colour_depth_bits = 3;
+}
+
+// Navigation entry of the service-discovery channel list (3.1).
+message NavStatusChannelDescriptor {
+  required int32 minimum_interval_ms = 1;
+  required int32 type = 2; // 1 turn images, 2 maneuver codes only
+  optional NavImageOptions image_options = 3; // with type 1 only
+}
+
+// 0x8003.
+message NavStatus {
+  required int32 status = 1; // 0 unavailable, 1 active, 2 inactive, 3 rerouting
+}
+
+// 0x8004; aasdk calls it deprecated, current phones may still send it (8).
+message NavNextTurn {
+  required string road_name = 1; // the road after the turn
+  optional int32 turn_side = 2; // 1 left, 2 right, 3 unspecified
+  optional int32 turn_type = 3; // the next-turn list in 3.3
+  optional bytes turn_image = 4; // format unstated; logged by size and first bytes
+  optional int32 roundabout_exit_number = 5;
+  // 6: roundabout exit angle, not read
+}
+
+// 0x8005; deprecated in aasdk like 0x8004.
+message NavNextTurnDistance {
+  required int32 distance_m = 1;
+  required int32 time_to_turn_seconds = 2;
+  optional int32 display_distance_e3 = 3; // scale unconfirmed (3.2)
+  optional int32 display_distance_unit = 4; // the distance units in 3.3
+}
+
+message NavManeuver {
+  optional int32 type = 1; // the maneuver list in 3.3; 30, 31 and 43 to 50 too (8)
+  optional int32 roundabout_exit_number = 2;
+  // 3: roundabout exit angle, not read
+}
+
+message NavRoad {
+  optional string name = 1;
+}
+
+// The step's instruction in texts of different lengths ("Turn left onto MG Road", "Turn left").
+message NavCue {
+  repeated string alternate_text = 1;
+}
+
+// A lane's arrows: each a shape (1 straight, 2/3 slight left/right, 4/5 left/right, 6/7 sharp, 8/9 U-turn), lit where
+// the route goes.
+message NavLaneDirection {
+  optional int32 shape = 1;
+  optional bool is_highlighted = 2;
+}
+
+message NavLane {
+  repeated NavLaneDirection lane_directions = 1;
+}
+
+message NavStep {
+  optional NavManeuver maneuver = 1;
+  optional NavRoad road = 2;
+  repeated NavLane lanes = 3; // the first step's, at most 8 kept
+  optional NavCue cue = 4; // the card's road when the step names none
+}
+
+message NavDestination {
+  optional string address = 1;
+  // 2: charging station (LIVI only), ignored (8)
+}
+
+// 0x8006: upcoming steps and destinations, next first; the first two steps and the first destination are read.
+message NavState {
+  repeated NavStep steps = 1;
+  repeated NavDestination destinations = 2;
+}
+
+message NavDistance {
+  optional int32 distance_m = 1;
+  optional string display_value = 2; // preformatted, e.g. "300 m"
+  optional int32 display_unit = 3; // the distance units in 3.3
+}
+
+message NavStepDistance {
+  optional NavDistance distance = 1;
+  optional int64 time_to_step_seconds = 2;
+}
+
+message NavDestinationDistance {
+  optional NavDistance distance = 1;
+  optional string estimated_time_of_arrival = 2; // preformatted, e.g. "21:58"
+  optional int64 time_to_arrival_seconds = 3;
+}
+
+// 0x8007; only the first destination is read.
+message NavCurrentPosition {
+  optional NavStepDistance step_distance = 1;
+  repeated NavDestinationDistance destination_distances = 2;
+  optional NavRoad current_road = 3; // the road you are on now
+}

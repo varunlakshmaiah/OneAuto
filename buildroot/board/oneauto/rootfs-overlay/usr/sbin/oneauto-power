@@ -1,0 +1,554 @@
+#!/bin/sh
+# Power and clock, as root (docs/design/power-clock.md). The one late-module loader, oneauto-modules (R142), starts it once,
+# after OneAuto's ui-up (its first frame; or the loader's 30 s without one), once the late modules are in and module
+# loading is locked (tier 2): nothing of it runs before the first frame. Then, in the background: the clock from the data partition's
+# saved time (forward only, never before the image's build), then from an I2C RTC; on the dev image, ntpd; and the
+# backlight's PWM line handed to oneauto. In the foreground, for good: OneAuto's power requests, one byte each through
+# a FIFO that only root reads, in a directory only root writes. "p" powers off, "r" reboots, "k" removes the hotspot's
+# ap.conf from root's wireless state (a phone was forgotten: security audit M1; oneauto-wireless makes a new passphrase
+# at the next start), "o" starts the OBD broker (S-H2) if none runs, "w" the network helper (N-1, Wi-Fi internet) if
+# none runs, "s" the sensor process (drive) if none runs, "g" the clock from its GNSS fix, "d" the devices OneAuto's hw
+# file adds (the Devices page: a clock module's driver, the GNSS UART, the GPIO pins), "a" and "m" the amplifier's
+# remote-on output on and off (f-install: sequenced with OneAuto's audio device), "b" OneAuto's newest support bundle
+# onto the boot partition (f-install), "y" the map reader (g-mapproc) if none runs, "x" OneAuto's newest GPX track onto the
+# first USB drive (g-mapproc), anything else is ignored: oneauto
+# can ask, never say how or for what else. init's shutdown lines then stop OneAuto, release the keep-power output
+# after a power-off ("release", below) and unmount the data partition.
+# The dev image's ntpd runs this again with its event (step, stratum, periodic or unsync) as the only argument.
+kmsg=/dev/kmsg run=/run dev=/dev sys=/sys etc=/etc proc=/proc data=/var/lib/oneauto share=/usr/share/oneauto wait=0.5
+state=$run/oneauto-clock
+log() { echo "oneauto-power: $*" >>"$kmsg"; }
+# clock_from WORD: what set the clock (rtc, network, gnss, rds, saved or none), for OneAuto: root's file in root's /run,
+# whole. M4 (security review 0.12.0): every word but rds also moves the base, the last trusted time (below).
+clock_from() {
+  old=''
+  { read -r old <"$state"; } 2>/dev/null
+  echo "$1" >"$state.tmp" && chmod 0644 "$state.tmp" && mv -f "$state.tmp" "$state"
+  [ "$1" = "$old" ] || log "clock from $1: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  case $1 in rds) ;; *) date +%s >"$base.tmp" && chmod 0644 "$base.tmp" && mv -f "$base.tmp" "$base" ;; esac
+}
+# M4: one set of bounds, in one place, for every time root takes (GNSS, RDS) and the network helper's SNTP (oneauto-net
+# reads the same base; sntp::sane has the same numbers): not before the image's build, at most a year past the base
+# (the boot's restored time, or the last time the RTC, GNSS or the network set the clock: never a guess's), at most two
+# days before it. So a guess that moved the clock (RDS) can't push the bounds along, and an honest source can always
+# put it back.
+base=$run/oneauto-clock-base
+bounded() {
+  floor=$(date -r "$etc/os-release" +%s 2>/dev/null) || floor=0
+  b=''
+  { read -r b <"$base"; } 2>/dev/null
+  case $b in '' | *[!0-9]* | ???????????*) b=$floor ;; esac
+  [ "$b" -ge "$floor" ] || b=$floor
+  [ "$1" -ge "$floor" ] && [ "$1" -le $((b + 31557600)) ] && [ $(($1 + 172800)) -ge "$b" ]
+}
+
+# devices: the header pins a role may take (docs/user/pi4-pin-plan.md's free ones; settings::PINS holds the same).
+pins='5 16 17 19 20 21 22 24 26 27'
+d=$run/oneauto-power
+
+# The RTC, once its node is there (up to 5 s): the best source, over the saved time, even behind it. The driver refuses
+# a time its chip lost (DS3231's oscillator-stop flag, DS1307's clock-halt bit); a time before the build is garbage.
+rtc_read() {
+  floor=$(date -r "$etc/os-release" +%s 2>/dev/null) || floor=0
+  i=0
+  while [ -e "$sys/class/rtc/rtc0" ] && [ ! -e "$dev/rtc0" ] && [ $i -lt 10 ]; do
+    sleep "$wait"
+    i=$((i + 1))
+  done
+  [ -e "$dev/rtc0" ] || return 0
+  before=$(date +%s)
+  if ! hwclock -s -u -f "$dev/rtc0" 2>/dev/null; then
+    log "the RTC has no valid time (a new module, or a flat cell); GNSS or the network sets it"
+  elif [ "$(date +%s)" -lt "$floor" ]; then
+    date -u -s "@$before" >/dev/null
+    log "the RTC's time is before the image was built; ignored"
+  else
+    clock_from rtc
+  fi
+}
+
+# devices: OneAuto's hw file (vehicle::hw_line), read as oneauto, 32 bytes at most, within 2 s: seven numbers, "rtc
+# uart5 ignition keep-power amplifier reverse lights" (a role's 0: none). Only additions: what is up stays up until
+# the next start. Each pin must be one of $pins, and an output no input's.
+hw() {
+  f=$data/hw h=''
+  if [ -f "$f" ] && [ ! -L "$f" ]; then
+    h=$(timeout -s KILL 2 setpriv --nnp chpst -u oneauto:oneauto head -c 32 "$f" 2>/dev/null | head -n 1)
+  fi
+  set -f
+  # shellcheck disable=SC2086  # split on purpose, globbing off
+  set -- $h
+  set +f
+  [ -n "$h" ] || return 0
+  [ $# = 7 ] || { log "devices: the hw file is not seven numbers; ignored"; return 0; }
+  for x in "$@"; do
+    case $x in '' | *[!0-9]* | ???*) log "devices: the hw file has junk; ignored"; return 0 ;; esac
+  done
+  rtc=$1 uart=$2 ign=$3 latch=$4 remote=$5 rev=$6 lights=$7
+  [ "$uart" != 1 ] || uart5
+  if [ "$rtc" = 1 ] && [ ! -e "$sys/bus/i2c/devices/1-0068" ]; then
+    if echo ds3231 0x68 >"$sys/bus/i2c/devices/i2c-1/new_device" 2>/dev/null; then
+      log "devices: the clock module's driver started (ds3231 at 0x68)"
+      from=''
+      { read -r from <"$state"; } 2>/dev/null
+      case $from in rtc | network | gnss) ;; *) rtc_read ;; esac
+    else
+      log "devices: no I2C bus 1 for the clock module"
+    fi
+  fi
+  gpio_base || return 0
+  : >"$d/gpio.tmp"
+  gpio_in ignition "$ign"
+  gpio_in reverse "$rev"
+  gpio_in lights "$lights"
+  chmod 0644 "$d/gpio.tmp" && mv -f "$d/gpio.tmp" "$d/gpio"
+  # The amplifier first, so it is released first. It starts low: OneAuto asks for it ("a") once its audio device is
+  # open, and off ("m") before it closes (f-install: no pop either way).
+  [ "$remote" = 0 ] || gpio_out remote "$remote" low
+  [ "$latch" = 0 ] || gpio_out keep-power "$latch" high
+}
+free_pin() { case " $pins " in *" $1 "*) return 0 ;; esac; log "devices: GPIO $1 is not a free pin; refused"; return 1; }
+# The header's chip in sysfs (its numbers start at its base: 512 on this kernel).
+# (Not "base": that is the clock's last trusted time, above.)
+gpio_base() {
+  chip=''
+  for c in "$sys"/class/gpio/gpiochip*; do
+    l=''
+    { read -r l <"$c/label"; } 2>/dev/null
+    case $l in pinctrl-bcm2711 | pinctrl-bcm2835) { read -r chip <"$c/base"; } 2>/dev/null && break ;; esac
+  done
+  case $chip in '' | *[!0-9]*) log "devices: no GPIO chip in sysfs"; return 1 ;; esac
+}
+gpio_export() {
+  n=$((chip + $1)) g=$sys/class/gpio/gpio$((chip + $1))
+  [ -d "$g" ] || echo "$n" >"$sys/class/gpio/export" 2>/dev/null
+  [ -d "$g" ] || { log "devices: GPIO $1 can't be set up (a driver holds it?)"; return 1; }
+}
+# ROLE PIN: an input; its line in $d/gpio for the sensor process, which reads its value (sysfs makes it 0644).
+gpio_in() {
+  free_pin "$2" && gpio_export "$2" || return 0
+  echo in >"$g/direction" && echo "$1 $2 $n" >>"$d/gpio.tmp" && echo "$2" >>"$d/inputs"
+}
+# ROLE PIN LEVEL: an output driven high or low now (sysfs's "high" and "low" set it with the direction), low by
+# "release" after a power-off.
+gpio_out() {
+  free_pin "$2" || return 0
+  case " $ign $rev $lights " in *" $2 "*) log "devices: GPIO $2 is an input; $1 refused"; return 0 ;; esac
+  # L4 (security review 0.12.0): nor a pin an earlier hw line made an input this boot (root's own list): driving a
+  # car's input stage (ignition, reverse) would damage it, whatever a later line says.
+  if grep -qx "$2" "$d/inputs" 2>/dev/null; then log "devices: GPIO $2 was an input this boot; $1 refused"; return 0; fi
+  grep -q "^$1 " "$d/outputs" 2>/dev/null && return 0
+  gpio_export "$2" || return 0
+  echo "$3" >"$g/direction" && echo "$1 $2 $n" >>"$d/outputs" && log "devices: $1 on GPIO $2, $3"
+}
+# f-install: OneAuto's newest support bundle (Settings › System › About; already redacted by OneAuto) copied to the
+# card's boot partition, ONEAUTO-SUPPORT/, the FAT one any computer reads (USB drives are mounted read-only, R147).
+# Read as oneauto (4 MiB at most), staged in root's /run, p1 read-write only for the copy, synced, unmounted.
+support() {
+  # L3 (security review 0.12.0): one copy every 10 minutes at most (root's own time stamp, by the uptime), and the boot
+  # partition keeps the newest 3: p1 is read-write only for the copy and never filled.
+  up=''
+  read -r up _ <"$proc/uptime"
+  up=${up%%.*} at=''
+  { read -r at <"$d/support-at"; } 2>/dev/null
+  case $at in '' | *[!0-9]*) at='' ;; esac
+  if [ -n "$at" ] && [ $((up - at)) -lt 600 ]; then log "support: one copy every 10 minutes; not now"; return 0; fi
+  s=$data/support n=''
+  for f in "$s"/support-*.txt; do [ -f "$f" ] && [ ! -L "$f" ] && n=$f; done
+  [ -n "$n" ] || { log "support: no bundle"; return 0; }
+  name=${n##*/}
+  case $name in support-[0-9A-Za-z-]*.txt) ;; *) log "support: odd name; ignored"; return 0 ;; esac
+  st=$run/oneauto-support.txt
+  timeout -s KILL 10 setpriv --nnp chpst -u oneauto:oneauto head -c 4194304 "$n" >"$st" 2>/dev/null || { rm -f "$st"; return 0; }
+  p=''
+  for x in "$dev"/mmcblk[0-9]p1; do [ -e "$x" ] && p=$x && break; done
+  m=$run/oneauto-support.mnt
+  [ -d "$m" ] || mkdir -m 0700 "$m"
+  if [ -z "$p" ] || ! mount -t vfat -o rw,nodev,nosuid,noexec,umask=077 "$p" "$m" 2>/dev/null; then
+    rm -f "$st"
+    log "support: the boot partition did not mount"
+    return 0
+  fi
+  echo "$up" >"$d/support-at"
+  if mkdir -p "$m/ONEAUTO-SUPPORT" && cp "$st" "$m/ONEAUTO-SUPPORT/$name"; then
+    # The names carry their time (OneAuto's support-<unix time>.txt): the glob's order is the oldest first.
+    set -- "$m"/ONEAUTO-SUPPORT/support-*.txt
+    while [ $# -gt 3 ]; do rm -f "$1"; shift; done
+    sync && log "support: $name on the boot partition"
+  fi
+  umount "$m"; rmdir "$m"; rm -f "$st"
+}
+
+# g-mapproc: OneAuto's newest GPX track (the Map page's GPX key; OneAuto wrote it) copied to the first USB drive's
+# oneauto-tracks/: drives stay read-only for OneAuto (R147). Read as oneauto (4 MiB at most), a name of OneAuto's form and
+# an XML file by its first bytes, staged in root's /run; the drive read-write only for the copy, never through a link or
+# over a file, synced, read-only again.
+track() {
+  n=''
+  for f in "$data"/tracks/track-*.gpx; do [ -f "$f" ] && [ ! -L "$f" ] && n=$f; done
+  [ -n "$n" ] || { log "track: none"; return 0; }
+  name=${n##*/}
+  case $name in *[!0-9A-Za-z.-]* | track-*[!0-9TZ]*.gpx) log "track: odd name; ignored"; return 0 ;; esac
+  st=$run/oneauto-track.gpx
+  timeout -s KILL 10 setpriv --nnp chpst -u oneauto:oneauto head -c 4194304 "$n" >"$st" 2>/dev/null || { rm -f "$st"; return 0; }
+  [ "$(head -c 5 "$st")" = '<?xml' ] || { rm -f "$st"; log "track: not a GPX file; ignored"; return 0; }
+  m=''
+  for u in "$run"/media/usb-*; do grep -q " $u " "$proc/mounts" && m=$u && break; done
+  o=nodev,nosuid,noexec,noatime t=$m/oneauto-tracks
+  if [ -z "$m" ] || [ -L "$t" ] || [ -L "$t/$name" ]; then
+    log "track: no USB drive, or a link on it"
+  elif ! mount -o "remount,rw,$o" "$m" 2>/dev/null; then
+    log "track: ${m##*/} can't be written"
+  else
+    if [ -e "$t/$name" ]; then log "track: $name is on ${m##*/} already"; else
+      { [ -d "$t" ] || mkdir "$t"; } && cp "$st" "$t/$name" && sync && log "track: $name on ${m##*/}"
+    fi
+    mount -o "remount,ro,$o" "$m" 2>/dev/null || log "track: ${m##*/} stays writable until it is unplugged"
+  fi
+  rm -f "$st"
+}
+
+# f-install: the amplifier's remote-on output to 1 or 0, if the hw file set one up; nothing otherwise.
+amp() {
+  while read -r role pin n; do
+    [ "$role" = remote ] || continue
+    case $n in '' | *[!0-9]*) return 0 ;; esac
+    echo "$1" >"$sys/class/gpio/gpio$n/value" && log "devices: amplifier remote-on (GPIO $pin) $([ "$1" = 1 ] && echo on || echo off)"
+  done <"$d/outputs" 2>/dev/null
+  return 0
+}
+# The GNSS module's UART5 (GPIO 12 and 13) at run time: a configfs overlay that turns the node on as "arm,pl011-axi",
+# the PL011 driver's platform match (a node turned on at run time becomes a platform device, never an AMBA one).
+uart5() {
+  o=$sys/kernel/config/device-tree/overlays
+  [ -d "$o" ] || mount -t configfs none "$sys/kernel/config" 2>/dev/null
+  [ -d "$o" ] || { log "devices: no run-time overlays (configfs): the GNSS UART stays off"; return 0; }
+  [ ! -d "$o/oneauto-uart5" ] || return 0
+  if mkdir "$o/oneauto-uart5" && cat "$share/oneauto-uart5.dtbo" >"$o/oneauto-uart5/dtbo"; then
+    log "devices: UART5 on (GPIO 12 and 13) for the GNSS module"
+  else
+    log "devices: the UART5 overlay was refused"
+    rmdir "$o/oneauto-uart5" 2>/dev/null
+  fi
+}
+
+# ntpd -S (dev): synced, so the clock is the network's, and an RTC keeps it.
+case ${1:-} in
+  step | stratum | periodic)
+    clock_from network
+    [ ! -e "$dev/rtc0" ] || hwclock -w -u -f "$dev/rtc0" 2>/dev/null || log "hwclock -w failed"
+    exit 0
+    ;;
+  unsync) exit 0 ;;
+  # init's shutdown, before the unmount (inittab): only after a power-off OneAuto asked for (p), so a restart keeps the
+  # power: the data partition synced and read-only, then each output low, the amplifier first. The latch board cuts
+  # the power after its own delay.
+  release)
+    [ -f "$d/off" ] || exit 0
+    sync
+    mount -o remount,ro "$data" 2>/dev/null
+    while read -r role pin n; do
+      case $n in '' | *[!0-9]*) continue ;; esac
+      echo 0 >"$sys/class/gpio/gpio$n/value" && log "devices: $role (GPIO $pin) released"
+    done <"$d/outputs"
+    exit 0
+    ;;
+esac
+
+# Root's own directory, before the background part below uses it (hw's GPIO list) and the FIFO goes in it.
+[ -d "$d" ] || mkdir -m 0755 "$d"
+
+# M1 (security review 0.12.0): a power-off or restart waits while an update is being written (the update helper's
+# status, root's file in root's /run/oneauto-update, says "installing"), 15 minutes at most, so OneAuto can't cut a write.
+settle() {
+  i=0
+  while grep -q '^state installing ' "$run/oneauto-update/status" 2>/dev/null && [ $i -lt 450 ]; do
+    [ $i != 0 ] || log "an update is being written: $1 when it ends"
+    sleep 2
+    i=$((i + 1))
+  done
+}
+# M1 (security review 0.12.0): root's own ignition backstop, for a OneAuto that never powers off (compromised or
+# stuck). The maintainer's word, not OneAuto's: oneauto-ignition.txt on the card's boot partition (p1), edited on a
+# computer as oneauto-canbus.txt is, one line "<GPIO> <high|low>": the ignition input's pin and the level that means
+# on. Read once a boot, before the FIFO exists, so no hw line can make that pin an output (it is on root's list of
+# inputs, L4). Without the file, no backstop. With it, the pin is read every 30 s, and off for 2 hours in a row (more
+# than the longest grace period, "Stay on" and a call together; "At its end: stay on" is cut there too) powers off as
+# "p" does, after any update write.
+backstop_s=7200
+ignition_backstop() {
+  p1=''
+  for x in "$dev"/mmcblk[0-9]p1; do [ -e "$x" ] && p1=$x && break; done
+  [ -n "$p1" ] || return 0
+  m=$run/oneauto-power.p1 w=''
+  [ -d "$m" ] || mkdir -m 0700 "$m"
+  if mount -t vfat -o ro,nodev,nosuid,noexec,umask=077 "$p1" "$m" 2>/dev/null; then
+    w=$(head -c 16 "$m/oneauto-ignition.txt" 2>/dev/null | head -n 1 | tr -d '\r')
+    umount "$m"
+  fi
+  rmdir "$m" 2>/dev/null
+  [ -n "$w" ] || { log "ignition backstop: off (no oneauto-ignition.txt on the boot partition)"; return 0; }
+  set -f
+  # shellcheck disable=SC2086  # split on purpose, globbing off
+  set -- $w
+  set +f
+  case "$#:${2:-}" in 2:high) on=1 ;; 2:low) on=0 ;; *) log "ignition backstop: refused: oneauto-ignition.txt is not '<GPIO> high' or '<GPIO> low'"; return 0 ;; esac
+  case $1 in *[!0-9]*) log "ignition backstop: refused: '$1' is not a pin"; return 0 ;; esac
+  free_pin "$1" && gpio_base && gpio_export "$1" || return 0
+  echo in >"$g/direction" && echo "$1" >>"$d/inputs" || return 0
+  log "ignition backstop: GPIO $1, on when $2; off for $((backstop_s / 60)) minutes powers off"
+  v=$g/value
+  (
+    since=''
+    while :; do
+      sleep 30
+      up='' x=''
+      read -r up _ <"$proc/uptime"
+      up=${up%%.*}
+      { read -r x <"$v"; } 2>/dev/null
+      # Off counts from its first reading; on, or no reading, starts again.
+      case $x in "$on" | '' | *[!01]*) since='' ;; *) [ -n "$since" ] || since=$up ;; esac
+      if [ -n "$since" ] && [ $((up - since)) -ge "$backstop_s" ]; then
+        log "ignition backstop: off for $((backstop_s / 60)) minutes and still on: power off"
+        settle "power off"
+        : >"$d/off" && poweroff
+        exit 0
+      fi
+    done
+  ) &
+}
+ignition_backstop
+(
+  # The image's build time is the floor: the clock never starts before it.
+  floor=$(date -r "$etc/os-release" +%s 2>/dev/null) || floor=0
+  # The data partition's saved time is oneauto's file (R143): a regular file, not a link; read as oneauto, so a device it names stays
+  # oneauto's; within 2 s, so a FIFO swapped in after the check can't hold the RTC, the PWM and ntpd up (KILL: a reader
+  # oneauto stopped ignores TERM); and 16 bytes at most, however it is fed. Digits only, at most 10 of them.
+  c=$data/clock saved=''
+  if [ -f "$c" ] && [ ! -L "$c" ]; then
+    saved=$(timeout -s KILL 2 setpriv --nnp chpst -u oneauto:oneauto head -c 16 "$c" 2>/dev/null | head -c 16)
+  fi
+  case $saved in '' | *[!0-9]* | ???????????*) saved=0 ;; esac
+  # And at most 10 years past the image's build (2100 without one): a unit runs a newer image long before it has lived
+  # that long, so a later time was planted. Then the clock starts at the build, unverified, and OneAuto's next save
+  # replaces the file (review P-M1, P-M2).
+  cap=4102444800
+  [ "$floor" = 0 ] || [ $((floor + 315576000)) -ge "$cap" ] || cap=$((floor + 315576000))
+  [ "$saved" -le "$cap" ] || saved=0
+  t=$floor from=none
+  [ "$saved" -le "$t" ] || { t=$saved from=saved; }
+  # Forward only: a kernel already past it (this helper run again) keeps its time.
+  if [ "$t" -gt "$(date +%s)" ]; then date -u -s "@$t" >/dev/null || log "date -s @$t failed"; fi
+  clock_from $from
+
+  # The late modules (/etc/oneauto/modules: rtc-ds1307, pwm-bcm2835) are in: oneauto-modules started this after them.
+  # devices: what the Devices page added (the clock module's driver among them; hw reads it if it starts one), then an
+  # RTC the driver found from config.txt, in sysfs by now.
+  hw
+  from=''
+  { read -r from <"$state"; } 2>/dev/null
+  [ "$from" = rtc ] || rtc_read
+
+  # The backlight's PWM line (config.txt's dtoverlay=pwm): exported, and its three files given to oneauto. sysfs is
+  # root's, so oneauto can't swap them for anything else.
+  p=$sys/class/pwm/pwmchip0
+  if [ -d "$p" ]; then
+    [ -d "$p/pwm0" ] || echo 0 >"$p/export"
+    if chown oneauto:oneauto "$p/pwm0/period" "$p/pwm0/duty_cycle" "$p/pwm0/enable"; then log "backlight PWM ready"; else log "backlight PWM: no pwm0"; fi
+  fi
+
+  # The dev image's network time, once its Wi-Fi or Ethernet is up (ntpd keeps trying). The car has no network.
+  [ ! -e "$etc/oneauto-dev" ] || ntpd -p pool.ntp.org -S "$0" || log "ntpd failed"
+) &
+
+# The FIFO, in root's own directory: oneauto can't create, rename or remove anything there, so it can't swap the FIFO
+# for a link or a file. Group oneauto may write it, and nobody else.
+if ! { [ -d "$d" ] && mkfifo -m 0620 "$d/request" && chgrp oneauto "$d/request"; }; then
+  log "no request FIFO; OneAuto can't power off"
+  exit 1
+fi
+# S-H2: the OBD broker, the only process that may talk to an OBD adapter: as uid and gid obd (chpst sets that one group;
+# no new privileges), in root's /run/oneauto-obd made obd:oneauto 0750, so OneAuto may connect and nobody else; its
+# lines to the kernel log. One at a time: none while one runs.
+obd() {
+  [ -x /usr/sbin/oneauto-obd ] || { log "no OBD broker in this image"; return 0; }
+  ! pidof oneauto-obd >/dev/null || return 0
+  o=$run/oneauto-obd
+  [ -d "$o" ] || { mkdir -m 0750 "$o" && chown obd:oneauto "$o"; } || { log "no OBD broker directory"; return 0; }
+  setpriv --nnp chpst -u obd:obd /usr/sbin/oneauto-obd "$o/sock" </dev/null >/dev/null 2>>"$kmsg" &
+  log "OBD broker started"
+}
+# f-mesh: the mesh messenger, the only process that may open a Meshtastic board's serial port (mdev gives the board's node to
+# group mesh by its USB vendor, oneauto-ttyperm): as uid and gid mesh, no new privileges, in root's /run/oneauto-mesh made
+# mesh:oneauto 0750, so OneAuto may connect and nobody else. One at a time.
+mesh() {
+  [ -x /usr/sbin/oneauto-mesh ] || { log "no mesh messenger in this image"; return 0; }
+  ! pidof oneauto-mesh >/dev/null || return 0
+  o=$run/oneauto-mesh
+  [ -d "$o" ] || { mkdir -m 0750 "$o" && chown mesh:oneauto "$o"; } || { log "no mesh messenger directory"; return 0; }
+  setpriv --nnp chpst -u mesh:mesh /usr/sbin/oneauto-mesh "$o/sock" </dev/null >/dev/null 2>>"$kmsg" &
+  log "mesh messenger started"
+}
+# N-1 (docs/design/network-design.md §3.1): the network helper, oneauto-net, for Wi-Fi internet. Started as root because it
+# must keep the network capabilities (BusyBox's setpriv can't hand them to another uid): it drops itself at once to
+# uid and gid net with only those, no new privileges and the system-call filter; its lines to the kernel log. Its
+# directory is root's net:oneauto 0750, made the first time, when no net process exists; the saved networks are root's
+# wireless state's net/ (bound at sysinit before OneAuto ran, R138), the helper's own 0700, bound at state/ then and
+# only then, so nothing net could have planted is ever mounted on. One at a time.
+net() {
+  # M2 (security review 0.10.0): only in a boot whose ui-up said internet=on (root's token, oneauto-modules').
+  i=; { read -r i <"$run/oneauto-late/internet"; } 2>/dev/null
+  [ "$i" = on ] || { log "Wi-Fi internet was off at start-up: no network helper this boot"; return 0; }
+  [ -x /usr/sbin/oneauto-net ] || { log "no network helper in this image"; return 0; }
+  ! pidof oneauto-net >/dev/null || return 0
+  n=$run/oneauto-net s=$run/oneauto-wireless/state
+  if [ ! -d "$n" ]; then
+    # H1 (security review 0.12.0): everything inside is made while the directory is still root's; it becomes net's
+    # last, so root never works below a directory net owns.
+    { mkdir -m 0750 "$n" && mkdir -m 0700 "$n/state" && chown net:net "$n/state"; } ||
+      { log "no network helper directory"; return 0; }
+    if mountpoint -q "$s"; then
+      mkdir -m 0700 "$s/net" 2>/dev/null
+      { chown net:net "$s/net" && chmod 0700 "$s/net" && mount -o bind "$s/net" "$n/state"; } || log "networks can't be saved this boot"
+    else
+      log "no wireless state: networks can't be saved this boot"
+    fi
+    chown net:oneauto "$n" || { log "no network helper directory"; return 0; }
+  fi
+  # M3: the DNS file in root's own directory (the dev image makes it at boot for eth0), the file net's: net writes it in
+  # place, and can't make root's DHCP script (dev) write anywhere else.
+  dns=$run/oneauto-dns
+  [ -d "$dns" ] || mkdir -m 0755 "$dns"
+  if ! { [ -f "$dns/resolv.conf" ] || : >"$dns/resolv.conf"; } || ! chown net:net "$dns/resolv.conf" || ! chmod 0644 "$dns/resolv.conf"; then
+    log "no DNS file for the network helper"
+  fi
+  /usr/sbin/oneauto-net </dev/null >/dev/null 2>>"$kmsg" &
+  log "network helper started"
+}
+# drive: the sensor process, the only process that may open the IMU's I2C bus, the GNSS UARTs and a u-blox receiver,
+# the 1-Wire probe and the RTL-SDR: as uid and gid sensors (no new privileges), in root's /run/oneauto-sensors made
+# sensors:oneauto 0750, so OneAuto may connect and nobody else; its lines to the kernel log. One at a time.
+sensors() {
+  [ -x /usr/sbin/oneauto-sensors ] || { log "no sensor process in this image"; return 0; }
+  ! pidof oneauto-sensors >/dev/null || return 0
+  o=$run/oneauto-sensors
+  [ -d "$o" ] || { mkdir -m 0750 "$o" && chown sensors:oneauto "$o"; } || { log "no sensor directory"; return 0; }
+  setpriv --nnp chpst -u sensors:sensors /usr/sbin/oneauto-sensors "$o/sock" </dev/null >/dev/null 2>>"$kmsg" &
+  log "sensor process started"
+}
+# g-mapproc: the map reader, the only process that opens, parses or decodes the offline map's files (the maps folders
+# of the media partition and the USB drives, untrusted): as uid and gid maps (no new privileges), in root's
+# /run/oneauto-maps made maps:oneauto 0750, so OneAuto may connect and nobody else; its lines to the kernel log. It
+# limits itself before reading anything (memory, no file written, a watchdog, no network, no exec). One at a time.
+maps() {
+  [ -x /usr/sbin/oneauto-maps ] || { log "no map reader in this image"; return 0; }
+  ! pidof oneauto-maps >/dev/null || return 0
+  o=$run/oneauto-maps
+  [ -d "$o" ] || { mkdir -m 0750 "$o" && chown maps:oneauto "$o"; } || { log "no map reader directory"; return 0; }
+  setpriv --nnp chpst -u maps:maps /usr/sbin/oneauto-maps "$o/sock" </dev/null >/dev/null 2>>"$kmsg" &
+  log "map reader started"
+}
+# f-radio: the radio process, the only process that may open the RTL-SDR (tyres, FM, AM, the spectrum): as uid and gid
+# radio (no new privileges), in root's /run/oneauto-radio made radio:oneauto 0750, so OneAuto may connect and nobody
+# else; its lines to the kernel log. One at a time.
+radio() {
+  [ -x /usr/sbin/oneauto-radio ] || { log "no radio process in this image"; return 0; }
+  ! pidof oneauto-radio >/dev/null || return 0
+  o=$run/oneauto-radio
+  [ -d "$o" ] || { mkdir -m 0750 "$o" && chown radio:oneauto "$o"; } || { log "no radio directory"; return 0; }
+  setpriv --nnp chpst -u radio:radio /usr/sbin/oneauto-radio "$o/sock" </dev/null >/dev/null 2>>"$kmsg" &
+  log "radio process started"
+}
+# M5 (security review 0.12.0): Bluetooth music's decoder, so no phone's bytes are parsed in OneAuto: as uid and gid
+# btaudio (no new privileges, a filter allowing Unix sockets only), in root's /run/oneauto-btaudio made btaudio:oneauto
+# 0750, so OneAuto may connect and nobody else; GStreamer's registry the squashfs's, never rebuilt. OneAuto hands it
+# each stream's transport socket and reads PCM back. On the first stream only; its lines to the kernel log.
+btaudio() {
+  [ -x /usr/sbin/oneauto-btaudio ] || { log "no Bluetooth decoder in this image"; return 0; }
+  ! pidof oneauto-btaudio >/dev/null || return 0
+  o=$run/oneauto-btaudio
+  [ -d "$o" ] || { mkdir -m 0750 "$o" && chown btaudio:oneauto "$o"; } || { log "no Bluetooth decoder directory"; return 0; }
+  GST_REGISTRY=/usr/lib/gstreamer-1.0/registry.bin GST_REGISTRY_UPDATE=no \
+    setpriv --nnp chpst -u btaudio:btaudio /usr/sbin/oneauto-btaudio "$o/sock" </dev/null >/dev/null 2>>"$kmsg" &
+  log "Bluetooth decoder started"
+}
+# drive: the clock from the GNSS receiver's first good fix, as OneAuto asks (g), once a boot and never over an RTC's or
+# the network's time: the sensor process's own file ("<unix time> <uptime>"), read as its uid, 32 bytes at most, within
+# 2 s, digits only; the fix's age from the uptimes (at most 10 s), and the time within the bounds (M4, `bounded`). It
+# writes the RTC only here, when the RTC had no valid time (an RTC with one is the clock's source, and GNSS waits).
+gnss_clock() {
+  from=; { read -r from <"$state"; } 2>/dev/null
+  case $from in rtc | network | gnss) return 0 ;; esac
+  f=$run/oneauto-sensors/clock g=
+  { [ -f "$f" ] && [ ! -L "$f" ]; } && g=$(timeout -s KILL 2 setpriv --nnp chpst -u sensors:sensors head -c 32 "$f" 2>/dev/null)
+  set -f
+  # shellcheck disable=SC2086  # split on purpose, globbing off
+  set -- $g
+  set +f
+  utc=${1:-} at=${2:-} up=
+  case $utc in '' | *[!0-9]*) log "GNSS time: no clock file"; return 0 ;; esac
+  case $at in '' | *[!0-9]*) log "GNSS time: no clock file"; return 0 ;; esac
+  if [ ${#utc} -gt 11 ] || [ ${#at} -gt 9 ]; then log "GNSS time: refused"; return 0; fi
+  read -r up _ <"$proc/uptime"
+  up=${up%%.*}
+  age=$((up - at))
+  if [ "$age" -lt 0 ] || [ "$age" -gt 10 ]; then log "GNSS time: the fix is $age s old; not used"; return 0; fi
+  t=$((utc + age))
+  bounded "$t" || { log "GNSS time: $t is out of bounds (the build, a year ahead of the last trusted time, two days behind it); not used"; return 0; }
+  date -u -s "@$t" >/dev/null && clock_from gnss
+  # devices: and a clock module keeps it.
+  [ ! -e "$dev/rtc0" ] || hwclock -w -u -f "$dev/rtc0" 2>/dev/null || log "hwclock -w failed"
+}
+# f-radio: the clock from an FM station's RDS time (CT), as OneAuto asks (t), once a boot, the lowest source: never over
+# an RTC's, the network's or GNSS's time, nor over the network helper's (its clock file says it set it). The radio
+# process's own file ("<unix time> <uptime>"), read as its uid, 32 bytes at most, within 2 s, digits only; at most 70 s
+# old (CT comes at each minute), and within the bounds (M4, `bounded`). It never moves the base: a guess.
+rds_clock() {
+  from=; { read -r from <"$state"; } 2>/dev/null
+  case $from in rtc | network | gnss | rds) return 0 ;; esac
+  [ ! -f "$run/oneauto-net/clock" ] || { log "RDS time: the network's time is set; not used"; return 0; }
+  f=$run/oneauto-radio/clock g=
+  { [ -f "$f" ] && [ ! -L "$f" ]; } && g=$(timeout -s KILL 2 setpriv --nnp chpst -u radio:radio head -c 32 "$f" 2>/dev/null)
+  set -f
+  # shellcheck disable=SC2086  # split on purpose, globbing off
+  set -- $g
+  set +f
+  utc=${1:-} at=${2:-} up=
+  case $utc in '' | *[!0-9]*) log "RDS time: no clock file"; return 0 ;; esac
+  case $at in '' | *[!0-9]*) log "RDS time: no clock file"; return 0 ;; esac
+  if [ ${#utc} -gt 11 ] || [ ${#at} -gt 9 ]; then log "RDS time: refused"; return 0; fi
+  read -r up _ <"$proc/uptime"
+  up=${up%%.*}
+  age=$((up - at))
+  if [ "$age" -lt 0 ] || [ "$age" -gt 70 ]; then log "RDS time: $age s old; not used"; return 0; fi
+  t=$((utc + age))
+  bounded "$t" || { log "RDS time: $t is out of bounds (the build, a year ahead of the last trusted time, two days behind it); not used"; return 0; }
+  date -u -s "@$t" >/dev/null && clock_from rds
+}
+log ready
+while :; do
+  # One byte a request; the open waits for a writer. A failed open or read waits a second, so it never spins.
+  r=$(head -c 1 <"$d/request") || { sleep 1; continue; }
+  case $r in
+    p) settle "power off" && : >"$d/off" && log "power off, asked by OneAuto" && poweroff ;;
+    r) settle reboot && log "reboot, asked by OneAuto" && reboot ;;
+    # Root's own file in root's 0700 state, bound by oneauto-dirs: no path oneauto can replace. rm of a link removes the link.
+    k) rm -f "$run/oneauto-wireless/state/ap.conf" && sync && log "a new hotspot passphrase at the next start, asked by OneAuto" ;;
+    o) obd ;;
+    n) mesh ;;
+    w) net ;;
+    s) sensors ;;
+    f) radio ;;
+    t) rds_clock ;;
+    u) btaudio ;;
+    g) gnss_clock ;;
+    d) hw ;;
+    a) amp 1 ;;
+    b) support ;;
+    m) amp 0 ;;
+    y) maps ;;
+    x) track ;;
+    # vehnet: the CAN interfaces from OneAuto's can file (a car's listen-only), then the CAN process if none runs.
+    c) [ ! -x /usr/sbin/oneauto-canup ] || /usr/sbin/oneauto-canup ;;
+  esac
+done

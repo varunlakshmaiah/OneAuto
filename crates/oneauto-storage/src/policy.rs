@@ -1,0 +1,88 @@
+//! What gets mounted, how, and where (R143, R144, R147).
+use crate::Fs;
+
+pub const MEDIA: &str = "/run/media";
+pub const INTERNAL: &str = "/run/media/internal";
+/// oneauto's fixed gid (users.table): the group that may read the media.
+const ONEAUTO_GID: u32 = 1001;
+/// g-mapproc: the map reader's fixed uid (users.table), the volumes' owner, so the restricted reader can open map
+/// files. The mounts are read-only (sys.rs), so owning the files lets it read and nothing else; oneauto reads as the
+/// group. ext4 keeps the drive's own modes.
+const MAPS_UID: u32 = 1012;
+
+/// (fstype, data) for mount(2); None = not mounted (R143). The data carries only each filesystem's
+/// own options: the flags (read-only, nodev, nosuid, noexec, noatime) are sys.rs's one constant,
+/// because mount(2) hands the data to the filesystem, which refuses VFS words like "nodev".
+pub fn mount_options(fs: Fs) -> Option<(&'static str, String)> {
+    let own = format!("uid={MAPS_UID},gid={ONEAUTO_GID},fmask=0137,dmask=0027");
+    match fs {
+        Fs::Exfat => Some(("exfat", format!("{own},iocharset=utf8"))),
+        // R164: the maintainer's drives include NTFS. ntfs3 takes exFAT's options; "utf8" is its built-in conversion.
+        Fs::Ntfs => Some(("ntfs3", format!("{own},iocharset=utf8"))),
+        Fs::Vfat => Some(("vfat", format!("{own},utf8,shortname=mixed"))),
+        // No journal replay on someone else's disk; the drive's own file modes.
+        Fs::Ext4 => Some(("ext4", "noload".into())),
+        Fs::Hfsplus | Fs::Apfs | Fs::Unknown => None,
+    }
+}
+
+/// S-H1: the one setting, root's in the squashfs: the filesystems mounted from USB drives, as words (exfat, vfat,
+/// ntfs, ext4; `#` starts a comment). The maintainer kept NTFS (an accepted risk: the kernel parses a drive's filesystem as
+/// root, from any USB device, docs/dev/buildroot.md), so the image lists all four, as before; FAT and exFAT only is
+/// one line. A setting with none of the words reads FAT and exFAT only, never more.
+pub const USB_FILESYSTEMS: &str = "/etc/oneauto/usb-filesystems";
+const USB_WORDS: [(Fs, &str); 4] = [(Fs::Exfat, "exfat"), (Fs::Vfat, "vfat"), (Fs::Ntfs, "ntfs"), (Fs::Ext4, "ext4")];
+
+/// Whether the setting `conf` lets a USB drive with `fs` be mounted.
+pub fn usb_allowed(fs: Fs, conf: &str) -> bool {
+    let words: Vec<&str> = conf.lines().flat_map(|l| l.split('#').next().unwrap_or("").split_whitespace()).collect();
+    let on = |w: &str| words.contains(&w);
+    let any = USB_WORDS.iter().any(|(_, w)| on(w));
+    USB_WORDS.iter().any(|&(f, w)| f == fs && if any { on(w) } else { matches!(f, Fs::Exfat | Fs::Vfat) })
+}
+
+/// The Media screen's note for a USB drive the setting leaves out.
+pub fn usb_note(fs: Fs, conf: &str) -> String {
+    let names: Vec<&str> = USB_WORDS.iter().filter(|&&(f, _)| usb_allowed(f, conf)).map(|&(f, _)| f.name()).collect();
+    let list = match names.split_last() {
+        Some((last, [])) => last.to_string(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => String::new(),
+    };
+    format!("{} drives aren't read here (this image reads {list}). Format it as exFAT.", fs.name())
+}
+
+/// The screen's note for a drive OneAuto recognises but doesn't read.
+pub fn note_for(fs: Fs) -> Option<&'static str> {
+    match fs {
+        Fs::Hfsplus => Some("Mac OS Extended isn't supported. Format it as exFAT on your Mac."),
+        Fs::Apfs => Some("APFS isn't supported. Format it as exFAT on your Mac."),
+        _ => None,
+    }
+}
+
+/// `^sd[a-z]{1,2}[0-9]{0,2}$` (USB, R147), or `^mmcblk[0-9]p4$`: the card's p4 (mmcblk0 on the Pi,
+/// mmcblk1 in QEMU).
+pub fn valid_dev(name: &str) -> bool {
+    let b = name.as_bytes();
+    if let Some(n) = name.strip_prefix("mmcblk") {
+        return n.len() == 3 && n.as_bytes()[0].is_ascii_digit() && &n[1..] == "p4";
+    }
+    let letters = b.iter().skip(2).take_while(|c| c.is_ascii_lowercase()).count();
+    let digits = b.len().saturating_sub(2 + letters);
+    b.starts_with(b"sd") && (1..=2).contains(&letters) && digits <= 2 && b[2 + letters..].iter().all(u8::is_ascii_digit)
+}
+
+/// Where a USB volume mounts: its id (hex and '-', at most 36) if it has one, else the device name.
+pub fn mount_point(id: Option<&str>, dev: &str) -> String {
+    match id {
+        Some(id)
+            if id.len() <= 36
+                && id.bytes().any(|c| c.is_ascii_hexdigit())
+                && id.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f' | b'-')) =>
+        {
+            format!("{MEDIA}/usb-{id}")
+        }
+        _ => format!("{MEDIA}/usb-{dev}"),
+    }
+}

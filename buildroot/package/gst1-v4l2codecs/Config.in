@@ -1,0 +1,13 @@
+config BR2_PACKAGE_GST1_V4L2CODECS
+	bool "gst1-v4l2codecs"
+	depends on BR2_PACKAGE_GST1_PLUGINS_BAD
+	help
+	  gst-plugins-bad's v4l2codecs plugin (the V4L2 stateless
+	  decoders, v4l2slh265dec among them), built again on its own
+	  from the same tarball: without gudev, so it runs with mdev,
+	  and with the Raspberry Pi 4 HEVC decoder's NC12 format as
+	  DRM NV12 + SAND128 (R153). Installs only
+	  libgstv4l2codecs.so.
+
+comment "gst1-v4l2codecs needs gst1-plugins-bad"
+	depends on !BR2_PACKAGE_GST1_PLUGINS_BAD

@@ -1,0 +1,245 @@
+#!/bin/sh
+# Dev image only (post-build.sh installs it as /usr/sbin/oneauto-wifi; the car image has no Wi-Fi client): Wi-Fi from
+# wifi.txt, which the maintainer puts on the boot partition (p1), with ssid=, psk= and optionally country= lines. init runs
+# it once, as root (inittab.dev). It waits for OneAuto's /run/oneauto/ui-up, so the first frame never waits for it,
+# reads wifi.txt from p1 mounted read-only, and writes /run/wpa_supplicant.conf (0600). Then, with the Wi-Fi modules
+# in (oneauto-modules loads them, R142), wpa_supplicant and udhcpc bring up wlan0; udhcpc runs this script again (-s), which writes the address
+# to /run/oneauto-ip for Diagnostics.
+# R104: Diagnostics' "wifi:" line is /run/oneauto-wifi-status, and each change of it goes to the kernel log (so to the
+# FAT debug log too). Nothing from wifi.txt is ever logged or shown: not the psk, and not the SSID ("the network").
+# wpa_supplicant's own lines name the SSID, so "oneauto-wifi watch" matches them and logs only its own words.
+kmsg=/dev/kmsg run=/run dev=/dev sys=/sys wait=0.5 tick=5 scans=3
+conf=$run/wpa_supplicant.conf mnt=$run/oneauto-wifi ipfile=$run/oneauto-ip statusf=$run/oneauto-wifi-status
+log() { echo "oneauto-wifi: $*" >>"$kmsg"; }
+# ipline IFACE [ADDRESS]: IFACE's line of Diagnostics' ip: file set to ADDRESS, or dropped, keeping the others
+# (oneauto-usb writes usb0's the same way, under the same lock).
+ipline() {
+  { flock 9; { grep -v "^$1 " "$ipfile" 2>/dev/null; [ -z "${2:-}" ] || echo "$1 $2"; } >"$ipfile.$1"
+    if [ -s "$ipfile.$1" ]; then mv -f "$ipfile.$1" "$ipfile"; else rm -f "$ipfile.$1" "$ipfile"; fi; } 9>"$ipfile.lock"
+}
+# status TEXT: Diagnostics' line, with $note after it, and the kernel log when it changes.
+status() {
+  s="$*${note:+ ($note)}" old=
+  { read -r old <"$statusf"; } 2>/dev/null
+  [ "$s" != "$old" ] || return 0
+  echo "$s" >"$statusf.tmp" && mv -f "$statusf.tmp" "$statusf"
+  log "status: $s"
+}
+
+# As udhcpc's script: Buildroot's (the address, route and resolv.conf), then the address for Diagnostics.
+case ${1:-} in
+  deconfig | bound | renew | leasefail | nak)
+    /usr/share/udhcpc/default.script "$@"
+    # shellcheck disable=SC2154  # udhcpc sets interface and ip
+    case $1 in
+      bound) ipline "$interface" "$ip" && log "$interface has $ip"; status "connected $ip" ;;
+      renew) ipline "$interface" "$ip"; status "connected $ip" ;;
+      *) ipline "$interface" ;;
+    esac
+    exit 0
+    ;;
+esac
+
+# to STATE: the watcher's state, and the status.
+to() { st=$1 idle=0; status "$1"; }
+# scan_view: the network in wifi.txt as the last scans saw it (cfg80211's list, iw's dump), matched by its SSID in hex,
+# so the SSID is never printed: not there, WPA2 (PSK), WPA3 only (SAE), 802.1X only, or open. This wpa_supplicant has
+# no SAE (Buildroot's BR2_PACKAGE_WPA_SUPPLICANT_WPA3 is off), so it joins WPA2 and WPA2/WPA3 mixed, not WPA3-only.
+scan_view() {
+  # shellcheck disable=SC1003  # awk's "\\x"
+  v=$(iw dev wlan0 scan dump 2>/dev/null | awk -v want="$hex" '
+    BEGIN { for (i = 32; i < 127; i++) hx[sprintf("%c", i)] = sprintf("%02x", i) }
+    function done() {
+      if (s != "" && s == want) { if (a ~ /PSK/) r["psk"] = 1; else if (a ~ /SAE/) r["sae"] = 1; else if (sec) r["other"] = 1; else r["open"] = 1 }
+      s = ""; a = ""; sec = 0
+    }
+    /^BSS / { done() }
+    /^\tSSID: / {
+      t = substr($0, 8); s = ""
+      while (t != "") {
+        if (substr(t, 1, 2) == "\\x") { s = s tolower(substr(t, 3, 2)); t = substr(t, 5) }
+        else { c = substr(t, 1, 1); s = s ((c in hx) ? hx[c] : "??"); t = substr(t, 2) }
+      }
+    }
+    /^\t(RSN|WPA):/ { sec = 1 }
+    /Authentication suites:/ { a = a " " $0 }
+    END { done(); print ("psk" in r) ? "psk" : ("sae" in r) ? "sae" : ("other" in r) ? "other" : ("open" in r) ? "open" : "none" }')
+  case $v:$haspsk in
+    none:*) to "network not found" ;;
+    sae:*) to "network is WPA3-only (this image does WPA2)" ;;
+    other:*) to "network needs an 802.1X login (not supported)" ;;
+    open:y) to "network is open: leave psk= out of wifi.txt" ;;
+    psk:) to "network needs a password: add psk= to wifi.txt" ;;
+    *) to scanning ;;
+  esac
+}
+
+# As "oneauto-wifi watch": wpa_supplicant's output on stdin, "@tick" every $tick s, and "@exit STATUS" when it stops.
+# After $scans ticks with no join while it scans, scan_view says why. Only these words are logged, and a field's value
+# only if it is a number or a capitals word (WRONG_KEY, GB); the last one counts, after any quoted SSID.
+if [ "${1:-}" = watch ]; then
+  set -f
+  hex=$(awk -F= '$1 == "\tssid" { print $2 }' "$conf") haspsk=$(awk '/^\tpsk=/ { print "y" }' "$conf")
+  # field NAME: the last NAME=word in line $l.
+  field() { v=; for w in $l; do case $w in "$1="*) v=${w#*=} ;; esac; done; case $v in '' | *[!0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_]*) echo '?' ;; *) echo "$v" ;; esac; }
+  st=scanning idle=0
+  while IFS= read -r l; do
+    case $l in
+      @tick) idle=$((idle + 1)); case $st in scanning | network*) [ "$idle" -lt "$scans" ] || scan_view ;; esac ;;
+      @exit*) log "wpa_supplicant stopped (${l#@exit })"; status "wpa_supplicant stopped"; exit 0 ;;
+      *'4-Way Handshake failed'* | *CTRL-EVENT-SSID-TEMP-DISABLED*reason=WRONG_KEY*) to "wrong password" ;;
+      *CTRL-EVENT-SSID-TEMP-DISABLED*) log "wpa_supplicant paused the network (reason $(field reason))" ;;
+      *'Trying to associate with'*) case $st in 'wrong password' | "can't join"*) ;; *) to associating ;; esac ;;
+      *CTRL-EVENT-CONNECTED*)
+        # brcmfmac turns power save on, and the link then drops in and out: off, at each join.
+        if err=$(iw dev wlan0 set power_save off 2>&1); then log "power save off"; else log "power save: $err"; fi
+        a=$(awk '$1 == "wlan0" { print $2 }' "$ipfile" 2>/dev/null)
+        if [ -n "$a" ]; then to "connected $a"; else to "connected (getting an address)"; fi
+        ;;
+      *CTRL-EVENT-DISCONNECTED*)
+        r=$(field reason)
+        log "disconnected (reason $r)"
+        # 15: the 4-way handshake timed out, as a wrong psk does when the chip runs the handshake itself.
+        case $st:$r in associating:15) to "wrong password" ;; associating:*) to "can't join (reason $r)" ;; connected*) to scanning ;; esac
+        ;;
+      *CTRL-EVENT-ASSOC-REJECT* | *CTRL-EVENT-AUTH-REJECT*) to "can't join (status $(field status_code))" ;;
+      *CTRL-EVENT-REGDOM-CHANGE*) log "regulatory domain $(field alpha2)" ;;
+      *CTRL-EVENT-SCAN-FAILED*) log "a scan failed" ;;
+    esac
+  done
+  exit 0
+fi
+
+# trim: $t without spaces and tabs at either end.
+tab=$(printf '\t')
+trim() { while :; do case $t in ' '* | "$tab"*) t=${t#?} ;; *' ' | *"$tab") t=${t%?} ;; *) return 0 ;; esac; done; }
+# unquote: $v without one pair of surrounding quotes: straight, or curly (“…”, ‘…’) as TextEdit's smart quotes make
+# them, which sets smart.
+ldq=$(printf '\342\200\234') rdq=$(printf '\342\200\235') lsq=$(printf '\342\200\230') rsq=$(printf '\342\200\231')
+unquote() {
+  o='' c=''
+  for q in '"' "$ldq" "$lsq"; do case $v in "$q"?*) o=$q ;; esac; done
+  for q in '"' "$rdq" "$rsq"; do case $v in ?*"$q") c=$q ;; esac; done
+  if [ -z "$o" ] || [ -z "$c" ]; then return 0; fi
+  v=${v#"$o"} v=${v%"$c"}
+  [ "$o$c" = '""' ] || smart=1
+}
+# parse FILE: wpa_supplicant's config from wifi.txt, on stdout. On stderr, a reason ("line N: …", never a value) and
+# 1 if it is bad, or "smart quotes removed". Each value is what follows the first = on its line, trimmed and unquoted;
+# CR line ends and a UTF-8 BOM are dropped, and blank lines and # comments skipped.
+parse() {
+  ssid='' psk='' country='' n=0 sl='' pl='' cl='' smart='' cr=$(printf '\r') bom=$(printf '\357\273\277')
+  while IFS= read -r l || [ -n "$l" ]; do
+    n=$((n + 1)) l=${l%"$cr"} t=${l#"$bom"}
+    trim
+    case $t in
+      '' | '#'*) continue ;;
+      *=*) ;;
+      *) echo "line $n: not name=value (is wifi.txt plain text?)" >&2; return 1 ;;
+    esac
+    v=${t#*=} t=${t%%=*}
+    trim; k=$t t=$v; trim; v=$t
+    unquote
+    case $k in
+      ssid) ssid=$v sl=$n ;;
+      psk) psk=$v pl=$n ;;
+      country) country=$v cl=$n ;;
+      *) echo "line $n: not ssid=, psk= or country=" >&2; return 1 ;;
+    esac
+  done <"$1"
+  [ -n "$ssid" ] || { echo "no ssid= line" >&2; return 1; }
+  # The SSID as hex: any bytes, no quoting.
+  hex=$(printf '%s' "$ssid" | od -An -v -tx1 | tr -d ' \n')
+  [ ${#hex} -le 64 ] || { echo "line $sl: the ssid is over 32 bytes" >&2; return 1; }
+  case $country in
+    '') ;;
+    [A-Za-z][A-Za-z]) echo "country=$(echo "$country" | tr '[:lower:]' '[:upper:]')" ;;
+    *) echo "line $cl: country= must be two letters, such as GB or IN" >&2; return 1 ;;
+  esac
+  # No 802.11v steering: the maintainer's AP sent the Pi from its 2.4 GHz BSS to its 5 GHz one on DFS channel 100, which
+  # the Pi never joined, so each steer cost a 10 s timeout and a rejoin. Without it the Pi stays where it joined.
+  echo disable_btm=1
+  printf 'network={\n\tssid=%s\n\tscan_ssid=1\n' "$hex"
+  if [ -z "$psk" ]; then
+    printf '\tkey_mgmt=NONE\n'
+  elif [ ${#psk} = 64 ] && [ -z "$(printf '%s' "$psk" | tr -d 0-9A-Fa-f)" ]; then
+    printf '\tpsk=%s\n' "$psk"
+  elif [ ${#psk} -ge 8 ] && [ ${#psk} -le 63 ]; then
+    # wpa_supplicant takes a quoted value up to its last quote, with no escapes, so any quote inside is kept.
+    printf '\tpsk="%s"\n' "$psk"
+  else
+    echo "line $pl: psk= must be 8 to 63 characters, or 64 hex digits" >&2; return 1
+  fi
+  echo '}'
+  [ -z "$smart" ] || echo "smart quotes removed" >&2
+}
+
+status starting
+# After OneAuto's first frame: its ui-up (R112). Up to 30 s, then on without it, so a OneAuto that never draws still
+# leaves SSH over Wi-Fi to push a fix.
+i=0
+while [ $i -lt 60 ] && [ ! -e "$run/oneauto/ui-up" ]; do sleep "$wait"; i=$((i + 1)); done
+[ -e "$run/oneauto/ui-up" ] || log "no ui-up from OneAuto in 30 s; going on"
+# The card's p1 (mmcblk0 on the Pi, mmcblk1 in QEMU), as oneauto-logcopy finds it.
+p1=
+for d in "$dev"/mmcblk[0-9]p1; do [ -e "$d" ] && { p1=$d; break; }; done
+[ -n "$p1" ] || { log "no boot partition"; status "no boot partition"; exit 0; }
+[ -d "$mnt" ] || mkdir -m 0700 "$mnt"
+# oneauto-import-cert may have p1 read-write for a moment, and then a read-only mount is refused: try again.
+i=0
+until err=$(mount -t vfat -o ro,nodev,nosuid,noexec,umask=077 "$p1" "$mnt" 2>&1); do
+  i=$((i + 1))
+  [ $i -lt 5 ] || { log "failed: mounting $p1: $err"; status "boot partition unreadable"; rmdir "$mnt"; exit 1; }
+  sleep 1
+done
+# R127: oneauto-ap on p1 gives the one radio to wireless AA's access point (oneauto-wireless), and this steps aside; so
+# does an AP test window's mark (oneauto-ap-test).
+if [ -e "$mnt/oneauto-ap" ] || [ -e "$run/oneauto-ap-test" ]; then
+  umount "$mnt" && rmdir "$mnt"
+  log "oneauto-ap on $p1: the radio is wireless AA's access point; no Wi-Fi client"; status "off (oneauto-ap: wireless AA's access point)"; exit 0
+fi
+rm -f "$conf"
+found='' err=''
+if [ -f "$mnt/wifi.txt" ]; then
+  found=1
+  err=$( (umask 077 && parse "$mnt/wifi.txt" >"$conf") 2>&1) || { rm -f "$conf"; log "wifi.txt: $err; no Wi-Fi"; }
+fi
+umount "$mnt" && rmdir "$mnt"
+[ -n "$found" ] || { log "no wifi.txt on $p1; no Wi-Fi"; status "no wifi.txt"; exit 0; }
+if [ ! -f "$conf" ]; then
+  case $err in "line "*) status "wifi.txt unreadable (${err%%:*})" ;; *) status "wifi.txt unreadable ($err)" ;; esac
+  exit 0
+fi
+[ -z "$err" ] || { note=$err; log "wifi.txt: $err"; }
+
+# The radios are modules (R111), and the kernel loads none by itself (R134). R142: oneauto-modules loads them (in the
+# dev image the Wi-Fi ones even with wireless off), then turns module loading off and writes modules-ready; up to
+# 30 s for that, then up to 10 s for the chip. When this client has the radio (R127: wifi.txt and no oneauto-ap on p1,
+# or wireless off), oneauto-modules loads brcmfmac with feature_disable=0x2000, so wpa_supplicant, not the chip, runs
+# the 4-way handshake (joins ended after 10 s on the maintainer's Pi; docs/dev/buildroot.md); the AP's brcmfmac has none.
+if [ ! -e "$sys/class/net/wlan0" ]; then
+  i=0
+  while [ $i -lt 60 ] && [ ! -e "$run/oneauto-late/modules-ready" ]; do sleep "$wait"; i=$((i + 1)); done
+  [ -e "$run/oneauto-late/modules-ready" ] || log "no modules-ready from oneauto-modules in 30 s; going on"
+  i=0
+  while [ $i -lt 20 ] && [ ! -e "$sys/class/net/wlan0" ]; do sleep "$wait"; i=$((i + 1)); done
+fi
+# cfg80211 asked for regulatory.db as it loaded: read it again, or country= is ignored and 5 GHz stays off (R104).
+if err=$(iw reg reload 2>&1); then log "regulatory.db loaded"; else log "regulatory.db not loaded: $err"; fi
+if [ ! -e "$sys/class/net/wlan0" ]; then
+  log "wpa_supplicant.conf written, but there is no wlan0 (QEMU has no Wi-Fi)"; status "no Wi-Fi chip"; exit 0
+fi
+ip link set wlan0 up
+status scanning
+# wpa_supplicant in the foreground (it line-buffers its output then), to "watch" with the ticks; when it stops, so do
+# they. /bin/sleep, not a builtin or a stub: the ticks are real seconds.
+{
+  while /bin/sleep "$tick"; do echo @tick; done &
+  k=$!
+  wpa_supplicant -i wlan0 -D nl80211 -c "$conf" 2>&1
+  echo "@exit $?"
+  kill "$k"
+} | note=$note sh "$0" watch &
+log "joining the network in wifi.txt on wlan0; Diagnostics shows the address"
+# -A 3, not udhcpc's 20 s: its three discovers often all go out before the join, and the address then came 23 s late.
+exec udhcpc -b -A 3 -i wlan0 -s /usr/sbin/oneauto-wifi -x hostname:oneauto >/dev/null 2>&1

@@ -1,0 +1,14 @@
+[package]
+name = "aa-transport"
+description = "USB transport (Android Open Accessory) for OneAuto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+nusb = "0.2"
+thiserror = "2"
+log = "0.4"
+rustix = { version = "1", features = ["fs", "net"] }

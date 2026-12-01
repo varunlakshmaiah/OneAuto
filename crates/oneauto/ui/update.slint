@@ -1,0 +1,127 @@
+// N-2: the Software update page (docs/design/ota-design.md §4), opened by Settings › System › About's "Check for update"
+// (seam(fx2-ui)) and by Diagnostics. Left, what is installed and the last update's outcome; then what is happening now,
+// a progress bar while something moves, and what's new as plain text. Right, the one action (check, install, stop,
+// restart to finish) and "Check when online". A tall page: no bottom bar. Every target is 64 px tall or more.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId } from "types.slint";
+import { Panel, Label, Btn } from "parts.slint";
+
+export component UpdatePage inherits Rectangle {
+    in property <string> installed;
+    in property <string> result;
+    in property <string> status;
+    // 0 to 100; below 0 no bar.
+    in property <int> percent: -1;
+    in property <string> notes;
+    // The action's label (empty: none now), and whether it can be pressed (Restart waits while the car moves).
+    in property <string> action;
+    in property <bool> action-on: true;
+    in property <string> auto;
+    in property <ButtonId> focused;
+    callback clicked(ButtonId);
+    property <length> g: Theme.gap;
+    property <length> top-h: Theme.tap;
+    property <length> back-w: max(Theme.tap * 1.5, root.width * 15%);
+    property <length> rw: max(Theme.tap * 3, root.width * 32%);
+    property <length> lw: root.width - root.rw - root.g;
+    property <length> pad: 14px * Theme.u;
+    Btn {
+        x: 0;
+        y: 0;
+        width: root.back-w;
+        height: root.top-h;
+        label: "Back";
+        icon: Icons.back;
+        focused: root.focused == ButtonId.back;
+        clicked => { root.clicked(ButtonId.back); }
+    }
+    Text {
+        x: root.back-w + root.g * 2;
+        y: 0;
+        width: root.lw - root.back-w - root.g * 2;
+        height: root.top-h;
+        text: Theme.race ? "SOFTWARE UPDATE" : "Software update";
+        color: Theme.text;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-m;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Panel {
+        x: 0;
+        y: root.top-h + root.g;
+        width: root.lw;
+        height: root.height - self.y;
+        clip: true;
+        VerticalLayout {
+            padding: root.pad;
+            spacing: 6px * Theme.u;
+            Label { text: "INSTALLED"; }
+            Text {
+                text: root.installed;
+                color: Theme.text;
+                font-size: Theme.t-s;
+                wrap: word-wrap;
+            }
+            if root.result != "": Text {
+                text: root.result;
+                color: Theme.accent;
+                font-size: Theme.t-s;
+                wrap: word-wrap;
+            }
+            Rectangle { height: 4px * Theme.u; }
+            Text {
+                text: root.status;
+                color: Theme.text;
+                font-family: Theme.head-font;
+                font-weight: Theme.head-weight;
+                font-size: Theme.t-s;
+                wrap: word-wrap;
+            }
+            if root.percent >= 0: Rectangle {
+                height: 10px * Theme.u;
+                border-radius: self.height / 2;
+                background: Theme.raised;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(root.percent, 0, 100) / 100;
+                    border-radius: parent.border-radius;
+                    background: Theme.accent;
+                }
+            }
+            if root.notes != "": Label { text: "WHAT'S NEW"; }
+            if root.notes != "": Text {
+                text: root.notes;
+                color: Theme.dim;
+                font-size: Theme.t-xs;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-stretch: 1;
+            }
+            Rectangle { vertical-stretch: 1; }
+        }
+    }
+    // The one action; nothing in its place while something runs (a check, an install, a trial).
+    if root.action != "": Btn {
+        x: root.width - root.rw;
+        y: root.top-h + root.g;
+        width: root.rw;
+        height: Theme.tap * 1.25;
+        label: root.action;
+        primary: root.action-on;
+        focused: root.focused == ButtonId.update-action;
+        clicked => { if root.action-on { root.clicked(ButtonId.update-action); } }
+    }
+    Btn {
+        x: root.width - root.rw;
+        y: root.height - self.height;
+        width: root.rw;
+        height: Theme.tap * 1.25;
+        label: "Check when online";
+        note: root.auto;
+        focused: root.focused == ButtonId.update-auto;
+        clicked => { root.clicked(ButtonId.update-auto); }
+    }
+}

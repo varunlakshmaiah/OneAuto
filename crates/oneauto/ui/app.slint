@@ -1,0 +1,916 @@
+// The OneAuto screens (spec 7.5; the shell, w2-ui-shell; R114): the text splash on black, or transparent so the video
+// shows through, or the shell: the rail, the status bar and (on a normal page) the bottom bar around a page.
+//
+// Load tiers: the splash is tier 0, the first frame, and draws text only. The shell's icons (Icons, set from Rust)
+// and the Race theme's fonts come at tier 2 with `shell-ready` (ui::Ui::load_shell); until then every screen but
+// the projection shows the splash, and nothing of the shell exists.
+//
+// R114: a theme changes the look, never the layout: both themes share every page, and every position below.
+
+// The brand's title font, embedded in the binary (no fontconfig lookup); dense text keeps the default font.
+import "fonts/ChakraPetch-Bold.ttf";
+import "fonts/ChakraPetch-SemiBold.ttf";
+import { MediaRow, MediaTile } from "media.slint";
+import { KeyCap } from "keyboard.slint";
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Live } from "live.slint";
+import { Screen, PageKind, ButtonId, SettingRow, Gauge, AppTile, HomeCard, StatusSlot, PairedPhone, NavLane, DspSlider, DspChoice, DspCol, RecentRow, NetRow, DriveTile, TyreCell, DriveFig, SensorRow } from "types.slint";
+import { IncomingPanel } from "call.slint";
+import { Wordmark } from "parts.slint";
+import { Rail, StatusBar, BottomBar } from "shell.slint";
+import { HomePage, AppsPage, SettingsPage, PairPanel, MediaPage, DiagPage, PhonePage, VehiclePage, ConnectPage, VideoPage } from "pages.slint";
+import { DrivePage, DriveData, AlertStrip, AlertBlock, AlertTakeover } from "drive.slint";
+import { EqualiserPage, SpeakersPage } from "sound.slint";
+import { Boot } from "boot.slint";
+import { Side } from "side.slint";
+import { ControlsPage } from "controls.slint";
+import { VolumePill, NoticePill } from "overlay.slint";
+import { AboutPage } from "about.slint";
+import { NetworkPage } from "network.slint";
+// f-radio: the Radio page and its data (ui/radio.rs).
+import { RadioPage, RadioData } from "radio.slint";
+import { ToolsPage, ToolsData } from "radio_tools.slint";
+import { EmergencyPage, EmergencyData } from "emergency.slint";
+import { UpdatePage } from "update.slint";
+import { CameraPage, GuideMark } from "camera.slint";
+import { TouchCalPage, ModeTrialPanel } from "screen.slint";
+// f-maps: the Map page and its data.
+import { MapPage, MapData, MapMark } from "map.slint";
+
+export { Screen, PageKind, ButtonId, SettingRow, Gauge, AppTile, HomeCard, StatusSlot, PairedPhone, NavLane, DspSlider, DspChoice, DspCol, RecentRow, MediaRow, MediaTile, KeyCap, Theme, Icons, Live, DriveData, DriveTile, TyreCell, DriveFig, SensorRow, MapData, MapMark, RadioData, ToolsData, EmergencyData }
+
+export component App inherits Window {
+    in property <Screen> screen: Screen.splash;
+    // R114: how the page sits in the shell (ui::page_kind).
+    in property <PageKind> page-kind;
+    // R114: the overlay layer (seam(camera), a reverse camera): it covers any page at once, transparent so the video
+    // plane under it shows, and takes every tap; the page under it keeps its state.
+    in property <bool> overlay;
+    in property <bool> phone-connected;
+    // The last head-unit certificate load failed (R88).
+    in property <bool> cert-missing;
+    // It loaded, but the key is not the certificate's (M10).
+    in property <bool> cert-mismatch;
+    in property <ButtonId> focused: ButtonId.none;
+    // R114: the registry's apps for the Apps page and its columns, Home's bottom row, and the status bar's slots.
+    in property <[AppTile]> apps;
+    in property <int> apps-cols: 4;
+    in property <[HomeCard]> cards;
+    in property <[StatusSlot]> slots;
+    // Settings: its categories, the one shown, and its rows.
+    in property <[AppTile]> setting-cats;
+    in property <ButtonId> setting-cat;
+    in property <[SettingRow]> settings;
+    // w1-dsp: the DSP page's sliders (the page shown's), the Equaliser's preset row, and whether the DSP is on.
+    in property <[DspSlider]> dsp-sliders;
+    in property <SettingRow> dsp-preset;
+    in property <bool> dsp-on;
+    // fx-dsp: the Equaliser's advanced view, its band and filter type rows; the response curve, the band marked, the
+    // peak's level and whether it may clip; a DSP page's panel (its title and choices, none: closed).
+    in property <bool> dsp-detail;
+    in property <SettingRow> dsp-band;
+    in property <SettingRow> dsp-kind;
+    in property <[DspCol]> dsp-curve;
+    in property <float> dsp-mark: -1;
+    in property <string> dsp-peak;
+    in property <bool> dsp-clip;
+    in property <string> dsp-panel-title;
+    in property <[DspChoice]> dsp-choices;
+    // The diagnostics page (R44): the values on the left, the log's tail on the right.
+    in property <string> diag-info;
+    in property <string> diag-log;
+    // N-2: the Software update page (ui::update_page), from the update worker's model.
+    in property <string> update-installed;
+    in property <string> update-result;
+    in property <string> update-status;
+    in property <int> update-percent: -1;
+    in property <string> update-notes;
+    in property <string> update-action;
+    in property <bool> update-action-on: true;
+    in property <string> update-auto;
+    // R125: the wireless line; the pairing panel (shown where ui::pair_panel says), whether a code waits, the
+    // code's digits and the seconds left.
+    in property <string> wireless-line;
+    in property <bool> pair-panel;
+    in property <bool> pairing;
+    in property <bool> pair-request;
+    in property <string> pair-code;
+    in property <[string]> pair-digits;
+    in property <string> pair-secs;
+    // T7 M6: Pair phone tapped while the window can't open: why, or that Bluetooth is starting (empty: nothing to say).
+    in property <string> pair-note;
+    // The connect flow's wireless step: 0 ready, 1 pairing, 2 a code to check, 3 connecting, 4 connected.
+    in property <int> wireless-step;
+    // Home: a paired phone on Bluetooth while nothing projects, its button's text and its line (ui::nearby).
+    in property <string> nearby;
+    in property <string> nearby-pill;
+    in property <string> nearby-line;
+    // The Phone page's paired phones (at most ui::PAIRED_ROWS), and why a Connect failed, in full.
+    in property <[PairedPhone]> paired;
+    in property <string> paired-note;
+    // w1-calls (ui::Ui::set_call): a call ringing (the incoming panel, over every screen, at call-x/y/w/h); the call
+    // on the Phone page (dialled, ringing at the other end or running): who, the number under a name, its state or
+    // time, muted, its audio in the car, the keypad sending tones; the Phone page's tab, the keypad's number and the
+    // recents shown.
+    in property <bool> call-incoming;
+    in property <length> call-x;
+    in property <length> call-y;
+    in property <length> call-w;
+    in property <length> call-h;
+    in property <bool> call-shown;
+    in property <string> call-who;
+    in property <string> call-number;
+    in property <string> call-line;
+    in property <bool> call-muted;
+    in property <bool> call-in-car;
+    in property <bool> call-tones;
+    in property <int> phone-tab;
+    in property <string> dial-digits;
+    in property <[RecentRow]> recents;
+    in property <int> recents-list;
+    in property <string> recents-note;
+    // R163: Home's Media tile shows the title playing (empty: none).
+    in property <string> media-title;
+    // The list on Media, Browse and Queue: its title, rows, the text when it has none, and the row first shown.
+    // O-14: Settings › Vehicle › Controls' rows and the line beside its Back.
+    in property <[MediaRow]> controls-rows;
+    in property <string> controls-note;
+    // devices: Settings › Vehicle › Devices: its rows, the line beside Back, and the top button ("" none).
+    in property <[MediaRow]> devices-rows;
+    in property <string> devices-note;
+    in property <string> devices-action;
+    // f-mesh: the Messages page: its rows, the line beside Back, and the top button ("" none).
+    in property <[MediaRow]> msg-rows;
+    in property <string> msg-note;
+    in property <string> msg-action;
+    // N-1: the Network page (ui/network.rs).
+    in property <SettingRow> net-switch;
+    in property <SettingRow> net-country;
+    in property <string> net-line;
+    in property <bool> net-warn;
+    in property <bool> net-restart;
+    in property <string> net-restart-label;
+    in property <[NetRow]> net-rows;
+    in property <string> net-empty;
+    in property <int> net-panel;
+    in property <string> net-title;
+    in property <string> net-note;
+    in property <bool> net-can-connect;
+    in property <string> list-title;
+    in property <[MediaRow]> rows;
+    in property <string> list-empty;
+    in property <int> first-row;
+    in property <int> focused-row: -1;
+    // Browse has a folder to play; a track is loaded (the Now Playing button).
+    in property <bool> can-play-all;
+    in property <bool> has-track;
+    // Now Playing. The times are whole seconds and `np-progress` follows them: playing redraws once a second.
+    in property <string> np-title;
+    in property <string> np-artist;
+    in property <string> np-album;
+    in property <string> np-format;
+    in property <string> np-position;
+    in property <string> np-duration;
+    // O-13: the length in seconds, for the seek bar's preview while it is dragged.
+    in property <int> np-total-s;
+    in property <float> np-progress;
+    in property <bool> np-paused;
+    in property <bool> np-shuffle;
+    in property <string> np-repeat;
+    in property <bool> np-repeat-on;
+    in property <image> np-art;
+    in property <bool> np-has-art;
+    // O-11: the local track's source; Media home's tiles or a source's page (`lib-hub`), the first `tile-strips`
+    // Continue's. The library's search results are shown, and the queue can be saved (R161).
+    in property <string> np-source;
+    in property <[MediaTile]> tiles;
+    in property <int> tile-strips;
+    in property <bool> lib-hub;
+    in property <bool> lib-search;
+    in property <bool> can-save;
+    // The on-screen keyboard (Task 25) is up, typing into the field: its keys and the one the arrows reached.
+    in property <bool> typing;
+    in property <string> entry-text;
+    in property <string> entry-placeholder: "Search";
+    in property <[KeyCap]> kb-keys;
+    in property <int> kb-focus: -1;
+    // The Video screen (R163, Task 20): the controls (shown for 4 s after a touch), the cue on screen (R155), the
+    // "too heavy" banner (R151), "Start over" (R157), and the track buttons' labels. Times and play/pause are np-*'s.
+    // f-install: the reverse camera's guide marks, header and problem line (src/ui/camera.rs).
+    in property <[GuideMark]> camera-marks;
+    // f-install: the touch calibration's cross and line; a new display mode's seconds left (0: no trial).
+    in property <float> cal-x: 0.1;
+    in property <float> cal-y: 0.1;
+    in property <string> cal-line;
+    in property <int> mode-left;
+    callback cal-tap(length, length);
+    in property <string> camera-title;
+    in property <string> camera-note;
+    in property <bool> video-controls;
+    in property <string> video-cue;
+    in property <bool> video-heavy;
+    in property <bool> video-start-over;
+    in property <string> video-audio;
+    in property <string> video-subs;
+    // R115: the file just skipped and why, over every screen but the projection while the media thread says so.
+    in property <string> media-error;
+    // docs/design/power-clock.md: the software dim, black over everything at this alpha (0 to 1), and the power banner.
+    in property <float> dim;
+    in property <string> banner;
+    // f-install: the banner offers "Stay on" during the grace period: a tap on it.
+    in property <bool> banner-stay;
+    callback stay-tapped();
+    // The Vehicle page (tier 3): its tiles, the source and status, the slow values, the trip, and its buttons' labels.
+    in property <[Gauge]> gauges;
+    in property <bool> simulated;
+    in property <string> vehicle-status;
+    in property <string> vehicle-info;
+    in property <string> trip-line;
+    in property <string> log-label: "Log: off";
+    // The trouble codes panel, its text, and Clear codes waiting for its second press.
+    in property <bool> codes-open;
+    in property <string> codes-text;
+    in property <bool> clear-armed;
+    // Tier 2: the shell can be shown; the boot animation is playing, and how far in (ms).
+    in property <bool> shell-ready;
+    in property <bool> booting;
+    in property <float> boot-t;
+    // b2-split (ui::Ui::set_layout): the projection inside the shell (the rail and the status bar stay around its
+    // video, which the region beside them shows through: nothing drawn there), and the side beside it in Split and
+    // Strip (none: a zero width). Both planes have black under the UI outside the video.
+    in property <bool> aa-inside;
+    // O-21: the volume or mute changed a moment ago; O-17: a line about the sound's card (empty: none), warning or not.
+    in property <bool> volume-shown;
+    in property <string> notice;
+    in property <bool> notice-warn;
+    // O-18: About's version and details (label in `text`, value in `note`).
+    in property <string> about-version;
+    in property <[MediaRow]> about-rows;
+    in property <length> side-x;
+    in property <length> side-y;
+    in property <length> side-w;
+    in property <length> side-h;
+    callback clicked(ButtonId);
+    // A setting's step: -1 down, 1 up.
+    callback step-setting(ButtonId, int);
+    // w1-dsp: slider `i` of the DSP page shown pressed or dragged to `f` (0 at its bottom or left, 1 at its top or right).
+    callback slide(int, float);
+    // fx-dsp: slider `i` double-tapped: its default.
+    callback zero(int);
+    // A media list's row, and a seek to a fraction of the track.
+    callback row-clicked(int);
+    callback seek(float);
+    // The status bar's clock pressed and let go (a long press opens Settings).
+    callback clock-held(bool);
+    // A key of the on-screen keyboard, by its place in `kb-keys`.
+    callback key-pressed(int);
+    // The projection and a local video show through; the shell is drawn over neither.
+    property <bool> see-through: root.screen == Screen.projection || root.screen == Screen.video || root.screen == Screen.camera;
+    background: root.see-through || root.overlay ? transparent : black;
+
+    property <bool> shell: root.shell-ready && root.screen != Screen.splash && root.screen != Screen.video && root.screen != Screen.camera && root.screen != Screen.touch-cal && (root.screen != Screen.projection || root.aa-inside) && !root.overlay;
+    property <bool> splash: !root.shell && !root.see-through && !root.overlay;
+    property <bool> map: root.page-kind == PageKind.map;
+
+    // The splash: the wordmark, large, centred on black; the boot animation lifts it a little.
+    if root.splash: Wordmark {
+        x: 0; // a set position keeps the Window from sizing itself from the text (no binding loop)
+        y: root.booting ? -root.height * 0.07 * (1 - Math.pow(1 - clamp(root.boot-t / 320, 0, 1), 3)) : 0;
+        width: root.width;
+        height: root.height;
+        size: root.height / 5;
+    }
+    if root.splash && root.booting: Boot {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        t: root.boot-t;
+        greeting: Live.greeting;
+        audio: Live.audio-ok;
+        phone: root.phone-connected;
+        radio: Live.bluetooth > 0;
+    }
+
+    // The page area: right of the rail, and between the status bar and the bottom bar on a normal page; under the
+    // status bar to the screen's foot on a tall one; the whole height beside the collapsed rail on a map-class one.
+    property <length> rail-w: root.map ? max(64px, 64px * Theme.u) : Theme.rail-w;
+    property <length> cx: Theme.pad * 2 + root.rail-w;
+    property <length> cy: root.map ? Theme.pad : Theme.pad + Theme.status-h + Theme.gap;
+    property <length> cw: root.width - root.cx - Theme.pad;
+    property <length> ch: root.height - root.cy - Theme.pad - (root.page-kind == PageKind.normal ? Theme.gap + Theme.bar-h : 0px);
+    property <bool> media-page: root.screen == Screen.media || root.screen == Screen.browse || root.screen == Screen.now-playing || root.screen == Screen.queue || root.screen == Screen.library;
+    property <bool> connect-page: root.screen == Screen.connect || root.screen == Screen.connect-wired || root.screen == Screen.connect-wireless;
+
+    if root.shell: Rail {
+        x: Theme.pad;
+        y: Theme.pad;
+        width: root.rail-w;
+        height: root.height - Theme.pad * 2;
+        collapsed: root.map;
+        pinned-icon: Live.pinned-icon;
+        pinned-name: Live.pinned-name;
+        // In the projection no key is lit: Auto's slot is Full there, an action, not the state.
+        active: root.screen == Screen.projection ? -1 : root.screen == Screen.home ? 0 : root.connect-page ? 1 : root.media-page || root.screen == Screen.radio || root.screen == Screen.radio-tools ? 2
+            : root.screen == Screen.phone ? 3 : Live.pinned-active ? 4 : 5;
+        full-key: root.screen == Screen.projection;
+        focus-id: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+    if root.shell && !root.map: StatusBar {
+        x: root.cx;
+        y: Theme.pad;
+        width: root.cw;
+        height: Theme.status-h;
+        clock: Live.clock;
+        clock-verified: Live.clock-verified;
+        date: Live.date;
+        title: root.screen == Screen.settings ? "Settings" : root.screen == Screen.diagnostics ? "Diagnostics"
+            : root.screen == Screen.media ? "Media" : root.screen == Screen.browse ? "Browse" : root.screen == Screen.now-playing ? "Now Playing"
+            : root.screen == Screen.queue ? "Queue" : root.screen == Screen.library ? "Library" : root.screen == Screen.phone ? "Phone" : root.screen == Screen.vehicle ? "Vehicle"
+            : root.screen == Screen.apps ? "Apps" : root.screen == Screen.drive ? DriveData.title : root.connect-page ? "Android Auto"
+            : root.screen == Screen.equaliser ? "Equaliser" : root.screen == Screen.speakers ? "Speakers" : root.screen == Screen.about ? "About"
+            : root.screen == Screen.network ? "Network" : root.screen == Screen.messages ? "Messages" : root.screen == Screen.radio ? "Radio" : root.screen == Screen.radio-tools ? "Radio tools" : root.screen == Screen.emergency ? "Emergency" : "";
+        phone: root.phone-connected ? Live.phone-name + (Live.phone-battery != "" ? " · " + Live.phone-battery : "") : "";
+        audio: Live.audio-out;
+        audio-mode: Live.audio-mode;
+        slots: root.slots;
+        usb: Live.usb;
+        wireless: Live.wireless;
+        bluetooth: Live.bluetooth;
+        wifi: Live.wifi;
+        internet: Live.internet;
+        lights: Live.rpm-lights;
+        clock-held(down) => { root.clock-held(down); }
+    }
+    if root.shell && root.page-kind == PageKind.normal: BottomBar {
+        x: root.cx;
+        y: root.height - Theme.pad - Theme.bar-h;
+        width: root.cw;
+        height: Theme.bar-h;
+        volume: Live.volume;
+        muted: Live.muted;
+        night: Live.night;
+        source: Live.source;
+        source-note: Live.source-note;
+        focus-id: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+
+    if root.shell && root.screen == Screen.home: HomePage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        phone: root.phone-connected;
+        cert-missing: root.cert-missing;
+        cert-mismatch: root.cert-mismatch;
+        nearby: root.nearby;
+        nearby-pill: root.nearby-pill;
+        nearby-line: root.nearby-line;
+        media-title: root.media-title;
+        np-title: root.np-title;
+        np-position: root.np-position;
+        np-duration: root.np-duration;
+        np-progress: root.np-progress;
+        np-artist: root.np-artist;
+        np-format: root.np-format;
+        np-art: root.np-art;
+        np-has-art: root.np-has-art;
+        cards: root.cards;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+    if root.shell && root.screen == Screen.apps: AppsPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        apps: root.apps;
+        cols: root.apps-cols;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+    if root.shell && root.screen == Screen.settings: SettingsPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        categories: root.setting-cats;
+        category: root.setting-cat;
+        settings: root.settings;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+        step-setting(b, by) => { root.step-setting(b, by); }
+    }
+    if root.shell && root.screen == Screen.equaliser: EqualiserPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        sliders: root.dsp-sliders;
+        preset: root.dsp-preset;
+        active: root.dsp-on;
+        focused: root.focused;
+        focused-row: root.focused-row;
+        detail: root.dsp-detail;
+        band: root.dsp-band;
+        kind: root.dsp-kind;
+        curve: root.dsp-curve;
+        mark: root.dsp-mark;
+        peak: root.dsp-peak;
+        clips: root.dsp-clip;
+        panel-title: root.dsp-panel-title;
+        choices: root.dsp-choices;
+        typing: root.typing;
+        entry-text: root.entry-text;
+        entry-placeholder: root.entry-placeholder;
+        kb-keys: root.kb-keys;
+        kb-focus: root.kb-focus;
+        clicked(b) => { root.clicked(b); }
+        step-setting(b, by) => { root.step-setting(b, by); }
+        slide(i, f) => { root.slide(i, f); }
+        zero(i) => { root.zero(i); }
+        key-pressed(i) => { root.key-pressed(i); }
+    }
+    if root.shell && root.screen == Screen.speakers: SpeakersPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        sliders: root.dsp-sliders;
+        active: root.dsp-on;
+        focused: root.focused;
+        focused-row: root.focused-row;
+        panel-title: root.dsp-panel-title;
+        choices: root.dsp-choices;
+        clicked(b) => { root.clicked(b); }
+        slide(i, f) => { root.slide(i, f); }
+        zero(i) => { root.zero(i); }
+    }
+    if root.shell && root.screen == Screen.controls: ControlsPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        rows: root.controls-rows;
+        note: root.controls-note;
+        focused: root.focused;
+        focused-row: root.focused-row;
+        clicked(b) => { root.clicked(b); }
+        row-clicked(i) => { root.row-clicked(i); }
+    }
+    if root.shell && root.screen == Screen.devices: ControlsPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        rows: root.devices-rows;
+        note: root.devices-note;
+        action: root.devices-action;
+        focused: root.focused;
+        focused-row: root.focused-row;
+        clicked(b) => { root.clicked(b); }
+        row-clicked(i) => { root.row-clicked(i); }
+    }
+    if root.shell && root.screen == Screen.messages: ControlsPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        rows: root.msg-rows;
+        note: root.msg-note;
+        action: root.msg-action;
+        focused: root.focused;
+        focused-row: root.focused-row;
+        clicked(b) => { root.clicked(b); }
+        row-clicked(i) => { root.row-clicked(i); }
+    }
+    if root.shell && root.screen == Screen.about: AboutPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        version: root.about-version;
+        rows: root.about-rows;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+    if root.shell && root.screen == Screen.network: NetworkPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        switch-row: root.net-switch;
+        country-row: root.net-country;
+        line: root.net-line;
+        warn: root.net-warn;
+        restart: root.net-restart;
+        restart-label: root.net-restart-label;
+        rows: root.net-rows;
+        empty: root.net-empty;
+        panel: root.net-panel;
+        panel-title: root.net-title;
+        panel-note: root.net-note;
+        can-connect: root.net-can-connect;
+        typing: root.typing;
+        entry-text: root.entry-text;
+        entry-placeholder: root.entry-placeholder;
+        kb-keys: root.kb-keys;
+        kb-focus: root.kb-focus;
+        focused: root.focused;
+        focused-row: root.focused-row;
+        clicked(b) => { root.clicked(b); }
+        step-setting(b, by) => { root.step-setting(b, by); }
+        row-clicked(i) => { root.row-clicked(i); }
+        key-pressed(i) => { root.key-pressed(i); }
+    }
+    if root.shell && root.screen == Screen.radio: RadioPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        typing: root.typing;
+        entry-text: root.entry-text;
+        entry-placeholder: root.entry-placeholder;
+        kb-keys: root.kb-keys;
+        kb-focus: root.kb-focus;
+        focused: root.focused;
+        focused-row: root.focused-row;
+        clicked(b) => { root.clicked(b); }
+        row-clicked(i) => { root.row-clicked(i); }
+        key-pressed(i) => { root.key-pressed(i); }
+    }
+    if root.shell && root.screen == Screen.emergency: EmergencyPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        focused: root.focused;
+        focused-row: root.focused-row;
+        clicked(b) => { root.clicked(b); }
+        row-clicked(i) => { root.row-clicked(i); }
+    }
+    if root.shell && root.screen == Screen.radio-tools: ToolsPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        focused: root.focused;
+        focused-row: root.focused-row;
+        clicked(b) => { root.clicked(b); }
+        row-clicked(i) => { root.row-clicked(i); }
+    }
+    if root.shell && root.screen == Screen.software-update: UpdatePage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        installed: root.update-installed;
+        result: root.update-result;
+        status: root.update-status;
+        percent: root.update-percent;
+        notes: root.update-notes;
+        action: root.update-action;
+        action-on: root.update-action-on;
+        auto: root.update-auto;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+    if root.shell && root.screen == Screen.diagnostics: DiagPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        info: root.diag-info;
+        log: root.diag-log;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+    if root.shell && root.media-page: MediaPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        screen: root.screen;
+        focused: root.focused;
+        list-title: root.list-title;
+        rows: root.rows;
+        list-empty: root.list-empty;
+        first-row: root.first-row;
+        focused-row: root.focused-row;
+        can-play-all: root.can-play-all;
+        has-track: root.has-track;
+        np-title: root.np-title;
+        np-artist: root.np-artist;
+        np-album: root.np-album;
+        np-format: root.np-format;
+        np-position: root.np-position;
+        np-duration: root.np-duration;
+        np-progress: root.np-progress;
+        np-paused: root.np-paused;
+        np-shuffle: root.np-shuffle;
+        np-repeat: root.np-repeat;
+        np-repeat-on: root.np-repeat-on;
+        np-art: root.np-art;
+        np-has-art: root.np-has-art;
+        np-source: root.np-source;
+        np-total-s: root.np-total-s;
+        tiles: root.tiles;
+        tile-strips: root.tile-strips;
+        lib-hub: root.lib-hub;
+        lib-search: root.lib-search;
+        can-save: root.can-save;
+        typing: root.typing;
+        entry-text: root.entry-text;
+        entry-placeholder: root.entry-placeholder;
+        kb-keys: root.kb-keys;
+        kb-focus: root.kb-focus;
+        clicked(b) => { root.clicked(b); }
+        row-clicked(i) => { root.row-clicked(i); }
+        seek(f) => { root.seek(f); }
+        key-pressed(i) => { root.key-pressed(i); }
+    }
+    if root.shell && root.screen == Screen.phone: PhonePage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        phone: root.phone-connected;
+        wireless-line: root.wireless-line;
+        paired: root.paired;
+        paired-note: root.paired-note;
+        tab: root.phone-tab;
+        call-shown: root.call-shown;
+        call-who: root.call-who;
+        call-number: root.call-number;
+        call-line: root.call-line;
+        call-muted: root.call-muted;
+        call-in-car: root.call-in-car;
+        call-tones: root.call-tones;
+        dial-digits: root.dial-digits;
+        recents: root.recents;
+        recents-list: root.recents-list;
+        recents-note: root.recents-note;
+        focused: root.focused;
+        focused-row: root.focused-row;
+        clicked(b) => { root.clicked(b); }
+        row-clicked(i) => { root.row-clicked(i); }
+    }
+    if root.shell && root.screen == Screen.vehicle: VehiclePage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        gauges: root.gauges;
+        simulated: root.simulated;
+        status: root.vehicle-status;
+        info: root.vehicle-info;
+        trip: root.trip-line;
+        log-label: root.log-label;
+        codes-open: root.codes-open;
+        codes-text: root.codes-text;
+        clear-armed: root.clear-armed;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+    if root.shell && root.screen == Screen.drive: DrivePage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        codes-text: root.codes-text;
+        clear-armed: root.clear-armed;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+    // f-maps: the Map page (map-class: the whole height beside the collapsed rail).
+    if root.shell && root.screen == Screen.map: MapPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+    if root.shell && root.connect-page: ConnectPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        screen: root.screen;
+        phone: root.phone-connected;
+        cert-missing: root.cert-missing;
+        cert-mismatch: root.cert-mismatch;
+        pairing: root.pairing;
+        wireless-line: root.wireless-line;
+        wireless-step: root.wireless-step;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+
+    if root.screen == Screen.video && !root.overlay: VideoPage {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        controls: root.video-controls;
+        cue: root.video-cue;
+        heavy: root.video-heavy;
+        start-over: root.video-start-over;
+        phone: root.phone-connected;
+        title: root.np-title;
+        audio: root.video-audio;
+        subs: root.video-subs;
+        np-position: root.np-position;
+        np-duration: root.np-duration;
+        np-progress: root.np-progress;
+        np-total-s: root.np-total-s;
+        np-paused: root.np-paused;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+        seek(f) => { root.seek(f); }
+    }
+
+    if root.screen == Screen.camera && !root.overlay: CameraPage {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        marks: root.camera-marks;
+        title: root.camera-title;
+        note: root.camera-note;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+
+    if root.screen == Screen.touch-cal && !root.overlay: TouchCalPage {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        tx: root.cal-x;
+        ty: root.cal-y;
+        line: root.cal-line;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+        cal-tap(x, y) => { root.cal-tap(x, y); }
+    }
+
+    // b2-split: the side beside the projection in Split and Strip.
+    if root.shell-ready && root.screen == Screen.projection && !root.overlay && root.side-w > 0: Side {
+        x: root.side-x;
+        y: root.side-y;
+        width: root.side-w;
+        height: root.side-h;
+        np-title: root.np-title;
+        np-artist: root.np-artist;
+        np-duration: root.np-duration;
+        np-progress: root.np-progress;
+        np-art: root.np-art;
+        np-has-art: root.np-has-art;
+        focus-id: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+
+    // R125: the pairing panel over the page area, where ui::pair_panel puts it: the rail and status bar stay.
+    if root.shell && root.pair-panel: PairPanel {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        request: root.pair-request;
+        pairing: root.pairing;
+        note: root.pair-note;
+        digits: root.pair-digits;
+        secs: root.pair-secs;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+
+    // w1-calls: a call ringing, on the overlay layer over every screen once the shell is up (the projection and a
+    // video too: taps on it are routed here, ui::incoming_rect); a reverse camera's overlay comes first.
+    if root.shell-ready && root.call-incoming && !root.overlay: IncomingPanel {
+        x: root.call-x;
+        y: root.call-y;
+        width: root.call-w;
+        height: root.call-h;
+        who: root.call-who;
+        number: root.call-number;
+        focus-id: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+
+    // O-21, O-17: the volume after a change, wherever no bottom bar shows it (the projection in every layout, a video,
+    // the tall pages), else a line about the sound's card; top centre, over the video, taking no tap and no focus. A
+    // ringing call's panel wins: the volume waits under it.
+    property <bool> bar-shown: root.shell && root.page-kind == PageKind.normal;
+    property <bool> volume-up: root.volume-shown && !root.bar-shown && !root.call-incoming;
+    if root.shell-ready && !root.overlay && root.volume-up: VolumePill {
+        x: (root.width - self.width) / 2;
+        y: 16px * Theme.u;
+        width: min(root.width - 32px * Theme.u, 340px * Theme.u);
+        height: 56px * Theme.u;
+    }
+    if root.shell-ready && !root.overlay && !root.volume-up && root.notice != "": NoticePill {
+        x: (root.width - self.width) / 2;
+        y: 16px * Theme.u;
+        width: min(root.width - 32px * Theme.u, 460px * Theme.u);
+        height: 56px * Theme.u;
+        text: root.notice;
+        warn: root.notice-warn;
+    }
+
+    // drive: the alerts (DriveData): the strip over the status bar's row and the timed block over the page, on the
+    // shell's pages only (a ringing call's panel and Android Auto's own screen outrank them); the takeover over every
+    // screen, a call's panel included, until it is acknowledged (ui::set_drive leaves the projection for it).
+    property <bool> alerts-shown: root.shell && !root.call-incoming && !root.overlay && !root.map;
+    if root.alerts-shown && DriveData.strip-on: AlertStrip {
+        x: root.cx;
+        y: Theme.pad;
+        width: root.cw;
+        height: Theme.status-h;
+    }
+    if root.alerts-shown && DriveData.block-on && !DriveData.take-on: AlertBlock {
+        width: min(root.cw * 0.6, 480px * Theme.u);
+        height: min(root.ch * 0.8, 300px * Theme.u);
+        x: root.cx + (root.cw - self.width) / 2;
+        y: root.cy + (root.ch - self.height) / 2;
+    }
+    if root.shell-ready && !root.overlay && DriveData.take-on: AlertTakeover {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.height - root.cy - Theme.pad;
+        focused: root.focused == ButtonId.alert-ack;
+        acknowledge => { root.clicked(ButtonId.alert-ack); }
+    }
+
+    // R114: the overlay layer takes every tap while it is up (the page under it keeps its state for when it goes).
+    if root.overlay: TouchArea {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+    }
+
+    // The software dim (docs/design/power-clock.md): black at `dim` over every screen, so the projection's video dims too.
+    // No TouchArea: taps go through to the screen under it.
+    if root.dim > 0: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: rgba(0, 0, 0, root.dim);
+    }
+    // R115: a file that could not be played, and why: a band at the foot, above the bottom bar's row, for a few seconds.
+    if root.media-error != "" && root.screen != Screen.projection: Rectangle {
+        x: 0;
+        y: root.height - self.height;
+        width: root.width;
+        height: max(40px, root.height * 9%);
+        background: #000000e0;
+        Text {
+            x: root.width * 3%;
+            width: root.width * 94%;
+            height: 100%;
+            text: root.media-error;
+            color: Theme.warn;
+            font-size: root.height / 22;
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    // f-install: a new display mode on trial (ui::screen::trial_rect).
+    if root.mode-left > 0: ModeTrialPanel {
+        x: root.width * 20%;
+        y: root.height * 30%;
+        width: root.width * 60%;
+        height: root.height * 40%;
+        left: root.mode-left;
+        knob: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+    // The power banner, above the dim: ignition off and the time left, low voltage, shutting down.
+    if root.banner != "": Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: max(40px, root.height * 9%);
+        background: #000000d0;
+        if root.banner-stay: TouchArea {
+            clicked => { root.stay-tapped(); }
+        }
+        Text {
+            width: 100%;
+            height: 100%;
+            text: root.banner;
+            color: #FFB020;
+            font-size: root.height / 20;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}

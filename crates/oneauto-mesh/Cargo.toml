@@ -1,0 +1,20 @@
+[package]
+name = "oneauto-mesh"
+description = "OneAuto's off-grid messenger: a client for a Meshtastic LoRa board on USB serial (framed protobuf subset), a simulator, and the restricted process"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Pure std: the protobuf subset is hand-written (proto.rs). Only the serial transport and the system-call filter need rustix/libc/oneauto-data, on Linux.
+[dependencies]
+oneauto-data = { path = "../oneauto-data" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["fs", "termios", "event"] }
+libc = "0.2"
+
+[[bin]]
+name = "oneauto-mesh"
+path = "src/bin/oneauto-mesh.rs"

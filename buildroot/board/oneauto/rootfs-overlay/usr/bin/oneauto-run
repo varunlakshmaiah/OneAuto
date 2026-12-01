@@ -1,0 +1,43 @@
+#!/bin/sh
+# Starts OneAuto (R73). init respawns this as root; it sets the environment legacy/system/oneauto.service sets, then runs
+# OneAuto as oneauto with no new privileges and a data limit (R82a). No set -e: OneAuto's exit is no error.
+export RUST_LOG=info
+# The watchdog's switch is the dev image's alone (oneauto-run.dev sets it after this): init hands cmdline.txt's
+# name=value words to its children, and this one would stop the car's watchdog (review R-M2).
+unset ONEAUTO_WATCHDOG ONEAUTO_SANDBOX
+# No ONEAUTO_AUDIO_OUT: the audio_out setting picks the card, a USB DAC first (R97); set it only to debug.
+# S-M5: the registry is the squashfs's, built with the image (post-build.sh): nothing of it is on the data partition,
+# and no boot rebuilds it.
+export GST_REGISTRY=/usr/lib/gstreamer-1.0/registry.bin
+# R111: fontconfig opens its cache's name in every cachedir with a plain open(2), and takes the newest valid one, so
+# anything an earlier boot left here (a FIFO, or a copied cache naming a FIFO as a font) would hang the display thread
+# at every boot. So the tmpfs, which each boot starts empty: the squashfs cache is valid (R85a), so fontconfig writes
+# nothing here, and makes the directory itself if it ever has to.
+export XDG_CACHE_HOME=/run/oneauto/cache
+# The FAT debug log (oneauto-logcopy): with oneauto-debug on p1 at boot, debug level and GStreamer's debug log. Root
+# makes that file in /run, which only root can write, so OneAuto can write it but not swap it for a link. A restart
+# keeps the last run's as oneauto-gst.prev.log (GStreamer truncates its file). Debug for OneAuto's own crates only:
+# nusb at debug logs every USB transfer, and audio and video stutter (hardware); the same for GStreamer's v4l2 above 3.
+if [ -e /run/oneauto-debug ]; then
+  export RUST_LOG=info,oneauto=debug,aa_session=debug,aa_channels=debug,aa_wireless=debug GST_DEBUG='2,v4l2*:3' GST_DEBUG_NO_COLOR=1 GST_DEBUG_FILE=/run/oneauto-gst.log
+  [ ! -s "$GST_DEBUG_FILE" ] || mv -f "$GST_DEBUG_FILE" /run/oneauto-gst.prev.log
+  : >"$GST_DEBUG_FILE" && chown oneauto:oneauto "$GST_DEBUG_FILE" && chmod 0600 "$GST_DEBUG_FILE"
+fi
+# No ONEAUTO_CERT/ONEAUTO_KEY: OneAuto picks the data partition's pair or /etc/oneauto's itself, at each session (R84, R89).
+# chpst -u sets a single group (mdev.conf gives oneauto the devices). -d (RLIMIT_DATA), not -m: -m also sets RLIMIT_AS
+# and RLIMIT_STACK, and glibc sizes default thread stacks from RLIMIT_STACK, so GStreamer's threads would not start.
+# RLIMIT_DATA counts every thread's stack (8 MiB, virtual), so the unit's 512M would abort OneAuto: 2 GiB, less one
+# byte, as chpst takes at most INT_MAX (R82a). A bound on a leak, not on RAM: past it allocations fail and OneAuto exits.
+unpriv() { setpriv --nnp chpst -u oneauto:oneauto -d 2147483647 "$@"; }
+# Uptime in hundredths of a second (the kernel prints two decimals).
+now() { read -r u _ </proc/uptime; echo $((${u%.*} * 100 + 1${u#*.} - 100)); }
+start=$(now)
+unpriv /usr/bin/oneauto
+# OneAuto's exits this boot and the last one's status, for its health counts (health::store): a file in root's /run,
+# which oneauto reads but can't replace. A crash before the first frame counts too.
+rc=$? n=0
+read -r n _ 2>/dev/null </run/oneauto-exits
+case $n in '' | *[!0-9]*) n=0 ;; esac
+echo "$((n + 1)) $rc" >/run/oneauto-exits
+# A crash at start must not respawn more than once a second (the unit's RestartSec=1).
+[ $(($(now) - start)) -ge 100 ] || sleep 1

@@ -1,0 +1,5 @@
+# Dev image only: post-image.sh adds these to config.txt. The serial console on the mini UART (R127), and the USB-C
+# port in device mode for oneauto-usb's network link (its driver is a module, loaded after ui-up).
+[all]
+enable_uart=1
+dtoverlay=dwc2,dr_mode=peripheral

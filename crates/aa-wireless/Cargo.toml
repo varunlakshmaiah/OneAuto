@@ -1,0 +1,26 @@
+[package]
+name = "aa-wireless"
+description = "Wireless Android Auto, Bluetooth calls and Bluetooth music for OneAuto: WPP on RFCOMM, HFP, SCO, A2DP sink and AVRCP"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+aa-proto = { path = "../aa-proto" }
+# The phones' paging list is on the data partition: read and written only through its helper (re-review N-2).
+oneauto-data = { path = "../oneauto-data" }
+# Bluetooth music's pure side: the SBC decoder, the codec capabilities, RTP and the jitter buffer (O-3).
+oneauto-btmusic = { path = "../oneauto-btmusic" }
+prost = "0.14"
+log = "0.4"
+thiserror = "2"
+# The SCO socket (sockaddr_sco, BT_VOICE) and libsbc's dlopen: setsockopt and dlopen calls rustix doesn't have.
+libc = "0.2"
+# zbus 5 needs a runtime feature beside blocking-api: async-io runs its own executor thread (no tokio).
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+
+[dev-dependencies]
+# The planted-file tests make FIFOs (R111).
+rustix = { version = "1", features = ["fs"] }

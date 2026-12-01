@@ -1,0 +1,169 @@
+From: OneAuto <oneauto@localhost>
+Subject: [PATCH] v4l2codecs: map NC12 to DRM NV12 + SAND128
+
+Backport of 1.26.0's NC12 support, upstream commit
+"v4l2codecs: format: Add V4L2_PIX_FMT_NC12": the Raspberry Pi 4 HEVC
+decoder's capture format, NV12 in 128-byte columns. 1.26.0 adds a table entry,
+{V4L2_PIX_FMT_NC12, GST_VIDEO_FORMAT_UNKNOWN, DRM_FORMAT_NV12,
+DRM_FORMAT_MOD_BROADCOM_SAND128, 2}, and a layout branch: plane 1 at
+height x 128, both strides the column height (bytesperline). Its
+format table and DMA_DRM negotiation were rewritten in 1.26 around
+GstVideoInfoDmaDrm, which 1.24.13 does not have, so this backport keeps
+1.24.13's GstVideoInfo plumbing: NC12 takes NV12's plane layout inside
+the decoder, with the 1.26.0 layout lines, and leaves only as
+video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=NV12:0x0700000000000004
+(no system-memory caps, which would read the columns as lines). The
+column height reaches the consumer as the video meta's stride; the KMS
+side turns it into DRM_FORMAT_MOD_BROADCOM_SAND128_COL_HEIGHT.
+
+10-bit (NC30) is not mapped, as in 1.26.0.
+
+Upstream: backport of 1.26.0's NC12 support (see above)
+Signed-off-by: OneAuto <oneauto@localhost>
+---
+--- a/sys/v4l2codecs/gstv4l2format.h
++++ b/sys/v4l2codecs/gstv4l2format.h
+@@ -38,4 +38,9 @@
+ gboolean   gst_v4l2_format_from_video_format (GstVideoFormat format,
+                                               guint32 * out_pix_fmt);
+ 
++/* DRM_FORMAT_MOD_BROADCOM_SAND128 (drm_fourcc.h), which 1.26.0 gives NC12. */
++#define GST_V4L2_DRM_MOD_BROADCOM_SAND128 ((((guint64) 0x07) << 56) | 4)
++
++gboolean   gst_v4l2_format_is_sand128 (guint32 pix_fmt);
++
+ #endif /* __GST_V4L2_FORMAT_H__ */
+--- a/sys/v4l2codecs/gstv4l2format.c
++++ b/sys/v4l2codecs/gstv4l2format.c
+@@ -22,6 +22,10 @@
+ #define GST_CAT_DEFAULT gstv4l2codecs_debug
+ GST_DEBUG_CATEGORY_EXTERN (gstv4l2codecs_debug);
+ 
++#ifndef V4L2_PIX_FMT_NC12
++#define V4L2_PIX_FMT_NC12 v4l2_fourcc('N', 'C', '1', '2')       /* Y/CbCr 4:2:0 (128b cols) */
++#endif
++
+ struct FormatEntry
+ {
+   guint32 v4l2_pix_fmt;
+@@ -42,6 +46,11 @@
+   {V4L2_PIX_FMT_NV15_4L4, 1, GST_VIDEO_FORMAT_NV12_10LE40_4L4, 10, 420},
+   {V4L2_PIX_FMT_MT2110T, 2, GST_VIDEO_FORMAT_MT2110T, 10, 420},
+   {V4L2_PIX_FMT_MT2110R, 2, GST_VIDEO_FORMAT_MT2110R, 10, 420},
++  /* 1.26.0: NV12 in 128-byte columns, the Raspberry Pi HEVC decoder's. It has
++   * no GstVideoFormat: NV12's plane layout stands in, and it leaves only as DRM
++   * NV12 with DRM_FORMAT_MOD_BROADCOM_SAND128 (gst_v4l2_format_is_sand128).
++   * Last, so that NV12 still maps to V4L2's NV12. */
++  {V4L2_PIX_FMT_NC12, 1, GST_VIDEO_FORMAT_NV12, 8, 420},
+   {0,}
+ };
+ 
+@@ -136,6 +145,15 @@
+     out_info->size = pix->sizeimage;
+   }
+ 
++  /* 1.26.0's SAND128 layout: the chroma starts height x 128 bytes into the
++   * first column, and both strides are the column height. */
++  if (gst_v4l2_format_is_sand128 (pix_mp->pixelformat)) {
++    out_info->offset[1] = pix_mp->height * 128;
++    out_info->stride[0] = pix_mp->plane_fmt[0].bytesperline;
++    out_info->stride[1] = pix_mp->plane_fmt[0].bytesperline;
++    return TRUE;
++  }
++
+   /*
+    * When single allocation formats are used for planar formats we need to
+    * extrapolate the per-plane stride. Do this check once to prevent
+@@ -193,6 +211,12 @@
+ }
+ 
+ gboolean
++gst_v4l2_format_is_sand128 (guint32 pix_fmt)
++{
++  return pix_fmt == V4L2_PIX_FMT_NC12;
++}
++
++gboolean
+ gst_v4l2_format_from_video_format (GstVideoFormat format, guint32 * out_pix_fmt)
+ {
+   struct FormatEntry *entry = lookup_gst_fmt (format);
+--- a/sys/v4l2codecs/gstv4l2decoder.c
++++ b/sys/v4l2codecs/gstv4l2decoder.c
+@@ -411,6 +411,7 @@
+   GstCaps *caps, *tmp, *size_caps;
+   GstVideoFormat format;
+   guint32 drm_fourcc;
++  gboolean sand = gst_v4l2_format_is_sand128 (pixelformat);
+ 
+   GST_DEBUG_OBJECT (self, "enumerate size for %" GST_FOURCC_FORMAT,
+       GST_FOURCC_ARGS (pixelformat));
+@@ -418,8 +419,12 @@
+   if (!gst_v4l2_format_to_video_format (pixelformat, &format))
+     return gst_caps_new_empty ();
+ 
+-  caps = gst_caps_new_simple ("video/x-raw", "format", G_TYPE_STRING,
+-      gst_video_format_to_string (format), NULL);
++  /* SAND128 is not the NV12 it stands in for: only DMA_DRM caps name it. */
++  if (sand)
++    caps = gst_caps_new_empty ();
++  else
++    caps = gst_caps_new_simple ("video/x-raw", "format", G_TYPE_STRING,
++        gst_video_format_to_string (format), NULL);
+ 
+   size_caps = gst_caps_new_empty ();
+   while ((tmp = gst_v4l2_decoder_enum_size_for_format (self, pixelformat,
+@@ -442,7 +447,8 @@
+ 
+     drm_caps = gst_caps_new_simple ("video/x-raw", "format", G_TYPE_STRING,
+         "DMA_DRM", "drm-format", G_TYPE_STRING,
+-        gst_video_dma_drm_fourcc_to_string (drm_fourcc, 0), NULL);
++        gst_video_dma_drm_fourcc_to_string (drm_fourcc,
++            sand ? GST_V4L2_DRM_MOD_BROADCOM_SAND128 : 0), NULL);
+     gst_caps_set_features_simple (drm_caps,
+         gst_caps_features_from_string (GST_CAPS_FEATURE_MEMORY_DMABUF));
+ 
+@@ -546,6 +552,7 @@
+   guint32 pix_fmt;
+   GstVideoInfo tmp_vinfo;
+   GstVideoInfoDmaDrm tmp_vinfo_drm;
++  gboolean sand;
+ 
+   if (gst_caps_is_empty (caps))
+     return FALSE;
+@@ -572,7 +579,13 @@
+     return FALSE;
+   }
+ 
+-  if (!gst_v4l2_format_from_video_format (format, &pix_fmt)) {
++  /* DRM NV12 + SAND128 is V4L2's NC12 (1.26.0). */
++  sand = tmp_vinfo_drm.drm_fourcc == gst_video_dma_drm_fourcc_from_format
++      (GST_VIDEO_FORMAT_NV12)
++      && tmp_vinfo_drm.drm_modifier == GST_V4L2_DRM_MOD_BROADCOM_SAND128;
++  if (sand) {
++    pix_fmt = v4l2_fourcc ('N', 'C', '1', '2');
++  } else if (!gst_v4l2_format_from_video_format (format, &pix_fmt)) {
+     GST_ERROR_OBJECT (self, "Unsupported V4L2 pixelformat %" GST_FOURCC_FORMAT,
+         GST_FOURCC_ARGS (fmt.fmt.pix_mp.pixelformat));
+     return FALSE;
+@@ -597,7 +610,8 @@
+   }
+ 
+   if (tmp_vinfo_drm.drm_fourcc) {
+-    if (!gst_video_info_dma_drm_from_video_info (vinfo_drm, vinfo, 0)) {
++    if (!gst_video_info_dma_drm_from_video_info (vinfo_drm, vinfo,
++            sand ? GST_V4L2_DRM_MOD_BROADCOM_SAND128 : 0)) {
+       GST_ERROR_OBJECT (self,
+           "Unsupported V4L2 pixelformat for DRM %" GST_FOURCC_FORMAT,
+           GST_FOURCC_ARGS (fmt.fmt.pix_mp.pixelformat));
+@@ -627,7 +641,8 @@
+   if (vinfo_drm->drm_fourcc /* != DRM_FORMAT_INVALID */ ) {
+     GstVideoInfoDmaDrm tmp_vinfo_drm;
+ 
+-    gst_video_info_dma_drm_from_video_info (&tmp_vinfo_drm, &state->info, 0);
++    gst_video_info_dma_drm_from_video_info (&tmp_vinfo_drm, &state->info,
++        vinfo_drm->drm_modifier);
+     state->caps = gst_video_info_dma_drm_to_caps (&tmp_vinfo_drm);
+   } else {
+     state->caps = gst_video_info_to_caps (&state->info);
+-- 
+2.47.0

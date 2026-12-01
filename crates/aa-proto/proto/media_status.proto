@@ -1,0 +1,29 @@
+syntax = "proto2";
+package oneauto.aa;
+
+// Media playback status, channel 13 (docs/protocol/sensors-navigation-and-media.md section 4). The phone sends; the head unit
+// never answers (4.3). 0x8002 (instrument-cluster input) is logged and dropped, so it has no message here.
+
+// Media status entry of the service-discovery channel list: empty, but its presence names the service (4.1).
+message MediaPlaybackChannelDescriptor {}
+
+// 0x8001.
+message MediaPlaybackStatus {
+  optional int32 state = 1; // 1 stopped, 2 playing, 3 paused
+  optional string media_source = 2; // the playing app's name
+  optional uint32 playback_seconds = 3;
+  optional bool shuffle = 4;
+  optional bool repeat = 5;
+  optional bool repeat_one = 6;
+}
+
+// 0x8003. Independent of the status: each replaces only its own kind.
+message MediaMetadata {
+  optional string song = 1;
+  optional string artist = 2; // 2 and 3 are artist and album, whatever LIVI's proto calls them (8)
+  optional string album = 3;
+  optional bytes album_art = 4; // often many KB; only its size is kept
+  optional string playlist = 5;
+  optional uint32 duration_seconds = 6;
+  optional int32 rating = 7;
+}

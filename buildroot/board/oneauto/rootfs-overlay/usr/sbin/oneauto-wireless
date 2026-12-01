@@ -1,0 +1,408 @@
+#!/bin/sh
+# Wireless Android Auto's root launcher (R112, R114, R118-R121, R127-R129, R138-R140, R145; docs/protocol/wireless.md). The
+# one late-module loader, oneauto-modules (R142), starts it once, as root, after OneAuto's ui-up (its first frame), once
+# every late module is loaded and module loading is locked; $1 says whom the radio was loaded for (R127): ap, or, in
+# the dev image, client (its Wi-Fi client) or p1 (the boot partition unreadable); off when ui-up said wireless off.
+# Then: the firewall; then Bluetooth (dbus-daemon, bluetoothd) beside the 5 GHz access point (hostapd, udhcpd). OneAuto
+# stays unprivileged: it reaches BlueZ over D-Bus, and reads ap-ready, ap.conf and wireless-off from
+# /run/oneauto-wireless, root's. Root's state on the data partition (BlueZ's keys, ap.conf) is reached only through
+# /run/oneauto-wireless/state, which oneauto-dirs bound at sysinit before anything ran as oneauto (R138): no path oneauto
+# can swap is ever written, chgrp'd or chmod'd here. Each step is "wireless: <step> <uptime>s" in the kernel log (R128).
+# A reason to stop goes to wireless-off, for Home and Pair phone. The passphrase is never logged nor on a command line;
+# hostapd's and iw's output, logged when the AP fails (R145), has it and the SSID's four hex digits replaced.
+kmsg=/dev/kmsg run=/run sys=/sys etc=/etc proc=/proc btd=/usr/libexec/bluetooth/bluetoothd wait=0.1 gid=1001 every=30
+rw=$run/oneauto-wireless st=$run/oneauto-wireless/state sub=''
+log() { read -r up _ <"$proc/uptime"; echo "wireless: $* ${up}s" >>"$kmsg"; }
+# put FILE TEXT: FILE (0644, for OneAuto) holds TEXT, whole. $sub keeps the Bluetooth branch's temporary file its own.
+put() { echo "$2" >"$1.tmp$sub" && chmod 0644 "$1.tmp$sub" && mv -f "$1.tmp$sub" "$1"; }
+# off REASON: wireless AA stays off this boot, and Home says why.
+off() { put "$rw/wireless-off" "$1"; log "off ($1)"; }
+img=car sta=1
+[ ! -e "$etc/oneauto-dev" ] || img=dev sta=2
+# R139: module loading is already locked, on every boot of both images, whatever ui-up says (oneauto-modules).
+[ -e "$run/oneauto/ui-up" ] || { log 'no ui-up from OneAuto; radios off'; exit 0; }
+
+# ui-up is oneauto's file (R143): it must be a regular file, not a link; it is read as oneauto, 64 bytes at most, and
+# within 2 s (a FIFO swapped in after the check can't hold the launcher), then split without globbing.
+u=$run/oneauto/ui-up
+{ [ -f "$u" ] && [ ! -L "$u" ]; } || { off 'ui-up unreadable'; exit 0; }
+r=$(timeout -s KILL 2 setpriv --nnp chpst -u oneauto:oneauto head -c 64 "$u") || { off 'ui-up unreadable'; exit 0; }
+on='' c='' fresh=''
+set -f
+for f in $r; do
+  case $f in wireless=*) on=${f#*=} ;; country=*) c=${f#*=} ;; hotspot=new) fresh=1 ;; esac
+done
+set +f
+[ "$on" = on ] || { log 'off in Settings'; exit 0; }
+# R126: the country goes into hostapd.conf and iw; OneAuto checked it, and so does this.
+case $c in [A-Z][A-Z]) ;; *) off 'bad Wi-Fi country'; exit 0 ;; esac
+
+# R127: the radio's owner, as oneauto-modules found it (in the dev image from p1's wifi.txt and oneauto-ap), and loaded
+# brcmfmac for: only the AP's goes on.
+case ${1:-} in
+  ap) ;;
+  client) off 'dev Wi-Fi client'; exit 0 ;;
+  p1) off 'boot partition unreadable'; exit 0 ;;
+  *) off 'radio modules not loaded'; exit 0 ;;
+esac
+
+# R121: the image's ruleset, drop by default, before any radio is up; no forwarding. IPv6 is never loaded ("!ipv6"),
+# and off should it ever be; the inet table drops it anyway.
+err=$(nft -f "$etc/oneauto/nft-$img.nft" 2>&1) || { log "nft failed: $err"; off 'no firewall'; exit 0; }
+sysctl -w net.ipv4.ip_forward=0 >/dev/null
+[ ! -d "$proc/sys/net/ipv6" ] || sysctl -w net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 >/dev/null
+log firewall
+
+# R138, R142a: root's state, bound by oneauto-dirs at sysinit only once it checked out. Without it (no data partition, or nothing
+# fit to bind) BlueZ has nowhere for its keys and the AP no passphrase: nothing starts. BlueZ's /var/lib/bluetooth is a
+# link to its bluetooth/ (post-build.sh).
+mountpoint -q "$st" || { off 'state directory unavailable'; exit 0; }
+mkdir -m 0700 "$st/bluetooth" 2>/dev/null
+
+# R113: the system bus, then bluetoothd, beside the AP. bluetoothd -n logs to stderr too, so to the kernel log. Off:
+# autopair and wiimote, which answer PIN requests without OneAuto's agent, and hostname, which renames the adapter.
+# When bluetoothd stops, Home says so.
+(
+  sub=.bt
+  mkdir -m 0755 "$run/dbus" 2>/dev/null
+  err=$(dbus-daemon --system 2>&1) || { log "dbus-daemon failed: $err"; off "D-Bus didn't start"; exit 0; }
+  i=0
+  while [ ! -S "$run/dbus/system_bus_socket" ]; do
+    [ $i -lt 50 ] || { off "D-Bus didn't start"; exit 0; }
+    sleep "$wait"
+    i=$((i + 1))
+  done
+  log dbus
+  "$btd" -n -P autopair,wiimote,hostname >/dev/null 2>>"$kmsg" &
+  log bluetoothd
+  wait $!
+  log "bluetoothd stopped ($?)"
+  off 'the Bluetooth service stopped'
+) &
+
+# R118: the AP. Up to 10 s for brcmfmac's wlan0 (QEMU has none).
+i=0
+while [ ! -e "$sys/class/net/wlan0" ]; do
+  [ $i -lt 100 ] || { off 'no Wi-Fi chip'; exit 0; }
+  sleep "$wait"
+  i=$((i + 1))
+done
+log wlan0
+
+# R118, R145: the country once wlan0 is there, so cfg80211 hands it to brcmfmac's wiphy, whose firmware holds the channel
+# list. cfg80211 read regulatory.db as it loaded: read it again, as oneauto-wifi does (a reload also applies the country
+# again). set: iw took the country.
+country() {
+  err=$(iw reg reload 2>&1) || log "iw reg reload failed: $err"
+  set=1
+  err=$(iw reg set "$c" 2>&1) || { log "iw reg set $c failed: $err"; set=''; }
+}
+country
+# chan MHZ: that channel on wlan0's wiphy, as iw has it: usable for an AP, or why not. iw 6.9 prints "5180.0 MHz". ch36:
+# channel 36's (5180 MHz).
+{ read -r phy <"$sys/class/net/wlan0/phy80211/name"; } 2>/dev/null || phy=phy0
+chan() {
+  l=$(iw phy "$phy" info 2>/dev/null | grep -m 1 -E "\\* $1(\\.[0-9]+)? MHz") || { echo 'not in the channel list'; return 0; }
+  case $l in *disabled*) echo disabled ;; *'no IR'* | *'passive scan'*) echo 'no IR' ;; *radar*) echo DFS ;; *) echo usable ;; esac
+}
+ch36() { chan 5180; }
+
+# R120: ssid= and psk=, made once per unit: OneAuto- and the end of wlan0's address, and 20 base32 characters (100
+# bits) from /dev/urandom; root's 0600 in the state, written to a temporary file, synced, then renamed (G6). A malformed
+# one is replaced, and said so. OneAuto's copy, for WPP, is root:oneauto 0640 in root's /run directory. Security audit
+# M1: with ui-up's hotspot=new (Settings: a new password at every start) the passphrase is made again at each start,
+# the SSID kept; otherwise it changes when a phone is forgotten (oneauto-power's k removes ap.conf). The phones still
+# paired get the new one over WPP at their next connection.
+apc=$st/ap.conf
+ap_ok() {
+  { IFS= read -r a && IFS= read -r b && ! IFS= read -r _; } <"$apc" 2>/dev/null || return 1
+  case $a in ssid=OneAuto-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) return 1 ;; esac
+  case ${b#psk=} in "$b" | *[!A-Z2-7]*) return 1 ;; esac
+  [ ${#b} -eq 24 ]
+}
+if [ -n "$fresh" ] || ! ap_ok; then
+  if [ -n "$fresh" ]; then log 'ap.conf: a new passphrase (every start)'; elif [ -e "$apc" ]; then log 'ap.conf malformed: replaced'; fi
+  read -r mac <"$sys/class/net/wlan0/address"
+  h=${mac#??:??:??:??:}
+  psk=$(head -c 13 /dev/urandom | base32 | head -c 20)
+  # shellcheck disable=SC2015  # any step failing is the same failure
+  [ ${#psk} -eq 20 ] && (umask 077 && printf 'ssid=OneAuto-%s%s\npsk=%s\n' "${h%:*}" "${h#*:}" "$psk" >"$apc.tmp") &&
+    sync && mv -f "$apc.tmp" "$apc" && ap_ok || { off 'ap.conf not written'; exit 0; }
+  log 'ap.conf made'
+fi
+# shellcheck disable=SC2015  # any step failing is the same failure
+(umask 077 && cat "$apc" >"$rw/ap.conf.tmp") && chgrp "$gid" "$rw/ap.conf.tmp" && chmod 0640 "$rw/ap.conf.tmp" &&
+  mv -f "$rw/ap.conf.tmp" "$rw/ap.conf" || { off 'ap.conf not shared'; exit 0; }
+ssid=${a#ssid=} psk=${b#psk=}
+
+# hostapd waits up to 5 s in COUNTRY_UPDATE for a channel-list update unless cfg80211's country already is its file's
+# (hostapd.c setup_interface). brcmfmac's wiphy is not self-managed, so that is the global country, iw reg get's first.
+# iw reg set lands within milliseconds: up to 1 s for it, none once it is there, and none if iw refused it. Channel 36
+# only goes in the log: it follows the country, and hostapd says itself why it can't have it (R145).
+reg() { iw reg get 2>/dev/null | sed -n 's/^country \([0-9A-Z][0-9A-Z]\):.*/\1/p' | head -n 1; }
+r=$(reg) i=0
+while [ -n "$set" ] && [ "$r" != "$c" ] && [ $i -lt 10 ]; do
+  sleep "$wait"
+  r=$(reg) i=$((i + 1))
+done
+log "country ${r:-unknown}, channel 36: $(ch36)"
+
+# R140a: fail closed. From here a failure leaves no half-open AP: hostapd and udhcpd stopped, the address gone, wlan0
+# down, and the reason for Home.
+hostapd_gone() {
+  killall -q "$@"
+  i=0
+  while pidof hostapd >/dev/null && [ $i -lt 20 ]; do sleep "$wait"; i=$((i + 1)); done
+}
+ap_down() {
+  hostapd_gone hostapd udhcpd
+  ip addr del 10.77.0.1/24 dev wlan0 2>/dev/null
+  ip link set wlan0 down 2>/dev/null
+  off "$1"
+  exit 0
+}
+err=$(ip addr add 10.77.0.1/24 dev wlan0 2>&1) || { log "ip addr add failed: $err"; ap_down 'no AP address'; }
+err=$(ip link set wlan0 up 2>&1) || { log "ip link set wlan0 up failed: $err"; ap_down 'wlan0 down'; }
+
+# R118, docs/protocol/wireless.md §3.2: channel 36 at 80 MHz, then 40, then 20; never DFS or 2.4 GHz, which Bluetooth shares.
+# N-1 (N4): or the channel the hotspot moved to (UNII-1 or UNII-3, below). widths: the channel's 40 MHz pair (its centre
+# and which side the second channel is) and its 80 MHz block's centre; channel 165 has neither (20 MHz only).
+hot='5180 5200 5220 5240 5745 5765 5785 5805 5825'
+chn=36
+# pre2 (the maintainer's ruling: the router's channel wins): with Wi-Fi internet on this boot, the chosen network's channel
+# from the start, so no live move is needed for it: the network helper's hint, a frequency alone in its saved state,
+# read as net (a regular file, not a link, 8 bytes, 2 s at most), one of $hot that iw says is usable here.
+h=$st/net/channel hint=''
+if [ "$(cat "$run/oneauto-late/internet" 2>/dev/null)" = on ] && [ -f "$h" ] && [ ! -L "$h" ]; then
+  hint=$(timeout -s KILL 2 setpriv --nnp chpst -u net:net head -c 8 "$h" 2>/dev/null | tr -d '\n')
+  case " $hot " in
+    *" $hint "*) if [ "$(chan "$hint")" = usable ]; then chn=$(((hint - 5000) / 5)); log "hotspot on channel $chn for Wi-Fi internet's network"; fi ;;
+  esac
+fi
+widths() {
+  case $chn in
+    36 | 44 | 149 | 157) side=+ c40=$((chn + 2)) ;;
+    40 | 48 | 153 | 161) side=- c40=$((chn - 2)) ;;
+    *) side='' c40='' ;;
+  esac
+  case $chn in 36 | 40 | 44 | 48) c80=42 ;; 149 | 153 | 157 | 161) c80=155 ;; *) c80='' ;; esac
+}
+widths
+# hostapd.conf: the template's fixed keys with this unit's values, the passphrase, then the width's own keys.
+hostapd_conf() {
+  sed -e "s/@SSID@/$ssid/" -e "s/@COUNTRY@/$c/" -e "s/@MAX_STA@/$sta/" -e "s/@CHANNEL@/$chn/" "$etc/oneauto/hostapd.conf.in"
+  printf 'wpa_passphrase=%s\n' "$psk"
+  case $1 in
+    80) printf '%s\n' "ht_capab=[HT40$side][SHORT-GI-20][SHORT-GI-40]" vht_oper_chwidth=1 "vht_oper_centr_freq_seg0_idx=$c80" 'vht_capab=[SHORT-GI-80]' ;;
+    40) printf '%s\n' "ht_capab=[HT40$side][SHORT-GI-20][SHORT-GI-40]" vht_oper_chwidth=0 "vht_oper_centr_freq_seg0_idx=$c40" ;;
+    20) printf '%s\n' vht_oper_chwidth=0 "vht_oper_centr_freq_seg0_idx=$chn" ;;
+  esac
+}
+# ap_up: up to 10 s for the AP to beacon (iw shows its SSID): hostapd -B returns before its country update and 40 MHz
+# scan, and a setup that fails then ends it, which ends the wait too.
+ap_up() {
+  i=0
+  until iw dev wlan0 info 2>/dev/null | grep -q '^[[:space:]]*ssid '; do
+    [ $i -lt 100 ] && pidof hostapd >/dev/null || return 1
+    sleep "$wait"
+    i=$((i + 1))
+  done
+}
+# R145: what is logged of hostapd's and iw's output. clean: no hexdump (its lines go on indented by four spaces), and
+# the passphrase and the SSID's four hex digits (wlan0's address ends with them too) replaced.
+id=${ssid#OneAuto-}
+idc=${id%??}:${id#??}
+clean() { grep -v -e hexdump -e '^    ' | sed -e "s/$psk/[passphrase]/g" -e "s/$id/[id]/g" -e "s/$idc/[id]/g"; }
+# dump TITLE: TITLE, then stdin's last 200 lines, clean, as "wireless: | LINE" in the kernel log (so the FAT debug log).
+dump() {
+  log "$1"
+  clean | cut -c 1-300 | tail -n 200 | while IFS= read -r l; do echo "wireless: | $l" >>"$kmsg"; done
+}
+# try MHZ [-d]: hostapd at MHZ MHz (-d: at debug level), its output in root's hostapd.log, until the AP beacons. If it
+# doesn't: hostapd gone, why (its first line that isn't a state change), and all its output in the kernel log.
+hc=$rw/hostapd.conf hl=$rw/hostapd.log why=''
+try() {
+  (umask 077 && hostapd_conf "$1" >"$hc" && : >"$hl") || { why='hostapd.conf not written'; log "$why"; return 1; }
+  # -t: each of hostapd's lines starts with its own time (the clock starts at boot here), so the relayed ones say when.
+  # shellcheck disable=SC2086,SC2094  # -d, or nothing; hostapd and its stray stdout and stderr both append to hl
+  hostapd -B ${2:-} -t -f "$hl" "$hc" >>"$hl" 2>&1 && ap_up && return 0
+  # One still set up but not beaconing: gone, and wlan0 free, before the next try (2 s at most).
+  hostapd_gone hostapd
+  [ -n "${2:-}" ] || why=$(clean <"$hl" | sed -E 's/^([0-9]+\.[0-9]+: )+//' |
+    grep -vE '^random: |interface state |AP-DISABLED|CTRL-EVENT-|hostapd_free_hapd_data' | head -n 1)
+  why=${why#wlan0: }
+  log "hostapd at $1 MHz${2:+ (debug)} failed (${why:-no beacon in 10 s})"
+  [ ! -s "$hl" ] || dump "hostapd's output:" <"$hl"
+  return 1
+}
+# R145: 80, 40, then 20 MHz, a second apart; then the country set again and 20 MHz once more, at debug level, so nl80211's
+# errors show too. Still nothing: the regulatory domain and channel flags as iw has them, and Home says why.
+mhz=''
+for m in 80 40 20; do
+  case $m in 80) [ -n "$c80" ] || continue ;; 40) [ -n "$c40" ] || continue ;; esac
+  try "$m" && { mhz=$m; break; }
+  sleep 1
+done
+# The hint's channel failing every width: channel 36, as without it.
+if [ -z "$mhz" ] && [ "$chn" != 36 ]; then
+  log "channel $chn failed: back to channel 36"
+  chn=36
+  widths
+  for m in 80 40 20; do try "$m" && { mhz=$m; break; }; sleep 1; done
+fi
+if [ -z "$mhz" ]; then
+  country
+  if try 20 -d; then mhz=20; else
+    iw reg get 2>&1 | dump 'iw reg get:'
+    iw phy "$phy" info 2>&1 | grep -E ' 5[0-9]{3}(\.[0-9]+)? MHz \[|failed' | dump "iw phy $phy (5 GHz):"
+    iw dev wlan0 info 2>&1 | dump 'iw dev wlan0 info:'
+    s=$(ch36)
+    [ "$s" = usable ] || ap_down "no 5 GHz AP: channel 36 $s"
+    ap_down "no 5 GHz AP: ${why:-no beacon in 10 s}"
+  fi
+fi
+# The AP's channel as iw has it: hostapd may move the primary for its 40 MHz neighbours, and ap-ready says where it is.
+ch=$(iw dev wlan0 info 2>/dev/null | sed -n 's/^[[:space:]]*channel //p')
+log "AP enabled $mhz MHz: channel $ch"
+f=${ch#*(} f=${f%% MHz*}
+case $f in [0-9][0-9][0-9][0-9]) ;; *) f=5180 ;; esac
+# brcmfmac turns power save on, and the link drops in and out (hardware): off, for the AP too.
+err=$(iw dev wlan0 set power_save off 2>&1) || log "power save: $err"
+
+# R119: the phones' addresses, then ap-ready (R117: ip, frequency, BSSID) for OneAuto's WPP and its 5277 listener.
+err=$(udhcpd "$etc/oneauto/udhcpd-ap.conf" 2>&1) || { log "udhcpd failed: $err"; ap_down 'no DHCP server'; }
+read -r bssid <"$sys/class/net/wlan0/address"
+put "$rw/ap-ready" "10.77.0.1 $f $bssid" || ap_down 'ap-ready not written'
+log ap-ready
+# R145: hostapd's own lines from its start on, as they come (the phone's join and handshake, a station leaving), clean
+# one by one; 200 lines at most, so a phone that rejoins all drive can't push the boot out of the kernel log. hostapd
+# logs "disassociated" for every station brcmfmac drops, one it never had too (drv_callbacks.c): such a station's first
+# is logged with a note, its repeats not (on the Pi one came every 20 s, and would have used the 200 up in an hour).
+(
+  # exec: no copy of the launcher's own output stays open in here.
+  exec </dev/null >/dev/null 2>&1
+  n=0 had='' told=''
+  tail -n +1 -f "$hl" | while IFS= read -r l && [ $n -lt 200 ]; do
+    l=$(printf '%s\n' "$l" | clean) m=${l#* STA } m=${m%% *}
+    case $l in
+      *' STA '*' IEEE 802.11: associated'*) had="$had $m " ;;
+      *' STA '*' IEEE 802.11: disassociated'*)
+        case $had in *" $m "*) ;; *)
+          case $told in *" $m "*) continue ;; esac
+          told="$told $m " l="$l (never associated here; its repeats not logged)" ;;
+        esac ;;
+    esac
+    n=$((n + 1))
+    [ -z "$l" ] || echo "wireless: | hostapd: $l" >>"$kmsg"
+  done
+) &
+# Every 30 s while a phone is on the AP, its link as brcmfmac reports it to iw: signal, the last rates each way, the
+# frames it failed to send (brcmfmac keeps no retry count in AP mode: "-"); the width in use and power save. A station
+# is the last two bytes of its address. Never a survey dump here: brcmfmac answers one by tuning to every channel.
+(
+  exec </dev/null >/dev/null 2>&1
+  while sleep "$every"; do
+    d=$(iw dev wlan0 station dump 2>/dev/null)
+    [ -n "$d" ] || continue
+    w=$(iw dev wlan0 info 2>/dev/null | sed -n 's/.*width: \([0-9]* MHz\).*/\1/p')
+    p=$(iw dev wlan0 get power_save 2>/dev/null | sed -n 's/^Power save: //p')
+    printf '%s\n' "$d" | awk -v w="${w:-?}" -v p="${p:-?}" '
+      function out() { if (m != "") printf "station ..%s: signal %s, rx %s, tx %s, retries %s, failed %s; width %s, power save %s\n", m, s, r, t, re, f, w, p }
+      $1 == "Station" { out(); m = substr($2, 13, 5); s = r = t = re = f = "-" }
+      $1 == "signal:" { s = $2 " dBm" }
+      $1 == "rx" && $2 == "bitrate:" { r = $3 " " $4 }
+      $1 == "tx" && $2 == "bitrate:" { t = $3 " " $4 }
+      $1 == "tx" && $2 == "retries:" { re = $3 }
+      $1 == "tx" && $2 == "failed:" { f = $3 }
+      END { out() }' | clean | while IFS= read -r l; do log "$l"; done
+  done
+) &
+
+# N-1 (docs/design/network-design.md N4): the hotspot follows Wi-Fi internet's client to its channel, between sessions only.
+# The network helper (uid net) writes a frequency into root's FIFO (net may write it, oneauto can't); the hotspot moves
+# only to one of these UNII-1 and UNII-3 channels that iw says is usable here. pre2: a phone on the hotspot doesn't stop
+# a move (OneAuto ends its session first and calls it back); L5 (security review 0.12.0): with one on it, root moves at
+# most once an hour (root looks itself), and otherwise once a minute, whatever the helper asks. A move that fails every
+# width goes back to channel 36; that failing too is a hotspot down, as at the start. ap-ready says the new frequency,
+# for WPP.
+mf=$rw/move cf=$f moved='' smoved=''
+{ mkfifo -m 0620 "$mf" && chgrp net "$mf"; } 2>/dev/null || { rm -f "$mf"; log 'no move request: the hotspot stays where it is'; exit 0; }
+# Held open for reading and writing, so the helper's open never finds no reader between two requests.
+exec 3<>"$mf"
+ladder() {
+  for m in 80 40 20; do
+    case $m in 80) [ -n "$c80" ] || continue ;; 40) [ -n "$c40" ] || continue ;; esac
+    try "$m" && { mhz=$m; return 0; }
+    sleep 1
+  done
+  return 1
+}
+# f-install (the maintainer's ruling, "the router wins"): "stop" takes the hotspot down for Wi-Fi internet's network on a
+# channel it can't use (radar, or not allowed here): hostapd and udhcpd stopped and the AP's address gone, so the
+# built-in radio is the client's alone; wireless-off says why, for Home. "back" brings it up again on its channel.
+stopped=
+while :; do
+  # Five bytes a request ("5745" and a newline, "stop" or "back"), however it is fed; a bad read waits a second, so it
+  # never spins.
+  r=$(head -c 5 <&3) || { sleep 1; continue; }
+  case $r in
+    stop)
+      [ -z "$stopped" ] || continue
+      if [ -n "$(iw dev wlan0 station dump 2>/dev/null)" ]; then log 'stop refused: a phone is on the hotspot'; continue; fi
+      hostapd_gone hostapd udhcpd
+      ip addr del 10.77.0.1/24 dev wlan0 2>/dev/null
+      rm -f "$rw/ap-ready"
+      put "$rw/wireless-off" 'paused: Wi-Fi network on a radar/blocked channel'
+      stopped=1
+      log 'hotspot stopped: Wi-Fi internet joins a network on a channel the hotspot cannot use (client-only)'
+      continue
+      ;;
+    back)
+      [ -n "$stopped" ] || continue
+      stopped=
+      rm -f "$rw/wireless-off"
+      err=$(ip addr add 10.77.0.1/24 dev wlan0 2>&1) || { log "ip addr add failed: $err"; ap_down 'no AP address'; }
+      chn=$(((cf - 5000) / 5))
+      widths
+      ladder || { chn=36; widths; ladder; } || ap_down 'no 5 GHz AP after client-only mode'
+      err=$(udhcpd "$etc/oneauto/udhcpd-ap.conf" 2>&1) || { log "udhcpd failed: $err"; ap_down 'no DHCP server'; }
+      err=$(iw dev wlan0 set power_save off 2>&1) || log "power save: $err"
+      put "$rw/ap-ready" "10.77.0.1 $cf $bssid" || ap_down 'ap-ready not written'
+      log 'hotspot back after client-only mode'
+      continue
+      ;;
+  esac
+  [ -z "$stopped" ] || { log "move to $r MHz refused: the hotspot is stopped (client-only)"; continue; }
+  case " $hot " in *" $r "*) ;; *) continue ;; esac
+  [ "$r" != "$cf" ] || continue
+  # pre2: a phone on it doesn't stop the move (OneAuto ended its session first, and calls it back once the hotspot is up
+  # again); the client's interface still beside the AP does: the helper removes it first (the Pi's firmware crashed with
+  # it kept around a restarting AP).
+  if [ -e "$sys/class/net/wlcli0" ]; then log "move to $r MHz refused: the client interface is still beside the hotspot"; continue; fi
+  s=$(chan "$r")
+  [ "$s" = usable ] || { log "move to $r MHz refused: $s"; continue; }
+  # M1 (security review 0.10.0): one move a minute at most: a helper gone wrong can't keep the hotspot restarting.
+  read -r up _ <"$proc/uptime"; up=${up%.*}
+  [ -z "$moved" ] || [ $((up - moved)) -ge 60 ] || { log "move to $r MHz refused: one a minute"; continue; }
+  if [ -n "$(iw dev wlan0 station dump 2>/dev/null)" ]; then
+    [ -z "$smoved" ] || [ $((up - smoved)) -ge 3600 ] || { log "move to $r MHz refused: a phone is on the hotspot (one such move an hour)"; continue; }
+    smoved=$up
+  fi
+  moved=$up
+  chn=$(((r - 5000) / 5))
+  log "hotspot moving to channel $chn (Wi-Fi internet's network)"
+  hostapd_gone hostapd
+  widths
+  if ! ladder; then
+    chn=36
+    widths
+    log 'back to channel 36'
+    ladder || ap_down 'no 5 GHz AP after a move'
+  fi
+  ch=$(iw dev wlan0 info 2>/dev/null | sed -n 's/^[[:space:]]*channel //p')
+  log "AP enabled $mhz MHz: channel $ch"
+  cf=${ch#*(} cf=${cf%% MHz*}
+  case $cf in [0-9][0-9][0-9][0-9]) ;; *) cf=$((5000 + chn * 5)) ;; esac
+  err=$(iw dev wlan0 set power_save off 2>&1) || log "power save: $err"
+  put "$rw/ap-ready" "10.77.0.1 $cf $bssid" || ap_down 'ap-ready not written'
+done

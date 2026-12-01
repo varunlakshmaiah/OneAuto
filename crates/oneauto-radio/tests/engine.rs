@@ -1,0 +1,180 @@
+//! The engine with the simulator's dongle: tyres as oneauto-sensors gave them, the hand-over's statuses, a retune
+//! inside the window, and everything off when OneAuto goes.
+
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
+
+use oneauto_radio::arbiter::Mode;
+use oneauto_radio::engine::{In, Out, spawn};
+use oneauto_radio::proto::{Cmd, Event};
+use oneauto_radio::sim::SimDongle;
+use oneauto_sensors::chan::Line;
+
+fn no_wait(_: Duration) {}
+
+/// The lines out until `until` matches one (or 10 s pass).
+fn until(out: &Receiver<Out>, what: &str, f: impl Fn(&Event) -> bool) -> Vec<Event> {
+    let end = Instant::now() + Duration::from_secs(10);
+    let mut seen = Vec::new();
+    while Instant::now() < end {
+        if let Ok(Out::Line(l)) = out.recv_timeout(Duration::from_millis(100)) {
+            let e = Event::decode(&l).unwrap_or_else(|| panic!("undecodable: {l}"));
+            let done = f(&e);
+            seen.push(e);
+            if done {
+                return seen;
+            }
+        }
+    }
+    panic!("no {what} in {seen:?}");
+}
+
+fn status(e: &Event, sensor: &str, state: &str) -> bool {
+    matches!(e, Event::Sensor(Line::Status { sensor: s, state: st, .. }) if s == sensor && st == state)
+}
+
+#[test]
+fn tyres_then_fm_then_a_retune_then_gone() {
+    let (tx, out) = spawn(SimDongle::new(false), Some(no_wait));
+    tx.send(In::Cmd(Cmd::Use { tyres: Some(false) })).unwrap();
+    let seen = until(&out, "a tyre line", |e| matches!(e, Event::Sensor(Line::Tpms { .. })));
+    assert!(seen.iter().any(|e| status(e, "radio", "switching")), "{seen:?}");
+    assert!(seen.iter().any(|e| status(e, "tpms", "detected")), "{seen:?}");
+    assert!(seen.iter().any(|e| status(e, "tpms", "data")), "{seen:?}");
+    assert!(seen.iter().any(|e| matches!(e, Event::Sensor(Line::Tpms { id, .. }) if id == "Toyota-1c2d3e4f")));
+    // The radio becomes the source and is heard: FM, in process.
+    tx.send(In::Cmd(Cmd::Source(Some(Mode::Fm { hz: 98_300_000 })))).unwrap();
+    tx.send(In::Cmd(Cmd::Audible(true))).unwrap();
+    let seen = until(&out, "a signal report", |e| matches!(e, Event::Signal { .. }));
+    assert!(seen.iter().any(|e| matches!(e, Event::Mode { name, hz: 98_300_000, .. } if name == "fm")), "{seen:?}");
+    assert!(seen.iter().any(|e| status(e, "tpms", "detected")), "the tyres say where the dongle went: {seen:?}");
+    // 100 kHz up: a retune, no switching.
+    tx.send(In::Cmd(Cmd::Source(Some(Mode::Fm { hz: 98_400_000 })))).unwrap();
+    let seen = until(&out, "the new mode", |e| matches!(e, Event::Mode { hz: 98_400_000, .. }));
+    assert!(!seen.iter().any(|e| status(e, "radio", "switching")), "a retune: {seen:?}");
+    // Paused: a gap, tyres again.
+    tx.send(In::Cmd(Cmd::Audible(false))).unwrap();
+    until(&out, "tyres at the gap", |e| matches!(e, Event::Mode { name, .. } if name == "tyres"));
+    // OneAuto goes: off.
+    tx.send(In::Gone).unwrap();
+    until(&out, "off", |e| status(e, "radio", "off"));
+}
+
+#[test]
+fn fm_plays_only_while_heard() {
+    let (tx, out) = spawn(SimDongle::new(false), Some(no_wait));
+    tx.send(In::Cmd(Cmd::Source(Some(Mode::Fm { hz: 98_300_000 })))).unwrap();
+    tx.send(In::Cmd(Cmd::Audible(true))).unwrap();
+    let end = Instant::now() + Duration::from_secs(10);
+    let mut frames = 0;
+    while frames < 48_000 && Instant::now() < end {
+        if let Ok(Out::Pcm(p)) = out.recv_timeout(Duration::from_millis(100)) {
+            frames += p.len() / 2;
+        }
+    }
+    assert!(frames >= 48_000, "a second of audio: {frames}");
+    tx.send(In::Cmd(Cmd::Check(oneauto_radio::arbiter::TyreCheck::Off))).unwrap();
+    tx.send(In::Cmd(Cmd::Audible(false))).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    while out.try_recv().is_ok() {}
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!std::iter::from_fn(|| out.try_recv().ok()).any(|o| matches!(o, Out::Pcm(_))), "paused: still tuned, silent");
+}
+
+#[test]
+fn detect_answers_for_the_tyres() {
+    let (tx, out) = spawn(SimDongle::new(false), Some(no_wait));
+    tx.send(In::Cmd(Cmd::Detect)).unwrap();
+    let seen = until(&out, "Detect's answer", |e| status(e, "tpms", "found"));
+    assert!(matches!(seen.last(), Some(Event::Sensor(Line::Status { text, .. })) if text == "simulated RTL-SDR; rtl_433 ready"));
+}
+
+#[test]
+fn a_scan_finds_the_band_and_a_seek_the_next_station() {
+    let (tx, out) = spawn(SimDongle::new(false), Some(no_wait));
+    tx.send(In::Cmd(Cmd::Source(Some(Mode::Fm { hz: 98_300_000 })))).unwrap();
+    tx.send(In::Cmd(Cmd::Audible(true))).unwrap();
+    tx.send(In::Cmd(Cmd::Scan)).unwrap();
+    let seen = until(&out, "the scan's end", |e| matches!(e, Event::Scanned(_)));
+    let found: Vec<u32> = seen.iter().filter_map(|e| if let Event::Found { hz, .. } = e { Some(*hz) } else { None }).collect();
+    assert_eq!(found, [91_100_000, 93_500_000, 98_300_000, 100_100_000, 102_600_000, 104_000_000], "{seen:?}");
+    assert!(matches!(seen.last(), Some(Event::Scanned(6))));
+    until(&out, "FM again", |e| matches!(e, Event::Mode { name, .. } if name == "fm"));
+    tx.send(In::Cmd(Cmd::Seek(true))).unwrap();
+    let seen = until(&out, "the seek's end", |e| matches!(e, Event::Scanned(_)));
+    assert!(seen.iter().any(|e| matches!(e, Event::Found { hz: 100_100_000, .. })), "{seen:?}");
+    until(&out, "tuned there", |e| matches!(e, Event::Mode { hz: 100_100_000, .. }));
+    tx.send(In::Cmd(Cmd::Source(Some(Mode::Fm { hz: 100_100_000 })))).unwrap();
+    tx.send(In::Cmd(Cmd::Seek(false))).unwrap();
+    let seen = until(&out, "the seek down", |e| matches!(e, Event::Scanned(_)));
+    assert!(seen.iter().any(|e| matches!(e, Event::Found { hz: 98_300_000, .. })), "{seen:?}");
+    // From the top of the band, up wraps to the bottom.
+    tx.send(In::Cmd(Cmd::Source(Some(Mode::Fm { hz: 107_900_000 })))).unwrap();
+    tx.send(In::Cmd(Cmd::Seek(true))).unwrap();
+    let seen = until(&out, "the wrapped seek", |e| matches!(e, Event::Scanned(_)));
+    assert!(seen.iter().any(|e| matches!(e, Event::Found { hz: 91_100_000, .. })), "{seen:?}");
+}
+
+#[test]
+fn medium_wave_plays_and_a_scan_finds_it() {
+    let (tx, out) = spawn(SimDongle::new(false), Some(no_wait));
+    tx.send(In::Cmd(Cmd::Source(Some(Mode::Am { hz: 1_035_000 })))).unwrap();
+    tx.send(In::Cmd(Cmd::Audible(true))).unwrap();
+    let seen = until(&out, "a carrier", |e| matches!(e, Event::Signal { hz: 1_035_000, snr, .. } if *snr > 15.0));
+    assert!(seen.iter().any(|e| matches!(e, Event::Mode { name, .. } if name == "am")));
+    tx.send(In::Cmd(Cmd::Scan)).unwrap();
+    let seen = until(&out, "the scan's end", |e| matches!(e, Event::Scanned(_)));
+    let found: Vec<u32> = seen.iter().filter_map(|e| if let Event::Found { hz, .. } = e { Some(*hz) } else { None }).collect();
+    assert_eq!(found, [648_000, 1_035_000], "{seen:?}");
+    // Shortwave: the 31 m band's station, on its 5 kHz raster.
+    tx.send(In::Cmd(Cmd::Source(Some(Mode::Am { hz: 9_650_000 })))).unwrap();
+    tx.send(In::Cmd(Cmd::Scan)).unwrap();
+    let seen = until(&out, "the 31 m scan", |e| matches!(e, Event::Scanned(_)));
+    assert!(seen.iter().any(|e| matches!(e, Event::Found { hz: 9_870_000, .. })), "{seen:?}");
+}
+
+#[test]
+fn the_spectrum_view_and_the_calibration() {
+    let (tx, out) = spawn(SimDongle::new(false), Some(no_wait));
+    tx.send(In::Cmd(Cmd::View(Some(Mode::Spectrum { hz: 98_000_000 })))).unwrap();
+    let seen = until(&out, "a spectrum row", |e| matches!(e, Event::Spectrum { .. }));
+    let Some(Event::Spectrum { hz, span, bins }) = seen.last() else { unreachable!() };
+    assert_eq!((*hz, *span, bins.len()), (98_000_000, 2_400_000, 128));
+    // 98.3 MHz: a quarter of the rate (300 kHz) above the centre is bin 64 + 16.
+    let peak = (0..128).max_by_key(|&i| bins[i]).unwrap();
+    assert!((79..=81).contains(&peak), "the station's bin: {peak}");
+    tx.send(In::Cmd(Cmd::View(None))).unwrap();
+    tx.send(In::Cmd(Cmd::Calibrate)).unwrap();
+    let seen = until(&out, "the frequency correction", |e| matches!(e, Event::Cal { what, .. } if what == "ppm"));
+    let noise = seen.iter().filter(|e| matches!(e, Event::Noise { mhz, .. } if *mhz != 98)).count();
+    assert_eq!(noise, 26, "80 to 1100 MHz every 40 MHz (the FM windows only look for the station)");
+    let steps: Vec<(f32, f32)> = seen.iter().filter_map(|e| if let Event::Cal { what, value, score } = e { (what == "fm" && *score < 900.0).then_some((*value, *score)) } else { None }).collect();
+    assert!(steps.len() >= 8, "about 3 dB steps: {steps:?}");
+    let best = seen.iter().find_map(|e| if let Event::Cal { what, value, score } = e { (what == "fm" && *score >= 900.0).then_some(*value) } else { None }).unwrap();
+    let (lo, hi) = (steps.first().unwrap().1, steps.iter().map(|s| s.1).fold(f32::MIN, f32::max));
+    assert!(hi > lo + 3.0 && best > 10.0 && best < 49.0, "the best gain is neither end: {best} {steps:?}");
+    assert!(matches!(seen.last(), Some(Event::Cal { value, .. }) if value.abs() <= 2.0), "the simulator is on frequency: {:?}", seen.last());
+}
+
+#[test]
+fn the_layers_bring_aircraft_and_vessels() {
+    let (tx, out) = spawn(SimDongle::new(false), Some(no_wait));
+    tx.send(In::Cmd(Cmd::Layers { aircraft: false, ships: true })).unwrap();
+    let seen = until(&out, "a vessel", |e| matches!(e, Event::Target(t) if t.id == "419000456"));
+    assert!(seen.iter().any(|e| matches!(e, Event::Mode { name, .. } if name == "ships")));
+    tx.send(In::Cmd(Cmd::Layers { aircraft: true, ships: false })).unwrap();
+    let seen = until(&out, "an aircraft", |e| matches!(e, Event::Target(t) if t.id == "800abc"));
+    assert!(seen.iter().any(|e| matches!(e, Event::Mode { name, .. } if name == "aircraft")));
+}
+
+/// DRM's stub: the mode tunes (a medium-wave frequency, the narrow rate) and reports the signal, saying it is not
+/// decoded.
+#[test]
+fn drm_is_a_stub_that_says_so() {
+    let (tx, out) = spawn(SimDongle::new(false), Some(no_wait));
+    tx.send(In::Cmd(Cmd::Source(Some(Mode::Drm { hz: 1_035_000 })))).unwrap();
+    tx.send(In::Cmd(Cmd::Audible(true))).unwrap();
+    let seen = until(&out, "a signal report", |e| matches!(e, Event::Signal { hz: 1_035_000, .. }));
+    assert!(seen.iter().any(|e| matches!(e, Event::Mode { name, note, .. } if name == "drm" && note == oneauto_radio::arbiter::DRM_NOTE)), "{seen:?}");
+    assert!(!std::iter::from_fn(|| out.try_recv().ok()).any(|o| matches!(o, Out::Pcm(_))), "no audio");
+}

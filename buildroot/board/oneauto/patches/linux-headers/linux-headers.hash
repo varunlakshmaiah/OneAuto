@@ -1,0 +1,6 @@
+# Locally computed: the kernel tarball; the toolchain's headers are the kernel's own (BR2_KERNEL_HEADERS_AS_KERNEL).
+sha256  6c58de91ade97d7cd9176e408f05c9d134cda64dba95a87b7af976bf26c0c0bd  linux-cff533aec2fa601846766b32ff57204e0a61bed7.tar.gz
+# The pinned tree's licence files (legal-info); its LICENSES/preferred/GPL-2.0 is newer than Buildroot's stock hash.
+sha256  fb5a425bd3b3cd6071a3a9aff9909a859e7c1158d54d32e07658398cd67eb6a0  COPYING
+sha256  8780e78a1a737e127f25a65f6d95269bffd36158dc261114de7859b490bfc5aa  LICENSES/preferred/GPL-2.0
+sha256  8e378ab93586eb55135d3bc119cce787f7324f48394777d00c34fa3d0be3303f  LICENSES/exceptions/Linux-syscall-note

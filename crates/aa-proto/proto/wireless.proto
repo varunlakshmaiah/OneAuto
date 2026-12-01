@@ -1,0 +1,64 @@
+syntax = "proto2";
+package oneauto.aa;
+
+import "control.proto";
+
+// WPP on the AA RFCOMM link (docs/protocol/wireless.md section 4). Enums are plain int32 so unknown and negative values pass through.
+message WifiEndpoint {
+  optional string ip = 1;
+  optional int32 port = 2;
+}
+
+message WifiVersionRequest {
+  optional int32 major = 1;
+  optional int32 minor = 2;
+  optional int32 supported_channel_type = 3;
+  repeated int32 supported_channel_frequencies_mhz = 4;
+  optional CarInfo car_info = 5;
+  optional WifiEndpoint endpoint = 6;
+}
+
+message MobileDeviceIdentity {
+  optional string mobile_device_id = 1;
+  optional string connectivity_lifetime_id = 2;
+  optional string bluetooth_name = 3;
+  optional string bluetooth_address = 4;
+}
+
+message WifiVersionResponse {
+  optional int32 major = 1;
+  optional int32 minor = 2;
+  optional string device_serial = 3;
+  optional int32 status = 4;
+  optional int32 selected_channel_type = 5;
+  optional MobileDeviceIdentity mobile_device_identity = 6;
+  optional bytes setup_token = 7;
+}
+
+message WifiStartRequest {
+  optional string ip_address = 1;
+  optional int32 port = 2;
+  optional int32 reason = 3; // 0 user, 1 auto launch, 2 automatic restart
+}
+
+message WifiStartResponse {
+  optional string ip_address = 1;
+  optional int32 port = 2;
+  optional int32 status = 3;
+}
+
+message WifiInfoResponse {
+  optional string ssid = 1;
+  optional string password = 2;
+  optional string bssid = 3;
+  optional int32 security_mode = 4; // 8 WPA2 personal, 40 WPA2/WPA3
+  optional int32 access_point_type = 5; // 0 static, 1 dynamic
+}
+
+message WifiConnectStatus {
+  optional int32 status = 1;
+  optional string error_message_hint = 2;
+}
+
+// Ping and pong bodies are echoed raw; no fields are interpreted.
+message WifiPing {}

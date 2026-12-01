@@ -1,0 +1,17 @@
+[package]
+name = "oneauto-camera"
+description = "OneAuto's reverse camera: its settings, when it shows, the guide lines, the capture devices, and the GStreamer capture"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Tier 3: nothing here runs until reverse is first selected, the Camera tile is opened or a camera is added.
+# The capture is GStreamer's v4l2src in OneAuto's process, as the local video's decoders are (the frames go to the
+# display thread's KMS video plane through the same software-frame path); the device list is read from sysfs alone.
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+log = "0.4"
+gstreamer = "0.25"
+gstreamer-app = "0.25"

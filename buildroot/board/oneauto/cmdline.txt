@@ -1,0 +1,1 @@
+root=PARTUUID=0ea0be4b-06 rootfstype=squashfs ro rootwait panic=5 quiet loglevel=0 sysctl.kernel.kptr_restrict=2 sysctl.kernel.dmesg_restrict=1 sysctl.kernel.unprivileged_bpf_disabled=1 sysctl.kernel.perf_event_paranoid=2 sysctl.kernel.io_uring_disabled=2 sysctl.fs.protected_symlinks=1 sysctl.fs.protected_hardlinks=1 sysctl.fs.protected_fifos=2 sysctl.fs.protected_regular=2

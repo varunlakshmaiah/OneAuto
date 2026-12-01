@@ -1,0 +1,185 @@
+// The UI's shared types, re-exported by app.slint for Rust.
+
+export enum Screen { splash, home, settings, diagnostics, projection, media, browse, now-playing, queue,
+    // w2-ui-shell: the phone and vehicle pages, and Android Auto's connect flow (choose, then wired or wireless).
+    phone, vehicle, connect, connect-wired, connect-wireless,
+    // R114: the Apps page (the registry's launcher), and the Drive page (opened from Vehicle).
+    apps, drive,
+    // Local video (R163, Task 20): full screen and transparent over the video plane, as the projection is.
+    video,
+    // w1-dsp: Settings › Sound's DSP pages.
+    equaliser, speakers,
+    // The library (Task 23): its tabs, an artist, an album, search.
+    library,
+    // O-14: Settings › Vehicle › Controls.
+    controls,
+    // O-18: Settings › System › About.
+    about,
+    // N-1: Settings › Phone and wireless › Network (Wi-Fi internet).
+    network,
+    // N-2: Software update (About's "Check for update").
+    software-update,
+    devices,
+    // f-install: the reverse camera, full screen and transparent over the video plane (ui/camera.slint).
+    camera,
+    // f-install: the touch calibration's four crosses, full screen (ui/screen.slint).
+    touch-cal,
+    // f-mesh: the Messages page (the off-grid mesh messenger).
+    messages,
+    // f-maps: the Map page (map-class).
+    map,
+    // f-radio: Media › Radio (ui/radio.rs), and its tools (the spectrum, the calibration).
+    radio, radio-tools,
+    // f-radio: Apps › Emergency (ui/radio.rs).
+    emergency }
+
+// R114: how a page sits in the shell (ui::page_kind). normal: the status bar above it and the bottom bar under it;
+// tall: no bottom bar (Apps, Settings); map: the rail collapses to its icons and the page takes the rest of the
+// screen, no status bar or bottom bar (f-maps: the Map page).
+export enum PageKind { normal, tall, map }
+
+// What a click or Enter pressed, or the setting a step changes; `none` is no keyboard focus.
+export enum ButtonId { none, android-auto, settings, diagnostics, back, display-mode, tier, dpi, volume, night, bench, audio-out, wireless, country, pair-phone, pair-confirm, pair-cancel,
+    media, play-all, now-playing, queue, shuffle, prev, play-pause, next, repeat,
+    // A row of the media lists has the focus: `focused-row` says which.
+    row,
+    // w2-ui-shell: the theme row; Home's cards; the connect flow; the rail; the bottom bar.
+    theme, connect, connect-wired, connect-wireless, phone, vehicle,
+    rail-home, rail-auto, rail-media, rail-phone, rail-pinned, rail-apps, voice,
+    vol-down, vol-up, day-night, mute,
+    // The Vehicle page (OBD-II): its buttons, and the trouble codes panel's.
+    codes, log, reset-trip, connect-at-start, read-codes, clear-codes, codes-back,
+    // R114: the Music app's tile; the Vehicle page's Drive button; Settings' categories, its new rows and its links.
+    music, drive, cat-display, cat-sound, cat-phone, cat-media, cat-vehicle, cat-system,
+    bright-day, bright-night, grace, shutdown, time-zone, pinned, sources,
+    // Now Playing's seek bar, as a knob stop: Left and Right seek ten seconds.
+    seek,
+    // The Video screen's controls (R163, Task 20).
+    seek-back, seek-forward, audio-track, subtitles, start-over,
+    // The pairing panel's Cancel while it waits for a phone: closes the window.
+    pair-close,
+    // Previous, play/pause and next on Home's Now Playing card and in the bottom bar.
+    card-prev, card-play, card-next, bar-prev, bar-play, bar-next,
+    // Settings' link to the paired phones (the Phone page's rows are `row` stops: two a phone); Home's Connect for a
+    // paired phone on Bluetooth.
+    phones, connect-nearby,
+    // Settings › Phone and wireless: what follows unplugging the cable.
+    after-unplug,
+    // Settings › Phone and wireless: when the hotspot password changes (security audit M1).
+    hotspot,
+    // b2-split: the side's Full key (the projection on the whole screen again), and the layout's settings row.
+    aa-full, aa-layout,
+    // w1-sys: Settings › Display's backlight output.
+    backlight,
+    // w1-dsp: Settings › Sound's rows (the DSP on or off, its two pages, loudness), and the Equaliser's preset row,
+    // Save and Delete. The pages' sliders are `row` stops: `focused-row` says which.
+    dsp, equaliser, speakers, loudness, preset, save-preset, delete-preset,
+    // pre2: Settings › Sound › Output and microphone: the output's card, the microphone's, the output's profile, and
+    // the External DSP profile's start-up volume and ceiling.
+    out-card, mic-card, out-profile, vol-start, vol-max,
+    // The library's tabs and Search (Task 23, 25), the queue's Save (R161), the text field the keyboard types into.
+    library, artists, albums, songs, videos, search, save, entry,
+    // R161: the library's Playlists tab.
+    playlists,
+    // w1-calls: the incoming-call panel, the call card, the keypad, the Phone page's tabs and the recents' lists.
+    call-answer, call-reject, call-end, call-mute, call-keypad, call-to-phone, call-dial,
+    key-1, key-2, key-3, key-4, key-5, key-6, key-7, key-8, key-9, key-star, key-0, key-hash, key-del,
+    tab-phones, tab-keypad, tab-recents, rec-missed, rec-received, rec-dialled,
+    // fx-dsp: the Equaliser's Presets, Reset and Advanced; the advanced view's band (and its steps), filter type and
+    // 0 dB; Rename; the reset panels' choices; a panel's Cancel.
+    eq-presets, dsp-reset, eq-advanced, eq-band, eq-prev, eq-next, eq-type, eq-zero, rename-preset,
+    reset-flat, reset-default, reset-levels, reset-distances, reset-crossovers, reset-all, panel-cancel,
+    // O-1: Settings › System's Restart and Power off (each asks first).
+    restart, power-off,
+    // O-14: Settings › Vehicle's link to the Controls page.
+    controls,
+    // O-18: Settings › System's About.
+    about,
+    // N-1: Settings › Phone and wireless' link to the Network page; its Wi-Fi internet switch; a saved network's
+    // Connect and Forget; a panel's Cancel; a hidden network's security (open, WPA2; WPA3 later).
+    network, net-switch, net-connect, net-forget, net-cancel, net-open, net-wpa2,
+    // N-2: what opens the Software update page (About's "Check for update"), and the page's action and its "Check
+    // when online".
+    software-update, update-action, update-auto,
+    // drive: the Drive page's view switch, Track day's Mark here, the takeover's Acknowledge; the Sensors view's IMU
+    // calibration, forward axis, tyre radio and four corners; Settings › Vehicle › Drive displays and its rows.
+    drive-prev, drive-next, lap-mark, alert-ack, imu-cal, imu-axis, devices, messages, dev-action, tyre-fl, tyre-fr, tyre-rl, tyre-rr,
+    drive-displays, drive-demo, alert-coolant, alert-battery, alert-tyre, test-alert, drive-sensors,
+    // f-install: the Camera app's tile (the reverse camera's picture, by hand).
+    camera,
+    // f-install: a new display mode's Keep and Go back; About's support bundle.
+    mode-keep, mode-revert, support-bundle,
+    // f-maps: the Map app's tile; the Map page's keys: north-up or heading-up, zoom, follow, the knob's pan (Move), Mark
+    // here, Places, GPX export, the four layers, and the detail panel's Close, Set as home and Delete.
+    map, map-north, map-zoom-in, map-zoom-out, map-follow, map-move, map-mark, map-places, map-gpx,
+    map-aircraft, map-vessels, map-mesh, map-track, map-close, map-home, map-delete,
+    // f-radio: the Radio page's band, scan, seek, play and save; its list's switch and edit mode, and the editing.
+    radio-band, radio-scan, radio-seek-down, radio-play, radio-seek-up, radio-save, radio-list, radio-edit,
+    radio-rename, radio-up, radio-down, radio-delete, radio-done,
+    // f-radio: Radio › Tools: its opening, the spectrum moved and tuned, the calibration and its saving.
+    radio-tools, spec-down, spec-up, spec-tune, radio-cal, radio-cal-save,
+    // f-radio: live radio back 15 s, back to now, and "record this".
+    radio-rewind, radio-live, radio-record,
+    // f-radio: Apps › Emergency: its app tile, the channel scan, the squelch, the previous and next channel, Save, and
+    // the licence question's two answers.
+    open-emergency, emer-scan, emer-squelch, emer-prev, emer-next, emer-save, emer-agree, emer-cancel }
+
+// w1-dsp: a slider of the DSP pages: its caption ("1k", "Level"), its value as shown ("+3.0 dB"), where the value
+// sits (0 at the bottom or left, 1 at the top or right), and whether the knob holds it (pushed: a turn changes it).
+export struct DspSlider { caption: string, value: string, pos: float, held: bool }
+
+// fx-dsp: a choice of a DSP page's panel (Presets, Reset): its button, its label and what it does.
+export struct DspChoice { id: ButtonId, label: string, note: string }
+
+// fx-dsp: a column of the Equaliser's response curve, as fractions of the graph's height from its foot: the line's
+// span across the column (`lo` to `hi`) and the value the fill reaches from 0 dB.
+export struct DspCol { lo: float, hi: float, fill: float }
+
+// One setting on the settings page (R39): its name and value, and when a change takes effect. A `link` row opens
+// a page (Pair phone, Music sources, Diagnostics) instead of stepping a value. fx-dsp (O-9): a `disabled` row is
+// dimmed and takes no step (Loudness while sound processing is off); its note says why.
+export struct SettingRow { id: ButtonId, text: string, note: string, numeric: bool, link: bool, disabled: bool }
+
+// One Vehicle tile: the value as text ("n/a" where the car has none), the bar's fill (0 to 1), and whether it is current.
+export struct Gauge { name: string, value: string, unit: string, fill: float, fresh: bool }
+
+// R114: a tile of the Apps page, from the app registry (ui::apps): the button that opens it, its name and icon.
+export struct AppTile { id: ButtonId, name: string, icon: image }
+
+// R114: a card of Home's bottom row, from the registry. O-19, compact: its `icon` and headline `value`, a `line` of
+// state, and the essentials at its right: `note` (the phone's battery; `ok`: not low) and `bars`, signal bars 0 to 5
+// (the phone's hands-free signal), -1 for none. The `title` names it (not drawn).
+export struct HomeCard { id: ButtonId, title: string, note: string, ok: bool, value: string, line: string, bars: int, icon: image }
+
+// A paired phone on the Phone page: its name; its status (Bluetooth connected, Android Auto · wireless, Connecting...,
+// Couldn't connect..., Forget this phone?) in the calm colour or the warning one; its first button's label (Connect,
+// Open, or Forget while asking); and whether its Forget is asking.
+export struct PairedPhone { name: string, status: string, ok: bool, action: string, armed: bool, music: string }
+
+// R114: a status bar slot (GPS, radio, vehicle data, an active call): shown only while its feature is there.
+export struct StatusSlot { icon: image, text: string, ok: bool }
+
+// Round 2 (F): one lane of the next turn: its arrow, lit where the route goes.
+export struct NavLane { icon: image, on: bool }
+
+// w1-calls: one entry of the phone's call history: the name the phone gave (else the number), and the number under it
+// when a name shows.
+export struct RecentRow { name: string, number: string }
+
+// N-1: a network on the Network page: its name, a line (band, Saved, Connected, why it can't be joined), signal bars
+// (0 to 4; -1 none: not in range, or the hidden network's entry), a lock for a secured one, joined now, and a warning.
+export struct NetRow { name: string, note: string, bars: int, lock: bool, connected: bool, warn: bool }
+
+// drive: a Drive view's tile: label and tag (a stale value's age, "Substitute"), the value and unit, a foot line, a
+// bar's fill (0 to 1; below 0: none). kind 0 normal, 1 a substitute, 2 stale, 3 caution, 4 critical, 5 the tyres.
+export struct DriveTile { label: string, tag: string, value: string, unit: string, foot: string, fill: float, kind: int }
+
+// drive: a tyre's corner: its pressure, a word (cold, low, its age), and its state: 0 fine, 1 cold, 2 low (caution),
+// 3 puncture (critical), 4 stale, 5 no signal.
+export struct TyreCell { value: string, note: string, kind: int }
+
+// drive: a figure of a view's strip.
+export struct DriveFig { label: string, value: string }
+
+// drive: a sensor's line on the Sensors view: 0 absent, 1 detected, 2 data arriving.
+export struct SensorRow { name: string, state: int, text: string }

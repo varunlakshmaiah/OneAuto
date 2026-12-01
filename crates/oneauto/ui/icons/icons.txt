@@ -1,0 +1,126 @@
+# OneAuto's icons: original drawings on a 24-unit grid (y down), rasterised by build.rs (ui/icons/raster.rs)
+# into alpha masks at three scales of the base size, and tinted in the UI with the theme's colours.
+#
+#   name SIZE: primitive ; primitive ...     SIZE is the base size in pixels at 480 lines (WxH for a non-square
+#   name SIZE = other [mirror]               one: its grid is 24 wide). `other`'s shapes at this size, "mirror"
+#                                            flipped left to right. Slint scales images nearest-neighbour, so
+#                                            each icon is drawn at the size it is shown.
+#
+# Primitives (a leading "-" cuts the shape out of what came before):
+#   w N              stroke width for the strokes after it (default 2)
+#   p x,y x,y ...    open polyline, round caps and joins      z x,y ...  closed polyline
+#   f x,y x,y ...    filled polygon                           c x,y r    circle        d x,y r  disc
+#   a x,y r a0 a1    arc, degrees clockwise from +x           r x,y w,h rad  rounded rectangle, b x,y w,h rad filled
+
+# The rail.
+home 28: z 3,11 12,3.5 21,11 21,20.5 14.5,20.5 14.5,14.5 9.5,14.5 9.5,20.5 3,20.5
+auto 28: r 2.5,3.5 19,13.5 2.5 ; p 8.5,21 15.5,21 ; p 12,17 12,21 ; b 6,6.5 5.5,8 1.2 ; w 1.8 ; a 12.5,10.5 3 -60 60 ; a 12.5,10.5 6 -50 50
+media 28: d 7,17.5 3 ; d 17,15.5 3 ; p 9.6,17.5 9.6,5.5 19.6,3.5 19.6,15.5 ; p 9.6,9 19.6,7
+phone 28: r 6.5,2.5 11,19 2.5 ; p 10.5,18 13.5,18
+vehicle 28: p 5.6,10.5 7.3,6 16.7,6 18.4,10.5 ; r 3,10.5 18,6.5 2 ; b 4.6,16 3.6,3.6 1 ; b 15.8,16 3.6,3.6 1 ; d 7,13.7 1.3 ; d 17,13.7 1.3
+settings 28: c 12,12 3 ; c 12,12 6.8 ; w 3.2 ; p 12,2.4 12,4.4 ; p 12,19.6 12,21.6 ; p 2.4,12 4.4,12 ; p 19.6,12 21.6,12 ; p 5.2,5.2 6.6,6.6 ; p 17.4,17.4 18.8,18.8 ; p 5.2,18.8 6.6,17.4 ; p 17.4,6.6 18.8,5.2
+voice 28: r 9,2.5 6,11.5 3 ; a 12,11 7 0 180 ; p 12,18 12,21.5 ; p 8.5,21.5 15.5,21.5
+apps 28: r 3,3 7.5,7.5 1.6 ; r 13.5,3 7.5,7.5 1.6 ; r 3,13.5 7.5,7.5 1.6 ; r 13.5,13.5 7.5,7.5 1.6
+
+# The status bar.
+usb 20: w 1.8 ; p 12,4.5 12,19 ; f 12,1.6 14.8,5.8 9.2,5.8 ; p 12,15.5 7,12 7,9.5 ; d 7,8.2 1.9 ; p 12,13.5 17,10.5 17,8.5 ; b 15.2,5.6 3.6,3.6 0.4 ; d 12,20 2.2
+wireless 20: d 12,12 2.2 ; a 12,12 5.5 140 220 ; a 12,12 5.5 -40 40 ; a 12,12 9.5 145 215 ; a 12,12 9.5 -35 35
+bluetooth 20: w 1.9 ; p 6.5,7.5 17,16.5 12,21 12,3 17,7.5 6.5,16.5
+wifi 20: d 12,19.5 1.9 ; a 12,19.5 5.5 225 315 ; a 12,19.5 10 228 312 ; a 12,19.5 14.5 232 308
+# N-1: Wi-Fi internet's client link (a globe, apart from the hotspot's Wi-Fi), and a secured network's lock.
+globe 20: c 12,12 8.5 ; w 1.6 ; p 3.5,12 20.5,12 ; p 5,7.5 19,7.5 ; p 5,16.5 19,16.5 ; a 4,12 10 -50 50 ; a 20,12 10 130 230
+lock 18: r 5,10.5 14,10 2 ; a 12,10.5 4.5 180 360 ; d 12,15.5 1.6
+speaker 22: f 3,9 7.5,9 12.5,4.5 12.5,19.5 7.5,15 3,15 ; a 13,12 4.2 -50 50 ; a 13,12 8 -50 50
+
+# The bottom bar.
+minus 24: w 2.4 ; p 6,12 18,12
+plus 24: w 2.4 ; p 6,12 18,12 ; p 12,6 12,18
+mute 24: f 3,9 7.5,9 12.5,4.5 12.5,19.5 7.5,15 3,15 ; w 2.2 ; p 15.5,9 21,15 ; p 21,9 15.5,15
+sun 24: c 12,12 4.2 ; p 12,2.2 12,4.6 ; p 12,19.4 12,21.8 ; p 2.2,12 4.6,12 ; p 19.4,12 21.8,12 ; p 5.1,5.1 6.8,6.8 ; p 17.2,17.2 18.9,18.9 ; p 5.1,18.9 6.8,17.2 ; p 17.2,6.8 18.9,5.1
+moon 24: d 11,12.5 8.5 ; -d 16,8.2 7.2
+
+# Next turn: drawn bold.
+turn-right 64: w 2.8 ; p 7,21.5 7,13 ; a 11.5,13 4.5 180 270 ; p 11.5,8.5 15,8.5 ; f 14.5,3.6 21,8.5 14.5,13.4
+turn-left 64 = turn-right mirror
+slight-right 64: w 2.8 ; p 8,21.5 8,14.5 15.4,7.1 ; f 19.2,3.3 17.3,10.1 12.4,5.2
+slight-left 64 = slight-right mirror
+sharp-right 64: w 2.8 ; p 8,21.5 8,9 14.4,15.4 ; f 17.8,18.8 11,17 15.6,12.4
+sharp-left 64 = sharp-right mirror
+uturn-left 64: w 2.8 ; p 16,21.5 16,10 ; a 12,10 4 180 360 ; p 8,10 8,14.5 ; f 3.8,13.8 12.2,13.8 8,19.8
+uturn-right 64 = uturn-left mirror
+straight 64: w 2.8 ; p 12,21.5 12,7.5 ; f 12,2.2 17.4,8.8 6.6,8.8
+roundabout 64: w 2.6 ; p 12,21.5 12,16 ; a 12,11 5 90 318 ; p 15.7,7.7 17.4,6 ; f 21,2 19.8,8.2 14.8,3.2
+flag 64: w 2.4 ; p 6,21.5 6,3 ; f 6,3.2 19,3.2 15.6,8 19,12.8 6,12.8
+compass 64: c 12,12 9.5 ; f 16.2,7.8 13.3,13.3 7.8,16.2 10.7,10.7
+# The lanes and the step after the next turn: the same arrows, small.
+lane-straight 24 = straight
+lane-slight-right 24 = slight-right
+lane-slight-left 24 = slight-right mirror
+lane-turn-right 24 = turn-right
+lane-turn-left 24 = turn-right mirror
+lane-sharp-right 24 = sharp-right
+lane-sharp-left 24 = sharp-right mirror
+lane-uturn-left 24 = uturn-left
+lane-uturn-right 24 = uturn-left mirror
+lane-roundabout 24 = roundabout
+lane-flag 24 = flag
+
+# Media and the rest.
+play 28: f 7,4 20,12 7,20
+pause 28: b 6,4.5 4,15 1 ; b 14,4.5 4,15 1
+prev 28: b 5,5 2.6,14 0.8 ; f 19,5 19,19 8.5,12
+next 28 = prev mirror
+shuffle 28: p 3,7 7,7 15,17 18.5,17 ; p 3,17 7,17 9.4,14 ; p 12.6,10 15,7 18.5,7 ; f 18,3.6 22,7 18,10.4 ; f 18,13.6 22,17 18,20.4
+repeat 28: p 4,11.5 4,9 6.5,6.5 18.5,6.5 ; p 20,12.5 20,15 17.5,17.5 5.5,17.5 ; f 17.5,3 21.5,6.5 17.5,10 ; f 6.5,14 2.5,17.5 6.5,21
+queue 28: p 3,6 21,6 ; p 3,11.5 16,11.5 ; p 3,17 11,17 ; f 15,13.8 21.5,17.5 15,21.2
+back 28: w 2.6 ; p 15,4.5 7.5,12 15,19.5
+chevron 28 = back mirror
+# b2-split: full screen, the projection on the whole screen (the shell's Full keys).
+expand 28: w 2.4 ; p 4,9.5 4,4 9.5,4 ; p 14.5,4 20,4 20,9.5 ; p 20,14.5 20,20 14.5,20 ; p 9.5,20 4,20 4,14.5
+folder 28: z 3,6.5 9.5,6.5 11.5,8.5 21,8.5 21,19 3,19
+check 28: w 2.6 ; p 4.5,12.5 9.5,17.5 19.5,6.5
+cable 28: b 8.5,2 7,9.5 1.4 ; -b 10.2,3.4 1.4,3.4 0.4 ; -b 12.4,3.4 1.4,3.4 0.4 ; w 2.4 ; p 12,11 12,16 9,19 9,22
+camera 28: r 2.5,7 19,13 2.5 ; p 8,7 9.5,4.5 14.5,4.5 16,7 ; c 12,13.5 3.5
+gauge 28: w 2.2 ; a 12,14 9 150 390 ; p 12,14 16.5,8.6 ; d 12,14 1.9
+gauge-s 20 = gauge
+warn 28: z 12,3 22,20.5 2,20.5 ; p 12,9.2 12,14 ; d 12,17.2 1.3
+
+# The same, larger, where they are shown large.
+auto-l 64 = auto
+media-l 56 = media
+phone-l 56 = phone
+voice-l 48 = voice
+bluetooth-l 40 = bluetooth
+wireless-l 40 = wireless
+cable-l 40 = cable
+check-s 20 = check
+
+# Shapes: a Race panel's chamfer (tinted in the colour behind it) and a shift light.
+cut-tl 16: f 0,0 24,0 0,24
+cut-br 16: f 24,0 24,24 0,24
+led 30x10: f 4.5,0 24,0 19.5,8 0,8
+led-s 16x6: f 4.5,0 24,0 19.5,9 0,9
+# w1-calls: a handset, for Answer, Call and End.
+call 28: w 3.4 ; p 7,4.6 4.8,7.6 5.6,11.6 8.6,15.6 12.6,18.8 16.6,19.4 19.4,17 ; d 7.6,5 2.9 ; d 19,16.4 2.9
+# O-11: Media's tiles (the sources, a source's ways in) at 40 px, and the search field's glyph.
+tile-auto 40 = auto
+tile-card 40: z 6.5,2.5 14.5,2.5 18.5,6.5 18.5,21.5 6.5,21.5 ; w 1.6 ; p 9.5,5.5 9.5,8.5 ; p 12,5.5 12,8.5 ; p 14.5,7 14.5,8.5
+tile-usb 40 = usb
+tile-warn 40 = warn
+tile-artist 40: c 12,8.2 4.2 ; p 4,21 4,19 7.5,15 16.5,15 20,19 20,21
+tile-album 40: c 12,12 9 ; c 12,12 2.6
+tile-song 40 = media
+tile-video 40: r 2.5,5 19,14 2 ; f 10,8.6 15.6,12 10,15.4
+tile-playlist 40 = queue
+tile-folder 40 = folder
+# f-radio: the Radio tile: a set with its dial, its grille and its aerial.
+tile-radio 40: r 2.5,9 19,12 2 ; c 8,15 3 ; p 14,12.5 18.5,12.5 ; p 14,15 18.5,15 ; p 14,17.5 18.5,17.5 ; p 6,9 17,3.5
+search 24: c 10.5,10.5 6 ; w 2.6 ; p 15,15 20.5,20.5
+
+# f-maps: the Map app; follow (centre on the car); the knob's pan; north-up and heading-up; mark here.
+map 28: z 3,6 9,3.5 15,6 21,3.5 21,18 15,20.5 9,18 3,20.5 ; p 9,3.5 9,18 ; p 15,6 15,20.5
+locate 28: c 12,12 6.5 ; d 12,12 2.2 ; p 12,2 12,5.5 ; p 12,18.5 12,22 ; p 2,12 5.5,12 ; p 18.5,12 22,12
+move 28: p 12,3 12,21 ; p 3,12 21,12 ; p 9,6 12,3 15,6 ; p 9,18 12,21 15,18 ; p 6,9 3,12 6,15 ; p 18,9 21,12 18,15
+north 28: f 12,2.5 16,9.5 8,9.5 ; w 2.2 ; p 8,21 8,12.5 16,21 16,12.5
+heading 28: c 12,12 9.5 ; f 12,5.5 16.5,16.5 12,14 7.5,16.5
+pin 28: a 12,9.5 6 140 400 ; p 7.4,13.4 12,21 16.6,13.4 ; d 12,9.5 2
