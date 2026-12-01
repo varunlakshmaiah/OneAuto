@@ -53,7 +53,7 @@ gstreamer-allocators = "0.25"
 drm = "0.15"
 # termios for the USB serial adapters, process and thread for the OBD thread's nice value.
 rustix = { version = "1", features = ["event", "fs", "time", "termios", "process", "thread"] }
-alsa = "0.9"
+alsa = "0.10"
 # MIT/Apache; the library's tag reader (R156). Default features: 0.25.5 does not build without them.
 lofty = "0.25"
 # MIT/Apache/Zlib; album art's JPEGs (Task 24), pure Rust: no SIMD features, so none of its unsafe code is built.
