@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 292 64" width="438" height="96" role="img" aria-label="OneAuto">
+<rect x="0" y="4" width="56" height="56" rx="14" fill="#FFB020"/>
+<g fill="none" stroke="#14161A" stroke-width="5" stroke-linecap="round"><path d="M17.4 44.6A15 15 0 1 1 38.6 44.6"/><path d="M28 34L36.5 25.5"/></g>
+<circle cx="28" cy="34" r="4" fill="#14161A"/>
+<g fill="none" stroke-width="7" stroke-linejoin="miter">
+<path stroke="#14161A" d="M79.5 15.5H90.5L96.5 21.5V42.5L90.5 48.5H79.5L73.5 42.5V21.5ZM109.5 52V25.5H120.5L126.5 31.5V52M158.5 48.5H145.5L139.5 42.5V31.5L145.5 25.5H152.5L158.5 31.5V37H139.5"/>
+<path stroke="#FFB020" d="M173.5 52V21.5L179.5 15.5H192.5L198.5 21.5V52M173.5 36H198.5M211.5 22V42.5L217.5 48.5H228.5M228.5 22V52M244.5 12V42.5L250.5 48.5H257M238 25.5H257M271.5 25.5H278.5L284.5 31.5V42.5L278.5 48.5H271.5L265.5 42.5V31.5Z"/>
+</g>
+</svg>

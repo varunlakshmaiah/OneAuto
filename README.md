@@ -1,8 +1,23 @@
-# OneAuto
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/oneauto-logo-dark.svg">
+    <img src="docs/images/oneauto-logo.svg" alt="OneAuto" width="438">
+  </picture>
+</p>
 
-**A fast-booting, custom Linux head unit for car enthusiasts, built from scratch on the Linux kernel.**
+<p align="center"><b>A fast-booting custom Linux head unit for car enthusiasts, built from scratch on the Linux kernel.</b></p>
 
-![OneAuto's Home screen at 1920 × 1080: the next turn from Android Auto, the phone's music with its cover, the phone and the car](docs/images/home.png)
+<p align="center">
+  <a href="https://github.com/varunlakshmaiah/OneAuto/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/varunlakshmaiah/OneAuto/ci.yml?branch=main&label=CI" alt="CI"></a>
+  <a href="https://github.com/varunlakshmaiah/OneAuto/releases/latest"><img src="https://img.shields.io/github/v/release/varunlakshmaiah/OneAuto?include_prereleases&sort=semver" alt="Latest release"></a>
+  <a href="COPYING"><img src="https://img.shields.io/badge/licence-GPL--3.0-blue" alt="Licence: GPL-3.0"></a>
+  <img src="https://img.shields.io/badge/platform-Raspberry%20Pi%204-c51a4a?logo=raspberrypi&logoColor=white" alt="Platform: Raspberry Pi 4">
+  <img src="https://img.shields.io/badge/Rust-stable-dea584?logo=rust&logoColor=white" alt="Rust">
+  <img src="https://img.shields.io/badge/Buildroot-Linux-2b6cb0" alt="Buildroot">
+  <a href="https://github.com/varunlakshmaiah/OneAuto/releases"><img src="https://img.shields.io/github/downloads/varunlakshmaiah/OneAuto/total?label=downloads" alt="Downloads"></a>
+</p>
+
+![OneAuto's Home screen at 1920 × 1080 in the Main layout with the Glacier colours: the next turn from Android Auto, the phone's music with its cover, the phone and the car](docs/images/home.png)
 
 **1.3 s to first frame · paced 60 Hz projection · A/B OTA · CAN, OBD-II, SDR radio, mesh, offline maps**
 
@@ -18,6 +33,51 @@ itself: CAN bus, OBD-II, sensors, tyre pressures and radio through an SDR.
 It is an independent engineering project by its maintainer, developed and tested in a 2016 compact sedan. It is
 not a certified automotive product.
 
+## Themes
+
+A theme is a **layout** (the core) and a **colour scheme**, picked in Settings › Display & Home › Theme. The five cores
+change the layout, the way around, the shapes and the type:
+
+<table>
+  <tr>
+    <td width="50%"><a href="docs/images/home.png"><img src="docs/images/home.png" alt="Home in the Main core, Glacier colours"></a><br><sub><b>Main</b>: rounded cards and a side rail (Glacier colours)</sub></td>
+    <td width="50%"><a href="docs/images/core-race.png"><img src="docs/images/core-race.png" alt="Home in the Race core, Race colours"></a><br><sub><b>Race</b>: cut corners, condensed type, mono labels (Race colours)</sub></td>
+  </tr>
+  <tr>
+    <td><a href="docs/images/core-cockpit.png"><img src="docs/images/core-cockpit.png" alt="Home in the Cockpit core, Glacier colours"></a><br><sub><b>Cockpit</b>: round dials and a floating dock of round keys (Glacier colours)</sub></td>
+    <td><a href="docs/images/core-editorial.png"><img src="docs/images/core-editorial.png" alt="Home in the Editorial core, Amber colours"></a><br><sub><b>Editorial</b>: no cards, large type on thin lines, text tabs on top (Amber colours)</sub></td>
+  </tr>
+  <tr>
+    <td><a href="docs/images/core-mosaic.png"><img src="docs/images/core-mosaic.png" alt="Home in the Mosaic core, Ember colours"></a><br><sub><b>Mosaic</b>: square tiles edge to edge, a column of tiles to navigate (Ember colours)</sub></td>
+    <td><sub>Twelve colour schemes (Amber, Race, Glacier, Volt, Rosso, Ember, Aurora, Synthwave, Stealth, Heritage,
+    Ultraviolet and the light Daylight for strong sun) apply to every core, so any layout can take any colours.</sub></td>
+  </tr>
+</table>
+
+## Settings
+
+Settings opens on seven tiles (Display & Home, Sound, Phone & Android Auto, Connections, Vehicle, Power, System), each
+showing its current state, with quick toggles above them. A tile opens its group: the sections on the left, one
+section's controls on the right, never more than two levels deep. Every control says what it does: sliders with − and
++, switches and segmented choices. A choice with many options opens a sheet that lists them all, and anything that
+needs attention (pairing, power, an update) asks in a confirm sheet first. The touchscreen, a knob or the steering
+keys all work.
+
+<table>
+  <tr>
+    <td width="50%"><a href="docs/images/settings-home.png"><img src="docs/images/settings-home.png" alt="Settings home with seven tiles and quick toggles"></a><br><sub>The tiles, each with its state, and the quick toggles</sub></td>
+    <td width="50%"><a href="docs/images/settings-display.png"><img src="docs/images/settings-display.png" alt="Display and Home: night mode and brightness sliders"></a><br><sub>A group: its sections on the left, the sliders and a segmented choice on the right</sub></td>
+  </tr>
+  <tr>
+    <td><a href="docs/images/settings-theme.png"><img src="docs/images/settings-theme.png" alt="The theme picker: five layouts and twelve colour schemes"></a><br><sub>The theme picker: five layouts, twelve colour schemes</sub></td>
+    <td><a href="docs/images/settings-sheet.png"><img src="docs/images/settings-sheet.png" alt="A choice sheet for Android Auto video quality"></a><br><sub>A choice opens a sheet (Android Auto video)</sub></td>
+  </tr>
+  <tr>
+    <td><a href="docs/images/settings-power.png"><img src="docs/images/settings-power.png" alt="Power with the confirm sheet"></a><br><sub>Power, with its confirm sheet</sub></td>
+    <td><a href="docs/images/update.png"><img src="docs/images/update.png" alt="Software update downloading"></a><br><sub>Software update: check, download, verify, install, restart</sub></td>
+  </tr>
+</table>
+
 ## Screenshots
 
 **Drive and vehicle**
@@ -31,7 +91,7 @@ not a certified automotive product.
   <tr>
     <td><a href="docs/images/drive-engine.png"><img src="docs/images/drive-engine.png" alt="Drive, Engine view"></a><br><sub>Engine: boost, fuel rate, load, pedal and battery</sub></td>
     <td><a href="docs/images/camera.png"><img src="docs/images/camera.png" alt="Reverse camera with guide lines"></a><br><sub>Reverse camera guide lines (a test frame behind them)</sub></td>
-    <td><a href="docs/images/drive-touring-800x480.png"><img src="docs/images/drive-touring-800x480.png" alt="Drive, Touring view at 800 × 480"></a><br><sub>Touring on an 800 × 480 screen</sub></td>
+    <td><a href="docs/images/race-drive-main.png"><img src="docs/images/race-drive-main.png" alt="Drive, Main view in the Race core"></a><br><sub>Drive's Main view in the Race core</sub></td>
   </tr>
 </table>
 
@@ -66,9 +126,8 @@ not a certified automotive product.
 
 <table>
   <tr>
-    <td width="33%"><a href="docs/images/race-home.png"><img src="docs/images/race-home.png" alt="Home in the Race theme"></a><br><sub>Home in the Race theme</sub></td>
-    <td width="33%"><a href="docs/images/race-drive-main.png"><img src="docs/images/race-drive-main.png" alt="Drive, Main view in the Race theme"></a><br><sub>Drive's Main view in the Race theme</sub></td>
-    <td width="33%"><a href="docs/images/diagnostics.png"><img src="docs/images/diagnostics.png" alt="Diagnostics"></a><br><sub>Diagnostics: boot times, video pacing, temperature, the log</sub></td>
+    <td width="50%"><a href="docs/images/diagnostics.png"><img src="docs/images/diagnostics.png" alt="Diagnostics"></a><br><sub>Diagnostics: boot times, video pacing, temperature, the log</sub></td>
+    <td width="50%"></td>
   </tr>
 </table>
 
@@ -131,7 +190,7 @@ tests, simulators or an emulator (QEMU), not yet verified on hardware.
 | Boot to the first frame in about 1.3 s after the kernel | Drive displays against real sensors (motion sensor, GNSS, temperature) | DRM digital radio |
 | Wired Android Auto inside the UI (full, split and strip layouts) | Detecting and adding hardware on the Devices page | aptX and LDAC |
 | Wireless Android Auto (pairing, reconnect, cable takeover) | OBD-II, the clock module, ignition and power-latch wiring | Weather-satellite reception, hobby receivers |
-| Hands-free calls (answer, dial, audio both ways) | Joining a Wi-Fi network | More themes |
+| Hands-free calls (answer, dial, audio both ways) | Joining a Wi-Fi network | |
 | Local music (17 formats, gapless, resume) and video (H.264 and HEVC in hardware) | Reverse camera, display mode and touch calibration, steering-wheel keys | A climate screen, an enclosure design |
 | Media library: artists, albums, songs, search, playlists | CAN reading, DBC, sniffer, the sensor bus, canbox | A USB Wi-Fi adapter, WPA3, 6 GHz |
 | Watchdog and safe mode | Bluetooth music (A2DP, AVRCP) | |
@@ -202,7 +261,9 @@ Buildroot image: BusyBox init, read-only root, data partition, A/B slots for upd
   `legacy/`: the older Raspberry Pi OS path.
 
 Design documents are in [docs/design/](docs/design/) with the decision records in
-[docs/design/adr/](docs/design/adr/); the protocol notes are in [docs/protocol/](docs/protocol/).
+[docs/design/adr/](docs/design/adr/); the protocol notes are in [docs/protocol/](docs/protocol/). The approved design
+mockups for the themes and Settings are static pages in [docs/design/mockups/](docs/design/mockups/)
+(`tools/export-mockups.js` regenerates them).
 
 ## Building and testing
 
