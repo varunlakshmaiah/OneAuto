@@ -1,10 +1,14 @@
-// The look (w2-ui-shell): one set of tokens, two themes. OneAuto: rounded cards and calm spacing on black, the amber
-// accent, Chakra Petch for the wordmark, headings and figures. Race: the same screens squared off with chamfers, an
-// orange accent, Barlow Condensed for figures and Share Tech Mono for labels (both registered at tier 2).
+// The look: a core × a colour scheme. The core (ui::theme) sets the layout, shapes and type: Main (rounded cards and
+// calm spacing, Chakra Petch), Race (squared off with chamfers, Barlow Condensed figures, Share Tech Mono labels),
+// Cockpit (round dials, a dock), Editorial (big type, hairlines, top tabs) and Mosaic (square tiles, a tile column).
+// The scheme sets only the colours, from Rust (ui::theme::SCHEMES); any core takes any scheme. Barlow Condensed and
+// Share Tech Mono are registered at tier 2.
 // Sizes scale with `u`, the screen's height over 480 lines; the shell's metrics come from Rust (ui::metrics).
 
 export global Theme {
-    in property <bool> race;
+    // 0 Main, 1 Race, 2 Cockpit, 3 Editorial, 4 Mosaic (ui::theme::CORES).
+    in property <int> core;
+    out property <bool> race: core == 1;
     in property <float> u: 1;
     // The shell, set by ui::Ui::new from ui::metrics: the outer margin, the rail's width, the status bar's and the
     // bottom bar's heights, and the gap between panels.
@@ -16,35 +20,42 @@ export global Theme {
     // A touch target's least size (R40).
     out property <length> tap: max(64px, 64px * u);
 
-    out property <color> ground: #000000;
-    out property <color> panel: race ? #0D0E10 : #0F1318;
-    out property <color> raised: race ? #17191D : #1A2029;
-    out property <color> pressed: race ? #2A2D33 : #2A323D;
-    out property <color> line: race ? #1C1E22 : #1E252E;
-    out property <color> text: race ? #F2F3F5 : #EEF1F5;
-    out property <color> dim: race ? #B4B8BF : #AAB3BF;
-    out property <color> faint: race ? #8C9199 : #7D8796;
-    out property <color> off: race ? #2C2F34 : #343B45;
-    out property <color> accent: race ? #FF5A1F : #FFB020;
-    out property <color> on-accent: #050506;
-    out property <color> ok: race ? #3BE37A : #5AD38E;
-    out property <color> warn: #FFB020;
-    out property <color> bad: #FF4D3D;
+    // The scheme's colours (Amber until Rust sets one).
+    in property <color> ground: #000000;
+    in property <color> panel: #0F1318;
+    in property <color> raised: #1A2029;
+    in property <color> pressed: #2A323D;
+    in property <color> line: #1E252E;
+    in property <color> text: #EEF1F5;
+    in property <color> dim: #AAB3BF;
+    in property <color> faint: #7D8796;
+    in property <color> off: #343B45;
+    in property <color> accent: #FFB020;
+    in property <color> on-accent: #050506;
+    in property <color> ok: #5AD38E;
+    in property <color> warn: #FFB020;
+    in property <color> bad: #FF4D3D;
+    // A light scheme (Daylight): the scrims over it stay dark, the rest follows the tokens.
+    in property <bool> light;
     // R114: the keyboard and knob focus: an outline in the accent, 3 px at 480 lines.
     out property <color> focus: accent;
 
-    out property <length> radius: race ? 0px : 20px * u;
-    out property <length> radius-s: race ? 0px : 12px * u;
-    out property <length> chamfer: race ? 14px * u : 0px;
-    out property <length> chamfer-s: race ? 8px * u : 0px;
+    // The core's shapes: Main rounded, Race chamfered, Cockpit rounder, Editorial square with hairlines, Mosaic
+    // near-square tiles without borders.
+    out property <length> radius: core == 1 || core == 3 ? 0px : core == 2 ? 28px * u : core == 4 ? 2px * u : 20px * u;
+    out property <length> radius-s: core == 1 || core == 3 ? 0px : core == 2 ? 16px * u : core == 4 ? 1px * u : 12px * u;
+    out property <length> chamfer: core == 1 ? 14px * u : 0px;
+    out property <length> chamfer-s: core == 1 ? 8px * u : 0px;
     out property <length> focus-w: max(3px, 3px * u);
-    out property <length> border: race ? 0px : 1px;
+    out property <length> border: core == 1 || core == 4 ? 0px : 1px;
 
-    out property <string> head-font: race ? "Barlow Condensed" : "Chakra Petch";
-    out property <int> head-weight: race ? 700 : 600;
-    out property <string> data-font: race ? "Barlow Condensed" : "Chakra Petch";
-    out property <string> label-font: race ? "Share Tech Mono" : "";
-    out property <int> label-weight: race ? 400 : 600;
+    // Main and Cockpit: Chakra Petch; Race, Editorial and Mosaic: Barlow Condensed, labels in Share Tech Mono.
+    property <bool> condensed: core == 1 || core == 3 || core == 4;
+    out property <string> head-font: condensed ? "Barlow Condensed" : "Chakra Petch";
+    out property <int> head-weight: condensed ? 700 : 600;
+    out property <string> data-font: condensed ? "Barlow Condensed" : "Chakra Petch";
+    out property <string> label-font: condensed ? "Share Tech Mono" : "";
+    out property <int> label-weight: condensed ? 400 : 600;
     out property <length> label-spacing: 1.2px * u;
 
     out property <length> t-xs: 11px * u;
@@ -52,5 +63,5 @@ export global Theme {
     out property <length> t-m: 16px * u;
     out property <length> t-l: 20px * u;
     out property <length> t-xl: 26px * u;
-    out property <length> t-btn: (race ? 19px : 17px) * u;
+    out property <length> t-btn: (condensed ? 19px : 17px) * u;
 }

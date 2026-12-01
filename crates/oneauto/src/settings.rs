@@ -59,8 +59,10 @@ pub fn valid_audio_out(v: &str) -> bool {
 /// The countries the settings page steps through (R126); the file takes any two capitals.
 // shortcut: a short list, IN first (the maintainer's); add a code here if a car needs one.
 pub const COUNTRIES: [&str; 10] = ["IN", "US", "GB", "DE", "FR", "JP", "AU", "CA", "AE", "SG"];
-/// The `theme` values (w2-ui-shell): OneAuto's own look first, the default.
-pub const THEMES: [&str; 2] = ["oneauto", "race"];
+/// The `core` values: the look's layout, shapes and type (ui::theme), Main the default.
+pub const CORES: [&str; 5] = ["main", "race", "cockpit", "editorial", "mosaic"];
+/// The `scheme` values: the look's colours (ui::theme::SCHEMES), Amber the default.
+pub const SCHEMES: [&str; 12] = ["amber", "race", "glacier", "volt", "rosso", "ember", "aurora", "synthwave", "stealth", "heritage", "daylight", "ultraviolet"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -96,8 +98,10 @@ pub struct Settings {
     pub backlight: String,
     /// The OBD-II polling starts at ui-up, not only when the Vehicle screen is first opened (tier 3).
     pub vehicle_connect_at_start: bool,
-    /// w2-ui-shell: the UI's look, one of `THEMES`.
-    pub theme: String,
+    /// The UI's look: a core of `CORES` and a colour scheme of `SCHEMES` (the old `theme` key is read once: "race" is
+    /// Race × Race, anything else Main × Amber).
+    pub core: String,
+    pub scheme: String,
     /// R114: the app in the rail's one pinnable slot, an id of `ui::apps::APPS` that may be pinned.
     pub pinned: String,
     /// One of `AFTER_UNPLUG`: "wait" (the maintainer's choice) keeps wireless quiet after the cable until Connect.
@@ -473,7 +477,8 @@ impl Default for Settings {
             brightness_night: 50,
             backlight: "software".into(),
             vehicle_connect_at_start: false,
-            theme: "oneauto".into(),
+            core: "main".into(),
+            scheme: "amber".into(),
             pinned: crate::ui::apps::DEFAULT_PIN.into(),
             after_unplug: "wait".into(),
             hotspot_password: "forget".into(),
@@ -578,7 +583,11 @@ pub fn load(path: &Path) -> Settings {
     text("shutdown", &|v| SHUTDOWNS.contains(&v), &mut s.shutdown);
     text("time_zone", &crate::clock::valid_zone, &mut s.time_zone);
     text("backlight", &|v| crate::power::backlight::OUTPUTS.contains(&v), &mut s.backlight);
-    text("theme", &|v| THEMES.contains(&v), &mut s.theme);
+    if !table.contains_key("core") && table.get("theme").and_then(|v| v.as_str()) == Some("race") {
+        (s.core, s.scheme) = ("race".into(), "race".into());
+    }
+    text("core", &|v| CORES.contains(&v), &mut s.core);
+    text("scheme", &|v| SCHEMES.contains(&v), &mut s.scheme);
     text("pinned", &crate::ui::apps::pinnable, &mut s.pinned);
     text("after_unplug", &|v| AFTER_UNPLUG.contains(&v), &mut s.after_unplug);
     text("hotspot_password", &|v| HOTSPOT_PASSWORD.contains(&v), &mut s.hotspot_password);
@@ -720,7 +729,8 @@ pub enum SettingChange {
     /// One of `power::backlight::OUTPUTS` (w1-sys: Settings › Display's backlight row).
     Backlight(String),
     VehicleConnectAtStart(bool),
-    Theme(String),
+    Core(String),
+    Scheme(String),
     Mute(bool),
     Pinned(String),
     AfterUnplug(String),
@@ -904,9 +914,10 @@ impl SettingsHub {
                 log::warn!("settings: backlight {o:?} is not one of {:?}; ignored", crate::power::backlight::OUTPUTS);
                 false
             }
-            SettingChange::Theme(t) if THEMES.contains(&t.as_str()) => self.set(|s| s.theme = t),
-            SettingChange::Theme(t) => {
-                log::warn!("settings: theme {t:?} is not one of {THEMES:?}; ignored");
+            SettingChange::Core(t) if CORES.contains(&t.as_str()) => self.set(|s| s.core = t),
+            SettingChange::Scheme(t) if SCHEMES.contains(&t.as_str()) => self.set(|s| s.scheme = t),
+            SettingChange::Core(t) | SettingChange::Scheme(t) => {
+                log::warn!("settings: look {t:?} is not a core of {CORES:?} or a scheme of {SCHEMES:?}; ignored");
                 false
             }
             SettingChange::AfterUnplug(v) if AFTER_UNPLUG.contains(&v.as_str()) => self.set(|s| s.after_unplug = v),

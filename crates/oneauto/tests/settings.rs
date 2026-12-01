@@ -306,19 +306,24 @@ fn backlight_row_sets_the_output() {
 }
 
 #[test]
-fn theme_is_saved_and_checked() {
+fn look_is_saved_checked_and_migrated() {
     let p = dir("theme").join("settings.toml");
-    assert_eq!(Settings::default().theme, "oneauto");
+    assert_eq!((Settings::default().core.as_str(), Settings::default().scheme.as_str()), ("main", "amber"));
     let hub = SettingsHub::new(Settings::default(), p.clone());
-    hub.apply(SettingChange::Theme("race".into()));
-    assert_eq!(load(&p).theme, "race");
+    hub.apply(SettingChange::Core("mosaic".into()));
+    hub.apply(SettingChange::Scheme("daylight".into()));
+    assert_eq!((load(&p).core.as_str(), load(&p).scheme.as_str()), ("mosaic", "daylight"));
     assert!(oneauto::settings::check_strict(&p).is_ok());
-    hub.apply(SettingChange::Theme("neon".into()));
-    assert_eq!(hub.get().theme, "race", "a theme we don't have is ignored");
-    for bad in ["Race", "", "neon"] {
-        std::fs::write(&p, format!("theme = {bad:?}")).unwrap();
-        assert_eq!(load(&p).theme, "oneauto", "{bad:?}");
+    hub.apply(SettingChange::Core("neon".into()));
+    hub.apply(SettingChange::Scheme("Race".into()));
+    assert_eq!((hub.get().core.as_str(), hub.get().scheme.as_str()), ("mosaic", "daylight"), "a look we don't have is ignored");
+    // The old `theme` key: "race" is Race × Race, anything else Main × Amber; `core` and `scheme` win once written.
+    for (old, look) in [("race", ("race", "race")), ("oneauto", ("main", "amber")), ("neon", ("main", "amber"))] {
+        std::fs::write(&p, format!("theme = {old:?}")).unwrap();
+        assert_eq!((load(&p).core.as_str(), load(&p).scheme.as_str()), look, "{old:?}");
     }
+    std::fs::write(&p, "theme = \"race\"\ncore = \"cockpit\"\nscheme = \"volt\"").unwrap();
+    assert_eq!((load(&p).core.as_str(), load(&p).scheme.as_str()), ("cockpit", "volt"));
 }
 
 /// w2-ui-shell: the mute key is held in memory like bench mode: never saved, off at every boot. It moves the

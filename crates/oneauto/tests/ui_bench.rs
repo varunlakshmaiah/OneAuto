@@ -64,7 +64,7 @@ fn shell_cost() {
     assert!(ui.render_into(&mut buf));
     println!("load_shell {load:?}, first shell frame {:?}", t.elapsed());
     for theme in ["oneauto", "race"] {
-        ui.set_settings(&oneauto::settings::Settings { theme: theme.into(), ..Default::default() }, false);
+        ui.set_settings(&oneauto::settings::Settings { core: if theme == "race" { "race" } else { "main" }.into(), scheme: if theme == "race" { "race" } else { "amber" }.into(), ..Default::default() }, false);
         for screen in [Screen::Home, Screen::NowPlaying] {
             ui.set_screen(screen);
             let mut times: Vec<Duration> = (0..40)

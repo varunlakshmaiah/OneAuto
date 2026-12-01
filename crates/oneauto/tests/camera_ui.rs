@@ -20,7 +20,7 @@ fn camera_screen_draws_guides_over_the_picture_at_every_size() {
         for (w, h) in [(800u32, 480u32), (1024, 600), (1280, 720), (1920, 1080)] {
             let mut ui = Ui::new(w, h);
             ui.load_shell(false);
-            ui.set_settings(&Settings { theme: theme.into(), ..Default::default() }, false);
+            ui.set_settings(&Settings { core: if theme == "race" { "race" } else { "main" }.into(), scheme: if theme == "race" { "race" } else { "amber" }.into(), ..Default::default() }, false);
             ui.set_screen(Screen::Camera);
             ui.set_camera("Reverse", "", &oneauto_camera::guides(&cam));
             let buf = render(&mut ui, w, h);

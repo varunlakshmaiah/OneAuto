@@ -289,7 +289,7 @@ fn render_map() {
     for theme in ["oneauto", "race"] {
         for (w, h) in [(800, 480), (1920, 1080)] {
             let mut ui = shell(w, h, &dir);
-            ui.set_settings(&Settings { theme: theme.into(), ..Default::default() }, false);
+            ui.set_settings(&Settings { core: if theme == "race" { "race" } else { "main" }.into(), scheme: if theme == "race" { "race" } else { "amber" }.into(), ..Default::default() }, false);
             ui.set_map_fix(Some(FIX));
             ui.set_screen(Screen::Map);
             let mut buf = vec![0u8; (w * h * 4) as usize];
@@ -301,7 +301,7 @@ fn render_map() {
             let _ = std::fs::remove_dir_all(&none);
             let mut ui = shell(w, h, &none);
             let drive = oneauto::settings::DriveSettings { demo: true, ..Default::default() };
-            ui.set_settings(&Settings { theme: theme.into(), drive, ..Default::default() }, false);
+            ui.set_settings(&Settings { core: if theme == "race" { "race" } else { "main" }.into(), scheme: if theme == "race" { "race" } else { "amber" }.into(), drive, ..Default::default() }, false);
             for i in 0..=40 {
                 let a = f64::from(i) / 40.0 * 1.5;
                 ui.set_map_fix(Some(Fix { lat: 13.0 - 0.004 * a.cos(), lon: 80.0 - 0.004 * a.sin(), heading: Some(90.0 - a.to_degrees()), ..FIX }));

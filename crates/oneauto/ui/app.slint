@@ -272,7 +272,7 @@ export component App inherits Window {
     callback key-pressed(int);
     // The projection and a local video show through; the shell is drawn over neither.
     property <bool> see-through: root.screen == Screen.projection || root.screen == Screen.video || root.screen == Screen.camera;
-    background: root.see-through || root.overlay ? transparent : black;
+    background: root.see-through || root.overlay ? transparent : Theme.ground;
 
     property <bool> shell: root.shell-ready && root.screen != Screen.splash && root.screen != Screen.video && root.screen != Screen.camera && root.screen != Screen.touch-cal && (root.screen != Screen.projection || root.aa-inside) && !root.overlay;
     property <bool> splash: !root.shell && !root.see-through && !root.overlay;

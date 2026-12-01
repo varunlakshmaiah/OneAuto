@@ -21,6 +21,7 @@ pub mod drive;
 mod focus;
 mod shell;
 pub mod sound;
+pub mod theme;
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -49,7 +50,7 @@ use crate::display::geometry::{LayoutMode, ProjectionLayout, Rect, beside};
 use crate::input::controls::LongPress;
 use crate::input::keys::ACTIONS;
 use focus::Dir;
-use crate::settings::{COUNTRIES, DriveChange, SHUTDOWNS, SettingChange, Settings, THEMES, TIERS};
+use crate::settings::{COUNTRIES, DriveChange, SHUTDOWNS, SettingChange, Settings, TIERS};
 use crate::vehicle::drive::DriveCmd;
 use oneauto_dsp::{Cmd as DspCmd, Field};
 
@@ -736,7 +737,7 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
         ButtonId::Wireless => SettingChange::Wireless(!s.wireless),
         ButtonId::Country => SettingChange::Country(next(&COUNTRIES, &s.wifi_country)),
         ButtonId::NetSwitch => SettingChange::WifiInternet(!s.wifi_internet),
-        ButtonId::Theme => SettingChange::Theme(next(&THEMES, &s.theme)),
+        ButtonId::Theme => SettingChange::Core(next(&crate::settings::CORES, &s.core)),
         ButtonId::BrightDay => SettingChange::BrightnessStep { night: false, by: 5 * by },
         ButtonId::BrightNight => SettingChange::BrightnessStep { night: true, by: 5 * by },
         ButtonId::Backlight => SettingChange::Backlight(next(&crate::power::backlight::OUTPUTS, &s.backlight)),
@@ -815,7 +816,7 @@ fn setting_row(v: &View, id: ButtonId) -> SettingRow {
             link("Network", if s.wifi_internet { &line } else { "Wi-Fi internet: off" })
         }
         ButtonId::NetSwitch => row(format!("Wi-Fi internet: {}", on(s.wifi_internet)), "", false),
-        ButtonId::Theme => row(format!("Theme: {}", if s.theme == "race" { "Race" } else { "OneAuto" }), "", false),
+        ButtonId::Theme => row(format!("Theme: {} · {}", theme::CORES[theme::index(&crate::settings::CORES, &s.core)].0, theme::SCHEMES[theme::index(&crate::settings::SCHEMES, &s.scheme)].name), "", false),
         ButtonId::BrightDay => row(format!("Brightness by day: {} %", s.brightness_day), "", true),
         ButtonId::BrightNight => row(format!("Brightness by night: {} %", s.brightness_night), "", true),
         // The output the brightness goes to (power::backlight): the power thread opens the new one at its next tick.
@@ -2294,8 +2295,7 @@ impl Ui {
         }
         sync_view(&self.app, &self.view.borrow());
         self.show_registry();
-        let race = s.theme == "race";
-        self.app.global::<Theme>().set_race(race);
+        theme::apply(&self.app, &s.core, &s.scheme);
         let live = self.app.global::<Live>();
         live.set_volume(s.volume as i32);
         live.set_night(s.night);
@@ -4703,7 +4703,7 @@ mod tests {
         assert_eq!(
             text(&Settings::default(), false),
             [
-                vec!["Display: auto | applies when you leave this page | false".to_string(), "Day/night: day |  | false".into(), "Brightness by day: 100 % |  | true".into(), "Brightness by night: 50 % |  | true".into(), "Backlight: software dim | PWM needs a backlight on GPIO 18 | false".into(), "Theme: OneAuto |  | false".into()],
+                vec!["Display: auto | applies when you leave this page | false".to_string(), "Day/night: day |  | false".into(), "Brightness by day: 100 % |  | true".into(), "Brightness by night: 50 % |  | true".into(), "Backlight: software dim | PWM needs a backlight on GPIO 18 | false".into(), "Theme: Main · Amber |  | false".into()],
                 vec![
                     "Volume: 80 |  | true".into(),
                     "Output and microphone | Output automatic · profile, volume limits, microphone | false | link".into(),
@@ -4732,14 +4732,14 @@ mod tests {
                 ],
             ]
         );
-        let mut s = Settings { display_mode: "1280x720".into(), video_tier: "1080p".into(), dpi: 200, volume: 0, night: true, audio_out: "usb".into(), wireless: false, wifi_country: "DE".into(), theme: "race".into(), grace_s: 90, shutdown: "stay".into(), time_zone: "UTC".into(), pinned: "settings".into(), vehicle_connect_at_start: true, after_unplug: "reconnect".into(), aa_layout: LayoutMode::Strip, backlight: "pwm".into(), hotspot_password: "start".into(), ..Default::default() };
+        let mut s = Settings { display_mode: "1280x720".into(), video_tier: "1080p".into(), dpi: 200, volume: 0, night: true, audio_out: "usb".into(), wireless: false, wifi_country: "DE".into(), core: "race".into(), scheme: "race".into(), grace_s: 90, shutdown: "stay".into(), time_zone: "UTC".into(), pinned: "settings".into(), vehicle_connect_at_start: true, after_unplug: "reconnect".into(), aa_layout: LayoutMode::Strip, backlight: "pwm".into(), hotspot_password: "start".into(), ..Default::default() };
         for c in [DspCmd::On(true), DspCmd::Loudness(true), DspCmd::Preset("Night".into())] {
             s.dsp.apply(c);
         }
         let shown: Vec<String> = text(&s, true).concat().iter().map(|t| t.split(" | ").next().unwrap().to_string()).collect();
         assert_eq!(
             shown,
-            ["Display: 1280x720", "Day/night: night", "Brightness by day: 100 %", "Brightness by night: 50 %", "Backlight: PWM on GPIO 18", "Theme: Race", "Volume: 0", "Output and microphone", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Wireless: off", "Network", "Pair phone", "Paired phones", "After unplugging: reconnect wirelessly", "Hotspot password: new at every start", "Video: 1080p", "DPI: 200", "Android Auto layout: strip", "Music sources",
+            ["Display: 1280x720", "Day/night: night", "Brightness by day: 100 %", "Brightness by night: 50 %", "Backlight: PWM on GPIO 18", "Theme: Race · Race", "Volume: 0", "Output and microphone", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Wireless: off", "Network", "Pair phone", "Paired phones", "After unplugging: reconnect wirelessly", "Hotspot password: new at every start", "Video: 1080p", "DPI: 200", "Android Auto layout: strip", "Music sources",
              "Devices", "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Controls", "Drive displays", "Pinned app: Settings", "Time zone: UTC", "Diagnostics", "About", "Restart", "Power off"]
         );
     }

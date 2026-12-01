@@ -162,7 +162,7 @@ fn render_screens_to_png() {
     const NOW: i64 = 1_795_893_840;
     let meta = sample_meta();
     for theme in ["oneauto", "race"] {
-        let settings = Settings { theme: theme.into(), ..Default::default() };
+        let settings = Settings { core: if theme == "race" { "race" } else { "main" }.into(), scheme: if theme == "race" { "race" } else { "amber" }.into(), ..Default::default() };
         for &(w, h) in &sizes {
             // The boot animation over the splash: two frames into it.
             let mut ui = Ui::new(w, h);
@@ -1301,7 +1301,7 @@ fn render_update_to_png() {
         Err(_) => vec![(800, 480), (1920, 1080)],
     };
     for theme in ["oneauto", "race"] {
-        let settings = Settings { theme: theme.into(), ..Default::default() };
+        let settings = Settings { core: if theme == "race" { "race" } else { "main" }.into(), scheme: if theme == "race" { "race" } else { "amber" }.into(), ..Default::default() };
         for &(w, h) in &sizes {
             let mut ui = Ui::new(w, h);
             ui.load_shell(false);
@@ -1411,7 +1411,7 @@ fn render_showcase_to_png() {
     }).collect();
 
     for theme in ["oneauto", "race"] {
-        let settings = Settings { theme: theme.into(), drive: oneauto::settings::DriveSettings { demo: true, ..Default::default() }, ..Default::default() };
+        let settings = Settings { core: if theme == "race" { "race" } else { "main" }.into(), scheme: if theme == "race" { "race" } else { "amber" }.into(), drive: oneauto::settings::DriveSettings { demo: true, ..Default::default() }, ..Default::default() };
         for &(w, h) in &sizes {
             let draw = |ui: &mut Ui, name: &str| {
                 ui.redraw();
@@ -1654,7 +1654,7 @@ fn gallery(fresh: &dyn Fn(&Settings) -> Ui, settings: &Settings, draw: &mut dyn 
     ui.input(UiInput::Pointer { x: 0, y: 0, down: false });
     ui.take_actions();
     let buf = settled(&mut ui, w, h);
-    let path = dir.join(format!("{}-shot-library-{w}x{h}.png", settings.theme));
+    let path = dir.join(format!("{}-shot-library-{w}x{h}.png", settings.core));
     save(&path, w, h, &buf);
     println!("{}", path.display());
 
@@ -1692,7 +1692,7 @@ fn gallery(fresh: &dyn Fn(&Settings) -> Ui, settings: &Settings, draw: &mut dyn 
             buf[i + 3] = 255;
         }
     }
-    let path = dir.join(format!("{}-shot-split-{w}x{h}.png", settings.theme));
+    let path = dir.join(format!("{}-shot-split-{w}x{h}.png", settings.core));
     save(&path, w, h, &buf);
     println!("{}", path.display());
 

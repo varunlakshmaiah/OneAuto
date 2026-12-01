@@ -297,7 +297,7 @@ fn settings_page_changes_hub() {
     let left = |ui: &mut Ui| -> Vec<UiAction> { (cy..cy + ch).flat_map(|y| tap(ui, cx + cw * 40 / 100, y)).collect() };
     let set = UiAction::SetSetting;
     let night = |by| SettingChange::BrightnessStep { night: true, by };
-    let display = [set(SettingChange::DisplayMode("1280x720".into())), set(SettingChange::Night(true)), set(SettingChange::BrightnessStep { night: false, by: -5 }), set(night(-5)), set(SettingChange::Backlight("pwm".into())), set(SettingChange::Theme("race".into()))];
+    let display = [set(SettingChange::DisplayMode("1280x720".into())), set(SettingChange::Night(true)), set(SettingChange::BrightnessStep { night: false, by: -5 }), set(night(-5)), set(SettingChange::Backlight("pwm".into())), set(SettingChange::Core("mosaic".into()))];
     let hits = left(&mut ui);
     assert_eq!(buttons(&hits), display);
     for b in display {
@@ -377,9 +377,9 @@ fn settings_page_changes_hub() {
     ui.input(UiInput::Repeat(Down));
     ui.input(UiInput::Key(Enter));
     assert_eq!(ui.take_actions(), [set(SettingChange::Night(true))]);
-    keys(&mut ui, &[Down, Enter, Left, Enter, Down, Enter, Left, Enter, Down, Enter, Down, Enter]); // brightness by day and night, the backlight, the theme
+    keys(&mut ui, &[Down, Enter, Left, Enter, Down, Enter, Left, Enter, Down, Enter, Down, Enter, Right, Enter]); // brightness by day and night, the backlight, the theme (held: one of five)
     let s = load(&path);
-    assert_eq!((s.brightness_day, s.brightness_night, s.backlight.as_str(), s.theme.as_str(), s.aa_layout), (95, 45, "pwm", "race", LayoutMode::Full));
+    assert_eq!((s.brightness_day, s.brightness_night, s.backlight.as_str(), s.core.as_str(), s.aa_layout), (95, 45, "pwm", "race", LayoutMode::Full));
     // Sound: the volume; pre2: Output and microphone, a page of its own (output_and_microphone_page).
     keys(&mut ui, &[Back, Down, Enter, Enter, Left, Left, Enter]);
     assert_eq!(hub.get().volume, 70);
@@ -1083,7 +1083,7 @@ fn touch_targets_at_least_64px() {
     for (theme, w, h) in [("oneauto", 800u32, 480u32), ("oneauto", 1024, 600), ("oneauto", 1280, 720), ("oneauto", 1920, 1080), ("race", 800, 480)] {
         {
             let mut ui = shell(w, h);
-            ui.set_settings(&Settings { theme: theme.into(), ..Default::default() }, false);
+            ui.set_settings(&Settings { core: if theme == "race" { "race" } else { "main" }.into(), scheme: if theme == "race" { "race" } else { "amber" }.into(), ..Default::default() }, false);
             ui.set_media(&MediaView { queue: queue.clone(), ..playing() });
             let screens = [
                 (Screen::Home, false), (Screen::Home, true), (Screen::Media, false), (Screen::Browse, false), (Screen::NowPlaying, false), (Screen::Queue, false),
@@ -1226,7 +1226,7 @@ fn split_and_strip_put_the_side_beside_the_video() {
         for (w, h) in [(800u32, 480u32), (1920, 1080)] {
             for mode in [LayoutMode::Split, LayoutMode::Strip] {
                 let mut ui = shell(w, h);
-                ui.set_settings(&Settings { theme: theme.into(), aa_layout: mode, ..Default::default() }, false);
+                ui.set_settings(&Settings { core: if theme == "race" { "race" } else { "main" }.into(), scheme: if theme == "race" { "race" } else { "amber" }.into(), aa_layout: mode, ..Default::default() }, false);
                 ui.set_phone(true);
                 ui.set_screen(Screen::Projection);
                 let region = ProjectionLayout::new(mode, (w, h)).region;
@@ -1263,7 +1263,7 @@ fn inside_the_shell_the_video_takes_the_page_area() {
     for theme in ["oneauto", "race"] {
         for (w, h) in [(800u32, 480u32), (1920, 1080)] {
             let mut ui = shell(w, h);
-            ui.set_settings(&Settings { theme: theme.into(), ..Default::default() }, false);
+            ui.set_settings(&Settings { core: if theme == "race" { "race" } else { "main" }.into(), scheme: if theme == "race" { "race" } else { "amber" }.into(), ..Default::default() }, false);
             ui.set_phone(true);
             ui.set_screen(Screen::Projection);
             let layout = ProjectionLayout::new(LayoutMode::Shell, (w, h));
@@ -1358,7 +1358,7 @@ fn clock_once_a_minute_and_the_theme_switches() {
     ui.tick(t + 60);
     assert!(ui.render_into(&mut buf), "a new minute");
     let calm = draw(&mut ui, w, h);
-    ui.set_settings(&Settings { theme: "race".into(), ..Default::default() }, false);
+    ui.set_settings(&Settings { core: "race".into(), scheme: "race".into(), ..Default::default() }, false);
     let race = draw(&mut ui, w, h);
     assert_ne!(race, calm);
     ui.set_settings(&Settings::default(), false);
@@ -1920,12 +1920,12 @@ fn a_theme_changes_the_look_not_the_layout() {
     let screens = [Screen::Home, Screen::Apps, Screen::Settings, Screen::Vehicle, Screen::Drive, Screen::Phone, Screen::Connect, Screen::ConnectWireless, Screen::Diagnostics, Screen::Media, Screen::NowPlaying, Screen::Queue, Screen::Equaliser, Screen::Speakers];
     // The theme row's own step names the other theme: the same row, the same place.
     let same = |a: UiAction| match a {
-        UiAction::SetSetting(SettingChange::Theme(_)) => UiAction::SetSetting(SettingChange::Theme(String::new())),
+        UiAction::SetSetting(SettingChange::Core(_)) => UiAction::SetSetting(SettingChange::Core(String::new())),
         a => a,
     };
     let layout = |theme: &str| -> Vec<(Vec<Option<UiAction>>, Vec<UiAction>)> {
         let mut ui = shell(w, h);
-        ui.set_settings(&Settings { theme: theme.into(), ..Default::default() }, false);
+        ui.set_settings(&Settings { core: if theme == "race" { "race" } else { "main" }.into(), scheme: if theme == "race" { "race" } else { "amber" }.into(), ..Default::default() }, false);
         ui.set_wireless(&WirelessState::Ready, None);
         ui.set_media(&MediaView { queue: (1..=3).map(|i| QItem { source: "internal".into(), rel: format!("{i}.flac").into() }).collect(), ..playing() });
         ui.set_vehicle(&t, now);
@@ -2450,7 +2450,7 @@ fn dsp_panels_and_advanced_targets_at_least_64px() {
     for theme in ["oneauto"] {
         for (screen, keys) in [(Screen::Equaliser, &[Next, Next, Next, Enter][..]), (Screen::Equaliser, &[Next, Next, Next, Next, Enter]), (Screen::Equaliser, &[Next, Next, Next, Next, Next, Enter]), (Screen::Speakers, &[Next, Next, Enter])] {
             let mut ui = shell(w, h);
-            ui.set_settings(&Settings { theme: theme.into(), ..Default::default() }, false);
+            ui.set_settings(&Settings { core: if theme == "race" { "race" } else { "main" }.into(), scheme: if theme == "race" { "race" } else { "amber" }.into(), ..Default::default() }, false);
             ui.set_screen(screen);
             let reopen = |ui: &mut Ui, first: bool| {
                 for _ in 0..2 {
@@ -2925,7 +2925,7 @@ fn focus_moves_on_every_page() {
     let queue: Vec<QItem> = (1..=3).map(|i| QItem { source: "internal".into(), rel: format!("{i}.flac").into() }).collect();
     for (theme, w, h) in [("oneauto", 800u32, 480u32), ("race", 800, 480), ("oneauto", 1920, 1080)] {
         let mut ui = shell(w, h);
-        ui.set_settings(&Settings { theme: theme.into(), ..Default::default() }, false);
+        ui.set_settings(&Settings { core: if theme == "race" { "race" } else { "main" }.into(), scheme: if theme == "race" { "race" } else { "amber" }.into(), ..Default::default() }, false);
         ui.set_media(&MediaView { queue: queue.clone(), ..playing() });
         let screens = [
             (Screen::Home, false), (Screen::Home, true), (Screen::Media, false), (Screen::Browse, false), (Screen::NowPlaying, false), (Screen::Queue, false),
@@ -3025,7 +3025,7 @@ fn focus_moves_on_every_page() {
         // N-1: the Network page: off; with its networks; a saved network's panel; a hidden network's security.
         ui.set_screen(Screen::Network);
         assert_focus_graph(&mut ui, &format!("{theme} {w}x{h} Network, off"));
-        ui.set_settings(&Settings { theme: theme.into(), wifi_internet: true, ..Default::default() }, false);
+        ui.set_settings(&Settings { core: if theme == "race" { "race" } else { "main" }.into(), scheme: if theme == "race" { "race" } else { "amber" }.into(), wifi_internet: true, ..Default::default() }, false);
         ui.set_net(&net_view());
         ui.set_screen(Screen::Home);
         ui.set_screen(Screen::Network);
@@ -3047,7 +3047,7 @@ fn focus_moves_on_every_page() {
             assert_focus_graph(&mut ui, &format!("{theme} {w}x{h} Network, {what}"));
         }
         ui.set_screen(Screen::Home);
-        ui.set_settings(&Settings { theme: theme.into(), ..Default::default() }, false);
+        ui.set_settings(&Settings { core: if theme == "race" { "race" } else { "main" }.into(), scheme: if theme == "race" { "race" } else { "amber" }.into(), ..Default::default() }, false);
         ui.set_net(&Default::default());
         // Each Settings category, the Phone page's tabs, a call, the pairing panel, a ringing call.
         ui.set_screen(Screen::Settings);
@@ -3101,7 +3101,7 @@ fn software_update_page_targets() {
     };
     for (theme, w, h) in [("oneauto", 800u32, 480u32), ("race", 800, 480), ("oneauto", 1920, 1080)] {
         let mut ui = shell(w, h);
-        ui.set_settings(&Settings { theme: theme.into(), ..Default::default() }, false);
+        ui.set_settings(&Settings { core: if theme == "race" { "race" } else { "main" }.into(), scheme: if theme == "race" { "race" } else { "amber" }.into(), ..Default::default() }, false);
         ui.set_screen(Screen::About);
         assert!(distinct(tap_map(&mut ui, w, h).into_iter().flatten()).contains(&UiAction::OpenUpdate), "{theme} {w}x{h}: About");
         ui.set_screen(Screen::SoftwareUpdate);

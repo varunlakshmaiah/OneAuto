@@ -626,7 +626,7 @@ fn local_art_on_home_and_beside_the_projection() {
 #[test]
 fn library_targets_at_least_64px() {
     for (theme, w, h) in [("oneauto", 800u32, 480u32), ("race", 800, 480), ("oneauto", 1920, 1080)] {
-        let settings = oneauto::settings::Settings { theme: theme.into(), ..Default::default() };
+        let settings = oneauto::settings::Settings { core: if theme == "race" { "race" } else { "main" }.into(), scheme: if theme == "race" { "race" } else { "amber" }.into(), ..Default::default() };
         let mut ui = shell(w, h);
         ui.set_settings(&settings, false);
         ui.set_media(&MediaView { playlists: vec!["Road trip".into()], ..view() });
