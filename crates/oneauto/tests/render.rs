@@ -1274,3 +1274,415 @@ fn sample_vehicle(source: ObdSource, now: std::time::Instant) -> Telemetry {
     t.codes.stored = vec!["P0401".into()];
     t
 }
+
+/// The radio simulator's engine (oneauto_radio::sim: invented stations, nothing opened), its lines applied to a view
+/// until `done` holds of it (or 20 s pass).
+fn radio_until(cmds: &[oneauto_radio::proto::Cmd], view: &mut oneauto::radio::RadioView, done: impl Fn(&oneauto::radio::RadioView) -> bool) {
+    use oneauto_radio::engine::{In, Out, spawn};
+    fn no_wait(_: std::time::Duration) {}
+    let (tx, out) = spawn(oneauto_radio::sim::SimDongle::new(false), Some(no_wait));
+    cmds.iter().for_each(|c| tx.send(In::Cmd(c.clone())).unwrap());
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !done(view) && std::time::Instant::now() < end {
+        if let Ok(Out::Line(l)) = out.recv_timeout(std::time::Duration::from_millis(100)) {
+            oneauto_radio::proto::Event::decode(&l).into_iter().for_each(|e| view.apply(&e));
+        }
+    }
+    let _ = tx.send(In::Gone);
+    assert!(done(view), "the simulator never got there: {view:?}");
+}
+
+/// README: the screens the gallery shows that render_screens_to_png doesn't: Radio (FM with RDS, the spectrum, the
+/// Emergency page) from the radio simulator, the Map with the demo drive's track, places and layers, and the reverse
+/// camera's guides over a neutral test frame. Same sizes and environment as render_screens_to_png.
+#[test]
+#[ignore = "writes PNGs to $ONEAUTO_RENDER_DIR, for a look by eye"]
+fn render_showcase_to_png() {
+    use oneauto::radio::{RadioSettings, RadioView, Station};
+    use oneauto::ui::map::Fix;
+    use oneauto_radio::arbiter::{Demod, Mode};
+    use oneauto_radio::proto::Cmd;
+    let Some(dir) = std::env::var_os("ONEAUTO_RENDER_DIR").map(PathBuf::from) else {
+        return eprintln!("ONEAUTO_RENDER_DIR is not set: nothing rendered");
+    };
+    std::fs::create_dir_all(&dir).unwrap();
+    let sizes: Vec<(u32, u32)> = match std::env::var("ONEAUTO_RENDER_SIZES") {
+        Ok(list) => list.split(',').filter_map(|s| s.split_once('x')).map(|(w, h)| (w.parse().unwrap(), h.parse().unwrap())).collect(),
+        Err(_) => vec![(800, 480), (1920, 1080)],
+    };
+    // FM: the simulator's strongest station with its RDS; the spectrum around 98 MHz; marine channel 16.
+    let fm = Mode::Fm { hz: 91_100_000 };
+    let mut tuned = RadioView::default();
+    radio_until(&[Cmd::Source(Some(fm)), Cmd::Audible(true)], &mut tuned, |v| !v.rt.is_empty() && !v.ps.is_empty() && v.pty.is_some() && v.level != 0.0);
+    let mut spectrum = RadioView::default();
+    radio_until(&[Cmd::View(Some(Mode::Spectrum { hz: 98_000_000 }))], &mut spectrum, |v| v.spectrum.len() >= oneauto::radio::ROWS);
+    let ch16 = Mode::General { hz: 156_800_000, demod: Demod::Nfm };
+    let mut marine = RadioView::default();
+    radio_until(&[Cmd::Squelch(10.0), Cmd::Source(Some(ch16)), Cmd::Audible(true)], &mut marine, |v| v.hz == 156_800_000 && v.level != 0.0);
+    marine.position = Some((12.9716, 77.5946));
+    let station = |hz, name: &str| Station { mode: Mode::Fm { hz }, name: name.into() };
+    let presets = vec![station(91_100_000, "SURYA FM"), station(93_500_000, "NADI 935"), station(98_300_000, "DEMO FM")];
+    let radio = RadioSettings { presets, last: fm, licensed: vec!["marine".into(), "air".into()], ..RadioSettings::default() };
+
+    // The map: synthetic grid tiles (plainly not a real map) around the drive, a saved home and two places.
+    let media = std::env::temp_dir().join(format!("oneauto-showcase-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&media);
+    std::fs::create_dir_all(media.join("usb-1/maps")).unwrap();
+    std::fs::create_dir_all(media.join("data")).unwrap();
+    let (lat0, lon0): (f64, f64) = (12.9716, 77.5946);
+    let mut tiles = Vec::new();
+    for z in 11..=15u8 {
+        let n = f64::from(1u32 << z);
+        let (cx, cy) = ((lon0 + 180.0) / 360.0 * n, (1.0 - lat0.to_radians().tan().asinh() / std::f64::consts::PI) / 2.0 * n);
+        for x in cx as u32 - 4..=cx as u32 + 4 {
+            for y in cy as u32 - 3..=cy as u32 + 3 {
+                let img = image::RgbImage::from_raw(256, 256, oneauto_maps::synth::tile(z, x, y)).unwrap();
+                let mut png = Vec::new();
+                img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+                tiles.push((z, x, y, png));
+            }
+        }
+    }
+    std::fs::write(media.join("usb-1/maps/grid.pmtiles"), oneauto_mapread::fixture::pmtiles(&tiles, 2, true, "Synthetic test tiles")).unwrap();
+    std::fs::write(media.join("data/places.txt"), "home 12.978400 77.640800 Home\nfav 12.963500 77.585000 Fuel stop\nfav 12.975800 77.605600 Workshop\n").unwrap();
+    let reader: oneauto_maps::tiles::Connect = {
+        let media = media.clone();
+        Arc::new(move || {
+            let (a, b) = std::os::unix::net::UnixStream::pair()?;
+            let m = media.clone();
+            std::thread::spawn(move || {
+                use std::io::BufRead;
+                let mut s = oneauto_mapread::server::Server::new(&m);
+                let mut w = b.try_clone().unwrap();
+                for line in std::io::BufReader::new(b).lines().map_while(Result::ok) {
+                    if oneauto_maps::proto::write(&mut w, &s.handle(&line)).is_err() {
+                        return;
+                    }
+                }
+            });
+            Ok(a)
+        })
+    };
+    // The drive so far: east from the fuel stop along a gentle curve, a point every 40 m.
+    let track: Vec<(f64, f64)> = (0..=120).map(|i| {
+        let t = f64::from(i) / 120.0;
+        (12.9635 + 0.0123 * t + 0.0025 * (t * 6.0).sin(), 77.5850 + 0.0420 * t)
+    }).collect();
+
+    for theme in ["oneauto", "race"] {
+        let settings = Settings { theme: theme.into(), drive: oneauto::settings::DriveSettings { demo: true, ..Default::default() }, ..Default::default() };
+        for &(w, h) in &sizes {
+            let draw = |ui: &mut Ui, name: &str| {
+                ui.redraw();
+                let mut buf = vec![0u8; (w * h * 4) as usize];
+                assert!(ui.render_into(&mut buf), "{name} drew nothing");
+                let path = dir.join(format!("{theme}-{name}-{w}x{h}.png"));
+                save(&path, w, h, &buf);
+                println!("{}", path.display());
+            };
+            let fresh = |s: &Settings| {
+                let mut ui = Ui::new(w, h);
+                ui.load_shell(false);
+                ui.set_modes(&[(1920, 1080), (1280, 720)]);
+                ui.set_settings(s, false);
+                ui.tick(1_795_893_840);
+                ui.set_audio_line("audio: USB Audio DAC (usb) 48000 Hz S32_LE bit-perfect");
+                ui.set_wireless(&WirelessState::Ready, None);
+                ui
+            };
+            gallery(&fresh, &settings, &mut |ui: &mut Ui, name: &str| draw(ui, name), (w, h), &dir, theme == "oneauto");
+            let mut ui = fresh(&settings);
+
+            ui.set_screen(Screen::Radio);
+            ui.set_radio(&tuned, &radio, Some(fm), true);
+            draw(&mut ui, "radio-fm");
+            ui.set_screen(Screen::RadioTools);
+            ui.set_radio(&spectrum, &radio, None, false);
+            draw(&mut ui, "radio-spectrum");
+            ui.set_screen(Screen::Emergency);
+            ui.set_radio(&marine, &radio, Some(ch16), true);
+            draw(&mut ui, "emergency");
+            ui.set_radio(&RadioView::default(), &RadioSettings::default(), None, false);
+
+            ui.set_map_dirs(media.clone(), media.join("data"));
+            ui.set_map_reader(reader.clone());
+            for &(lat, lon) in &track {
+                ui.set_map_fix(Some(Fix { lat, lon, heading: Some(70.0), kph: Some(46.0), acc_m: 4.0, stale: false }));
+            }
+            ui.set_messages_demo(10);
+            ui.messages_tick(std::time::Instant::now(), 1_795_893_840, Some(*track.last().unwrap()));
+            ui.set_screen(Screen::Map);
+            let mut buf = vec![0u8; (w * h * 4) as usize];
+            for _ in 0..400 {
+                ui.render_into(&mut buf);
+                ui.map_tick();
+                if !ui.map().waiting() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            draw(&mut ui, "map");
+
+            // The camera's page is transparent over the video plane: a neutral test frame (a grey ramp) stands in.
+            let cam = oneauto_camera::Settings::default();
+            ui.set_screen(Screen::Camera);
+            ui.set_camera("Reverse", "", &oneauto_camera::guides(&cam));
+            ui.redraw();
+            let mut buf = vec![0u8; (w * h * 4) as usize];
+            assert!(ui.render_into(&mut buf));
+            for (i, px) in buf.chunks_exact_mut(4).enumerate() {
+                let (x, y) = ((i as u32 % w) as f32 / w as f32, (i as u32 / w) as f32 / h as f32);
+                let g = 40.0 + 50.0 * y + 10.0 * (1.0 - (2.0 * x - 1.0).abs());
+                let a = 255 - u32::from(px[3]);
+                for c in 0..3 {
+                    px[c] = (u32::from(px[c]) + a * g as u32 / 255) as u8;
+                }
+                px[3] = 255;
+            }
+            let path = dir.join(format!("{theme}-camera-{w}x{h}.png"));
+            save(&path, w, h, &buf);
+            println!("{}", path.display());
+        }
+    }
+}
+
+/// An invented album cover, `n` x `n` RGB: a two-colour diagonal wash, a sun low on a banded horizon.
+fn cover(n: u32, a: [u8; 3], b: [u8; 3]) -> Vec<u8> {
+    let mut px = Vec::with_capacity((n * n * 3) as usize);
+    for y in 0..n {
+        for x in 0..n {
+            let (fx, fy) = (x as f32 / n as f32, y as f32 / n as f32);
+            let t = (fx + fy) / 2.0;
+            let mut c: [f32; 3] = std::array::from_fn(|k| f32::from(a[k]) * (1.0 - t) + f32::from(b[k]) * t);
+            let d = ((fx - 0.5).powi(2) + (fy - 0.58).powi(2)).sqrt();
+            if d < 0.2 && fy < 0.62 {
+                c = [250.0, 225.0, 170.0];
+            } else if fy > 0.62 && ((fy * 40.0) as u32).is_multiple_of(3) {
+                c = c.map(|v| v * 0.6);
+            }
+            px.extend(c.map(|v| v as u8));
+        }
+    }
+    px
+}
+
+/// An MP3 of silence at `path` with `art` (RGB, 200 x 200) as its front cover, as a stick's file would carry it.
+fn mp3_with_art(path: &Path, art: &[u8]) {
+    use lofty::config::WriteOptions;
+    use lofty::picture::{MimeType, Picture, PictureType};
+    use lofty::prelude::*;
+    use lofty::tag::{Tag, TagType};
+    let mp3: Vec<u8> = (0..40).flat_map(|_| {
+        let mut f = vec![0u8; 417];
+        f[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0x44]);
+        f
+    }).collect();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, &mp3).unwrap();
+    let mut png = Vec::new();
+    let mut e = png::Encoder::new(&mut png, 200, 200);
+    e.set_color(png::ColorType::Rgb);
+    e.set_depth(png::BitDepth::Eight);
+    e.write_header().unwrap().write_image_data(art).unwrap();
+    let mut tag = Tag::new(TagType::Id3v2);
+    tag.push_picture(Picture::unchecked(png).pic_type(PictureType::CoverFront).mime_type(MimeType::Png).build());
+    tag.save_to_path(path, WriteOptions::default()).unwrap();
+}
+
+/// Draws until the frame stops changing (album art comes from another thread).
+fn settled(ui: &mut Ui, w: u32, h: u32) -> Vec<u8> {
+    let mut buf = vec![0u8; (w * h * 4) as usize];
+    let mut last = Vec::new();
+    for _ in 0..100 {
+        ui.redraw();
+        ui.render_into(&mut buf);
+        if buf == last {
+            break;
+        }
+        last.clone_from(&buf);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    buf
+}
+
+/// The README's gallery: each screen from a new UI with invented, everyday data (no edge cases): Home mid-route,
+/// the Drive views on the demo drive, Now Playing and the library, the equaliser, the split view, Messages, Devices and
+/// Diagnostics. `all`: every shot; else only Home and the Drive views (the second theme).
+fn gallery(fresh: &dyn Fn(&Settings) -> Ui, settings: &Settings, draw: &mut dyn FnMut(&mut Ui, &str), (w, h): (u32, u32), dir: &Path, all: bool) {
+    use oneauto::vehicle::drive::Drive;
+    let meta = sample_meta();
+    let art = |a, b| {
+        let rgb = cover(300, a, b);
+        Art { width: 300, height: 300, rgba: rgb.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect() }
+    };
+    let ds = oneauto::settings::DriveSettings { demo: true, tyres: vec!["Toyota-1c2d3e4f".into(); 4], ..Default::default() };
+    let driving = Settings { drive: ds.clone(), ..settings.clone() };
+    let t0 = std::time::Instant::now();
+    let mut d = Drive::new(t0);
+    let mut at = t0;
+    while at < t0 + std::time::Duration::from_secs(95) {
+        at += std::time::Duration::from_millis(50);
+        d.tick(at, &ds);
+    }
+    let alerts = d.tick(at, &ds);
+    let projecting = |ui: &mut Ui| {
+        ui.set_phone(true);
+        ui.set_phone_link(true);
+        ui.set_phone_name("Pixel 9");
+        ui.set_wireless(&WirelessState::Projecting, None);
+        ui.set_metadata(&meta.nav, &meta.media);
+        ui.set_aa_art(Some(&Arc::new(art([0x1b, 0x2a, 0x55], [0xe0, 0x70, 0x40]))));
+    };
+
+    let mut ui = fresh(&driving);
+    projecting(&mut ui);
+    ui.set_drive(&d, &alerts, at);
+    let now = std::time::Instant::now();
+    ui.set_vehicle(&sample_vehicle(ObdSource::Simulated, now), now);
+    ui.set_screen(Screen::Home);
+    draw(&mut ui, "shot-home");
+    for (view, name) in oneauto::ui::drive::VIEWS.iter().enumerate() {
+        if !all && !matches!(*name, "Main" | "Touring") {
+            continue;
+        }
+        let mut ui = fresh(&driving);
+        projecting(&mut ui);
+        ui.set_screen(Screen::Drive);
+        ui.set_drive_view(view);
+        ui.set_drive(&d, &alerts, at);
+        draw(&mut ui, &format!("shot-drive-{}", name.to_lowercase().replace(' ', "-")));
+    }
+    if !all {
+        return;
+    }
+
+    // Local music: an invented library on a USB stick, covers in the files; one album playing.
+    let root = dir.join("showcase-stick");
+    let _ = std::fs::remove_dir_all(&root);
+    let albums: [(&str, &str, [u8; 3], [u8; 3], &[&str]); 5] = [
+        ("The Night Shift", "Northbound", [0x1b, 0x2a, 0x55], [0xe0, 0x70, 0x40], &["Long Way Home", "Headlights", "Mile Marker 9", "Northbound"]),
+        ("Harbour Lights", "Low Tide", [0x0d, 0x3b, 0x4f], [0x5f, 0xc8, 0xc0], &["Low Tide", "Lighthouse", "Salt Air"]),
+        ("Paper Planes", "Slow Motion City", [0x3a, 0x1c, 0x4a], [0xf0, 0x5a, 0x7a], &["Neon Rain", "Slow Motion City", "Last Train"]),
+        ("Monsoon Radio", "Ghat Roads", [0x16, 0x40, 0x20], [0xc8, 0xd0, 0x50], &["Ghat Roads", "Hairpin", "Mist"]),
+        ("Copper Coast", "Golden Hour", [0x5a, 0x24, 0x10], [0xf8, 0xc0, 0x40], &["Golden Hour", "Dust", "Open Window"]),
+    ];
+    let mut entries = Vec::new();
+    for (artist, album, a, b, songs) in albums {
+        let small = cover(200, a, b);
+        for (i, title) in songs.iter().enumerate() {
+            let rel = format!("{artist}/{album}/{:02} {title}.mp3", i + 1);
+            if i == 0 {
+                mp3_with_art(&root.join(&rel), &small);
+            }
+            let tags = oneauto::media::tags::Tags { title: Some(title.to_string()), artist: Some(artist.into()), album: Some(album.into()), track: Some(i as u32 + 1), duration_ms: Some(200_000 + 17_000 * i as u64), ..Default::default() };
+            entries.push(oneauto::media::library::Entry { rel: rel.into(), size: 1, mtime: 0, kind: Kind::Audio, tags });
+        }
+    }
+    let queue: Vec<QItem> = entries.iter().take(4).map(|e| QItem { source: "usb-9f00".into(), rel: e.rel.clone() }).collect();
+    let lib = oneauto::media::library::Library::new(vec![("usb-9f00".into(), Arc::new(oneauto::media::library::Index { entries }))]);
+    let source = Source { id: "usb-9f00".into(), root, name: "USB drive".into(), bytes: 61_500_000_000, removable: true };
+    let now = NowPlaying {
+        title: "Headlights".into(),
+        artist: "The Night Shift".into(),
+        album: "Northbound".into(),
+        format: format_line("FLAC", 24, 96_000, 96_000, false),
+        position_ms: 98_000,
+        duration_ms: 217_000,
+        paused: false,
+        shuffle: false,
+        repeat: Repeat::Off,
+        art: Some(art([0x1b, 0x2a, 0x55], [0xe0, 0x70, 0x40])),
+    };
+    let media = MediaView { sources: vec![source], library: Some(Arc::new(lib)), now: Some(now), queue, current: 1, playlists: vec!["Road trip".into(), "Sunday morning".into()], ..MediaView::default() };
+    let mut ui = fresh(settings);
+    ui.set_media(&media);
+    ui.set_screen(Screen::NowPlaying);
+    draw(&mut ui, "shot-now-playing");
+    let mut ui = fresh(settings);
+    ui.set_media(&media);
+    ui.set_screen(Screen::Media);
+    let (x, y, pw, ph) = page_rect(PageKind::Normal, w, h);
+    let (tap, g) = ((64.0 * h as f32 / 480.0).max(64.0), 8.0 * h as f32 / 480.0);
+    let (tx, ty) = (x + ((pw as f32 - g) / 4.0) as i32, y + (tap + g + (ph as f32 - tap - g) / 2.0) as i32);
+    ui.input(UiInput::Pointer { x: tx, y: ty, down: true });
+    ui.input(UiInput::Pointer { x: tx, y: ty, down: false });
+    assert_eq!(ui.take_actions(), [oneauto::ui::UiAction::OpenLibrary]);
+    ui.set_screen(Screen::Library);
+    [UiKey::Prev; 20].into_iter().chain([UiKey::Next; 4]).chain([UiKey::Enter]).for_each(|k| ui.input(UiInput::Key(k))); // Albums
+    ui.input(UiInput::Pointer { x: 0, y: 0, down: true }); // a touch: no outline left
+    ui.input(UiInput::Pointer { x: 0, y: 0, down: false });
+    ui.take_actions();
+    let buf = settled(&mut ui, w, h);
+    let path = dir.join(format!("{}-shot-library-{w}x{h}.png", settings.theme));
+    save(&path, w, h, &buf);
+    println!("{}", path.display());
+
+    // The equaliser and speakers, tuned for the driver's seat; the DSP on.
+    let mut tuned = settings.clone();
+    for c in [Dsp::On(true), Dsp::Loudness(true), Dsp::Preset("Bass".into()), Dsp::Set(Field::Gain(6), 2.5), Dsp::Set(Field::Gain(9), -3.0), Dsp::SavePreset("Road trip".into()), Dsp::Set(Field::Delay(0), 1.75), Dsp::Set(Field::Highpass(0), 80.0), Dsp::Set(Field::Highpass(1), 80.0)] {
+        tuned.dsp.apply(c);
+    }
+    let mut ui = fresh(&tuned);
+    ui.set_audio_line("audio: USB Audio DAC (usb) 96000 Hz S32_LE DSP");
+    ui.set_screen(Screen::Equaliser);
+    draw(&mut ui, "shot-equaliser");
+
+    // Android Auto beside the shell (Split): a neutral test pattern where the phone's picture would be.
+    let mut ui = fresh(settings);
+    projecting(&mut ui);
+    ui.set_screen(Screen::Projection);
+    let layout = ProjectionLayout::new(LayoutMode::Split, (w, h));
+    ui.set_layout(Some(layout));
+    ui.redraw();
+    let mut buf = vec![0u8; (w * h * 4) as usize];
+    assert!(ui.render_into(&mut buf));
+    let r = layout.region;
+    // Grey steps, dark to mid, under a grid every 1/12 of the height.
+    let cell = (r.h / 12).max(1);
+    for y in r.y as u32..r.y as u32 + r.h {
+        for x in r.x as u32..r.x as u32 + r.w {
+            let i = ((y * w + x) * 4) as usize;
+            let (dx, dy) = (x - r.x as u32, y - r.y as u32);
+            let v = if dx % cell == 0 || dy % cell == 0 { 0x50 } else { 0x1c + dx * 8 / r.w * 6 };
+            let a = 255 - u32::from(buf[i + 3]);
+            for c in 0..3 {
+                buf[i + c] = (u32::from(buf[i + c]) + a * v / 255) as u8;
+            }
+            buf[i + 3] = 255;
+        }
+    }
+    let path = dir.join(format!("{}-shot-split-{w}x{h}.png", settings.theme));
+    save(&path, w, h, &buf);
+    println!("{}", path.display());
+
+    // Messages on the simulated mesh: a conversation open.
+    let mut ui = fresh(settings);
+    ui.set_messages_demo(10);
+    ui.set_screen(Screen::Messages);
+    draw(&mut ui, "shot-messages");
+    [UiKey::Next; 5].into_iter().chain([UiKey::Enter]).for_each(|k| ui.input(UiInput::Key(k)));
+    ui.input(UiInput::Pointer { x: 0, y: 0, down: true });
+    ui.input(UiInput::Pointer { x: 0, y: 0, down: false });
+    ui.take_actions();
+    draw(&mut ui, "shot-messages-thread");
+
+    // Diagnostics, healthy: the boot's times, the video's last minute, the log.
+    let root = std::env::temp_dir().join(format!("oneauto-showcase-diag-{}", std::process::id()));
+    for (d, file, text) in [("sys/class/thermal/thermal_zone0", "temp", "48312\n"), ("sys/class/hwmon/hwmon0", "name", "rpi_volt\n"), ("sys/class/hwmon/hwmon0", "in0_lcrit_alarm", "0\n"), ("sys/class/hwmon/hwmon0", "throttled", "0x0\n")] {
+        std::fs::create_dir_all(root.join(d)).unwrap();
+        std::fs::write(root.join(d).join(file), text).unwrap();
+    }
+    let s = DiagSources::new(LogRing::default(), Metadata::new(), root);
+    for (slot, ms) in [(&s.boot.started, 1080), (&s.boot.first_frame, 1310), (&s.boot.phone_connected, 4020)] {
+        slot.store(ms + 1, Relaxed);
+    }
+    *s.video.lock().unwrap() = VideoDiag { mode: "1920x1080@60".into(), last_minute: "shown 3598 repeats 1 drops 1 idle 0 (0.06% bad)".into() };
+    s.metadata.apply_nav(meta.nav.clone());
+    s.metadata.apply_media(meta.media.clone());
+    LOG.iter().filter(|l| !l.contains("WARN") && !l.contains("after boot")).for_each(|l| s.ring.push(l));
+    *oneauto::audio::out::DIAG_LINE.lock().unwrap() = "audio: USB Audio DAC (usb) 48000 Hz S32_LE bit-perfect".into();
+    let mut ui = fresh(settings);
+    ui.set_diag(&snapshot(&s));
+    ui.set_screen(Screen::Diagnostics);
+    draw(&mut ui, "shot-diagnostics");
+}
