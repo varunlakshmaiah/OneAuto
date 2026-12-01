@@ -1310,18 +1310,18 @@ fn render_showcase_to_png() {
         Ok(list) => list.split(',').filter_map(|s| s.split_once('x')).map(|(w, h)| (w.parse().unwrap(), h.parse().unwrap())).collect(),
         Err(_) => vec![(800, 480), (1920, 1080)],
     };
-    // FM: the simulator's strongest station with its RDS; the spectrum around 98 MHz; marine channel 16.
+    // FM: a simulated station with its RDS; the spectrum around two of them; the airband's emergency channel.
     let fm = Mode::Fm { hz: 91_100_000 };
     let mut tuned = RadioView::default();
     radio_until(&[Cmd::Source(Some(fm)), Cmd::Audible(true)], &mut tuned, |v| !v.rt.is_empty() && !v.ps.is_empty() && v.pty.is_some() && v.level != 0.0);
     let mut spectrum = RadioView::default();
-    radio_until(&[Cmd::View(Some(Mode::Spectrum { hz: 98_000_000 }))], &mut spectrum, |v| v.spectrum.len() >= oneauto::radio::ROWS);
-    let ch16 = Mode::General { hz: 156_800_000, demod: Demod::Nfm };
+    radio_until(&[Cmd::View(Some(Mode::Spectrum { hz: 99_200_000 }))], &mut spectrum, |v| v.spectrum.len() >= oneauto::radio::ROWS);
+    let ch16 = Mode::General { hz: 121_500_000, demod: Demod::Am };
     let mut marine = RadioView::default();
-    radio_until(&[Cmd::Squelch(10.0), Cmd::Source(Some(ch16)), Cmd::Audible(true)], &mut marine, |v| v.hz == 156_800_000 && v.level != 0.0);
+    radio_until(&[Cmd::Squelch(10.0), Cmd::Source(Some(ch16)), Cmd::Audible(true)], &mut marine, |v| v.hz == 121_500_000 && v.level != 0.0);
     marine.position = Some((12.9716, 77.5946));
     let station = |hz, name: &str| Station { mode: Mode::Fm { hz }, name: name.into() };
-    let presets = vec![station(91_100_000, "SURYA FM"), station(93_500_000, "NADI 935"), station(98_300_000, "DEMO FM")];
+    let presets = vec![station(91_100_000, "SURYA FM"), station(93_500_000, "NADI 935"), station(98_300_000, "DEMO FM"), station(100_100_000, "KAVERI"), station(104_000_000, "CITY 104")];
     let radio = RadioSettings { presets, last: fm, licensed: vec!["marine".into(), "air".into()], ..RadioSettings::default() };
 
     // The map: synthetic grid tiles (plainly not a real map) around the drive, a saved home and two places.
