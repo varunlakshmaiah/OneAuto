@@ -490,6 +490,8 @@ mod linux {
         let _ = std::fs::remove_file(OLDER); // L4: a confirmation is for the run it was given in
         rustix::fs::mknodat(rustix::fs::CWD, fifo.as_str(), rustix::fs::FileType::Fifo, Mode::from_raw_mode(0o620), 0)?;
         rustix::fs::chown(fifo.as_str(), None, Some(rustix::fs::Gid::from_raw(ONEAUTO_GID)))?;
+        // mknod's mode passes through the umask (022 at boot), which drops the group's write: set it outright.
+        std::fs::set_permissions(&fifo, std::fs::Permissions::from_mode(0o620))?;
         std::fs::create_dir_all(format!("{RUN}/p1"))?;
         std::fs::set_permissions(format!("{RUN}/p1"), std::fs::Permissions::from_mode(0o700))
     }

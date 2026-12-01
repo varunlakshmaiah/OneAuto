@@ -341,7 +341,7 @@ devchecks() {
   printf 'root\n' >&3
   await 30 $'(^|\r)# '
   # shellcheck disable=SC2016  # expanded by the guest's shell
-  o=$(as_root 'grep -E " / | /var/lib/oneauto | /run/dropbear " /proc/mounts; grep -E "^(Uid|Gid|Groups|CapInh|CapPrm|CapEff|CapBnd|NoNewPrivs):" /proc/$(pidof oneauto)/status; echo "setid-files: $(find / -xdev -type f -perm /6000 2>/dev/null | wc -l)"; ls -ian /var/lib/oneauto | cat; ls -nd /var/lib/oneauto/dropbear | cat; ls -ln /usr/lib/gstreamer-1.0/registry.bin | cat; tr "\0" "\n" </proc/$(pidof oneauto)/environ | grep "^GST_REGISTRY="; cat /etc/oneauto-dev; echo "root-dev: $(basename "$(readlink /sys/dev/block/$(awk "\$5 == \"/\" { print \$3 }" /proc/self/mountinfo))")"')
+  o=$(as_root 'grep -E " / | /var/lib/oneauto | /run/dropbear " /proc/mounts; grep -E "^(Uid|Gid|Groups|CapInh|CapPrm|CapEff|CapBnd|NoNewPrivs):" /proc/$(pidof oneauto)/status; echo "setid-files: $(find / -xdev -type f -perm /6000 2>/dev/null | wc -l)"; ls -ian /var/lib/oneauto | cat; ls -nd /var/lib/oneauto/dropbear | cat; ls -ln /usr/lib/gstreamer-1.0/registry.bin | cat; tr "\0" "\n" </proc/$(pidof oneauto)/environ | grep "^GST_REGISTRY="; cat /etc/oneauto-dev; echo "root-dev: $(basename "$(readlink /sys/dev/block/$(awk "\$5 == \"/\" { print \$3 }" /proc/self/mountinfo))")"; ls -ln /run/oneauto-update/request | cat')
   printf '%s\n' "$o" >"$w/$1.checks"
   grep -qE '^/dev/root / squashfs ro[ ,]' <<<"$o" || fail "/ is not the read-only squashfs: $o"
   grep -qx 'root-dev: mmcblk1p6' <<<"$o" || fail "/ is not root A, p6 (R116): $o"
@@ -351,6 +351,8 @@ devchecks() {
   grep -qE $'^Uid:\t1001\t1001\t1001\t1001$' <<<"$o" || fail "OneAuto is not uid 1001: $o"
   grep -qE $'^Gid:\t1001\t1001\t1001\t1001$' <<<"$o" || fail "OneAuto is not gid 1001: $o"
   grep -qE $'^NoNewPrivs:\t1$' <<<"$o" || fail "OneAuto has no NoNewPrivs: $o"
+  # The update helper's request pipe: OneAuto's group may write it (a boot umask once left it root's alone).
+  grep -qE '^prw--w---- +1 +0 +1001 ' <<<"$o" || fail "OneAuto can't write the update request pipe: $o"
   # L8: one group, no capabilities, and no setuid or setgid file on the squashfs (post-fakeroot.sh).
   grep -qE $'^Groups:\t1001 ?$' <<<"$o" || fail "OneAuto's groups are not 1001 alone: $o"
   for c in CapInh CapPrm CapEff; do grep -qE "^$c:"$'\t''0+$' <<<"$o" || fail "OneAuto has $c: $o"; done
