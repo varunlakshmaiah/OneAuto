@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # The hosted runner's root disk (~14 GB free) is too small for the workspace's test build.
       - name: Free disk space
         run: |
@@ -30,6 +30,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Shell suites and shellcheck (Docker)
         run: bash tools/ci-shell.sh
