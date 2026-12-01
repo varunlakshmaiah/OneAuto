@@ -1,0 +1,777 @@
+// Settings (the 2026-12 redesign): a home of quick toggles and seven group tiles with live summaries; a group's page
+// with its sections on the left and one section's controls on the right (at 800×480 one pane at a time, Back between
+// them); switches, segmented choices, sliders with minus and plus, preset chips, the theme picker, the paired phones'
+// cards; and, over the whole screen, a sheet of all a setting's choices and the confirm sheet for Restart and Power
+// off. What each shows comes from Rust (ui::settings_*); every control draws the knob's focus outline.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId, SettingRow, SettingOpt, SettingTile, PairedPhone } from "types.slint";
+import { Panel, Glyph, Label, Btn } from "parts.slint";
+
+// A row's height by its control: two lines for a choice or a slider with a track, the theme's two pickers taller;
+// every target in them 64 px each way at least (R40).
+global SetSize {
+    out property <length> row: max(Theme.tap, 58px * Theme.u);
+    pure public function of(k: int, level: float) -> length {
+        return k == 2 || k == 4 || (k == 3 && level >= 0) ? self.row * 1.6 : k == 6 ? 118px * Theme.u : k == 7 ? 174px * Theme.u : self.row;
+    }
+}
+
+// A round minus or plus.
+component Step inherits Rectangle {
+    in property <bool> plus;
+    in property <bool> off;
+    callback clicked;
+    width: self.height;
+    border-radius: self.height / 2;
+    background: touch.pressed ? Theme.pressed : Theme.raised;
+    Glyph {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 24px * Theme.u;
+        height: self.width;
+        source: root.plus ? Icons.plus : Icons.minus;
+        tint: root.off ? Theme.off : Theme.text;
+    }
+    touch := TouchArea {
+        enabled: !root.off;
+        clicked => { root.clicked(); }
+    }
+}
+
+// One setting: its name and note, and its control.
+component Control inherits Panel {
+    in property <SettingRow> setting;
+    in property <[SettingOpt]> opts;
+    in property <bool> lit;
+    callback clicked(ButtonId);
+    callback step(ButtonId, int);
+    callback pick(ButtonId, int);
+    small: true;
+    focused: root.lit;
+    property <length> p: 14px * Theme.u;
+    property <length> line: SetSize.row;
+    property <bool> two: root.height > root.line * 1.2;
+    property <int> k: root.setting.kind;
+    property <color> ink: root.setting.disabled ? Theme.faint : root.k == 8 ? Theme.bad : Theme.text;
+    // The right side: a switch, the value and a chevron, or minus and plus.
+    property <length> side: root.k == 1 ? 64px * Theme.u : root.k == 3 && !root.two ? 150px * Theme.u : root.k == 5 || root.k == 0 ? min(root.width * 40%, 260px * Theme.u) : root.two ? root.width * 30% : 0px;
+    // The whole row's tap: a link, a sheet, a switch, Restart or Power off.
+    TouchArea {
+        enabled: !root.setting.disabled && (root.k == 0 || root.k == 1 || root.k == 5 || root.k == 8);
+        clicked => {
+            if root.k == 1 {
+                root.step(root.setting.id, 1);
+            } else {
+                root.clicked(root.setting.id);
+            }
+        }
+    }
+    Text {
+        x: root.p;
+        y: root.two ? 4px * Theme.u : 0;
+        width: root.width - root.p * 2 - root.side;
+        height: root.k == 6 || root.k == 7 ? root.ty - 4px * Theme.u : root.two ? root.line * 0.5 : root.setting.note == "" ? root.height : root.height * 0.58;
+        text: root.setting.text;
+        color: root.ink;
+        font-size: Theme.t-m;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: root.setting.note == "" || root.two ? center : bottom;
+    }
+    if !root.two && root.setting.note != "": Text {
+        x: root.p;
+        y: root.height * 0.58;
+        width: root.width - root.p * 2 - root.side;
+        height: root.height * 0.38;
+        text: root.setting.note;
+        color: Theme.dim;
+        font-size: Theme.t-xs;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+    // On two lines the note sits right of the name; the value of a slider or chips in the accent.
+    if root.two && root.k != 6 && root.k != 7: Text {
+        x: root.width - root.p - root.side;
+        y: 4px * Theme.u;
+        width: root.side;
+        height: root.line * 0.5;
+        text: root.k == 3 || root.k == 4 ? root.setting.value : root.setting.note;
+        color: root.k == 3 || root.k == 4 ? Theme.accent : Theme.dim;
+        font-family: root.k == 3 || root.k == 4 ? Theme.data-font : "";
+        font-weight: root.k == 3 || root.k == 4 ? 700 : 400;
+        font-size: root.k == 3 || root.k == 4 ? Theme.t-l : Theme.t-xs;
+        overflow: elide;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    if (root.k == 6 || root.k == 7) && root.setting.note != "": Text {
+        x: root.width * 40%;
+        y: 4px * Theme.u;
+        width: root.width * 60% - root.p;
+        height: 26px * Theme.u;
+        text: root.setting.note;
+        color: Theme.dim;
+        font-size: Theme.t-xs;
+        overflow: elide;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    // A link, an action or a sheet: the value (a sheet's choice now) and a chevron.
+    if root.k == 0 || root.k == 5: Text {
+        x: root.width - root.side - root.p;
+        width: root.side - 28px * Theme.u;
+        height: root.height;
+        text: root.setting.value;
+        color: Theme.accent;
+        font-weight: 700;
+        font-size: Theme.t-m;
+        overflow: elide;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    if root.k == 0 || root.k == 5: Glyph {
+        x: root.width - root.p - self.width;
+        y: (root.height - self.height) / 2;
+        width: 24px * Theme.u;
+        height: self.width;
+        source: Icons.chevron;
+        tint: root.setting.disabled ? Theme.off : Theme.dim;
+    }
+    // A switch.
+    if root.k == 1: Rectangle {
+        x: root.width - root.p - self.width;
+        y: (root.height - self.height) / 2;
+        width: 52px * Theme.u;
+        height: 28px * Theme.u;
+        border-radius: self.height / 2;
+        background: root.setting.disabled ? Theme.raised : root.setting.on ? Theme.accent : Theme.off;
+        Rectangle {
+            x: root.setting.on ? parent.width - self.width - 3px * Theme.u : 3px * Theme.u;
+            y: 3px * Theme.u;
+            width: parent.height - 6px * Theme.u;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: root.setting.on ? Theme.on-accent : Theme.text;
+        }
+    }
+    // A slider: minus, the track and plus; without a track, minus, the value and plus at the right.
+    property <length> sh: max(64px, 48px * Theme.u);
+    property <length> sy: root.two ? root.line * 0.5 + (root.height - root.line * 0.5 - root.sh) / 2 : (root.height - root.sh) / 2;
+    if root.k == 3: Step {
+        x: root.two ? root.p : root.width - root.p - root.side;
+        y: root.sy;
+        height: root.sh;
+        off: root.setting.disabled;
+        clicked => { root.step(root.setting.id, -1); }
+    }
+    if root.k == 3: Step {
+        x: root.width - root.p - self.width;
+        y: root.sy;
+        height: root.sh;
+        plus: true;
+        off: root.setting.disabled;
+        clicked => { root.step(root.setting.id, 1); }
+    }
+    if root.k == 3 && !root.two: Text {
+        x: root.width - root.p - root.side + root.sh;
+        y: root.sy;
+        width: root.side - root.sh * 2;
+        height: root.sh;
+        text: root.setting.value;
+        color: root.setting.disabled ? Theme.faint : Theme.accent;
+        font-family: Theme.data-font;
+        font-weight: 700;
+        font-size: Theme.t-m;
+        overflow: elide;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.k == 3 && root.two: Rectangle {
+        x: root.p + root.sh + 16px * Theme.u;
+        y: root.sy + (root.sh - self.height) / 2;
+        width: root.width - root.p * 2 - root.sh * 2 - 32px * Theme.u;
+        height: 8px * Theme.u;
+        border-radius: self.height / 2;
+        background: Theme.off;
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(root.setting.level, 0, 1);
+            border-radius: parent.border-radius;
+            background: Theme.accent;
+        }
+        Rectangle {
+            x: parent.width * clamp(root.setting.level, 0, 1) - self.width / 2;
+            y: (parent.height - self.height) / 2;
+            width: 26px * Theme.u;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Theme.text;
+            border-width: 4px * Theme.u;
+            border-color: Theme.accent;
+        }
+        // shortcut: a tap left or right of the thumb steps once (no drag); a drag to a value if drivers ask for it.
+        TouchArea {
+            y: -14px * Theme.u;
+            height: parent.height + 28px * Theme.u;
+            clicked => { root.step(root.setting.id, self.mouse-x < parent.width * root.setting.level ? -1 : 1); }
+        }
+    }
+    // A segmented choice or preset chips: the row's choices across the width.
+    property <length> cy: root.line * 0.5;
+    property <length> ch: root.height - root.cy - 4px * Theme.u;
+    if root.k == 2: Rectangle {
+        x: root.p;
+        y: root.cy;
+        width: root.width - root.p * 2;
+        height: root.ch;
+        border-radius: Theme.radius-s;
+        background: Theme.ground;
+    }
+    for o in root.opts: Rectangle {
+        property <bool> mine: o.id == root.setting.id && (root.k == 2 || root.k == 4);
+        // Segments sit 4 px inside their dark bar; chips stand apart.
+        property <length> inset: 0px;
+        property <length> g: root.k == 4 ? 8px * Theme.u : 0px;
+        property <length> w: (root.width - root.p * 2 - self.inset * 2 - self.g * (o.n - 1)) / Math.max(1, o.n);
+        visible: self.mine;
+        x: root.p + self.inset + o.i * (self.w + self.g);
+        y: root.cy + self.inset;
+        width: self.mine ? self.w : 0px;
+        height: self.mine ? root.ch - self.inset * 2 : 0px;
+        border-radius: Theme.radius-s;
+        background: o.on ? Theme.accent : root.k == 4 ? (pt.pressed ? Theme.pressed : Theme.raised) : pt.pressed ? Theme.pressed : transparent;
+        Text {
+            width: parent.width;
+            height: o.note != "" && parent.height > 50px * Theme.u ? parent.height * 0.6 : parent.height;
+            text: o.text;
+            color: o.on ? Theme.on-accent : root.setting.disabled ? Theme.faint : Theme.text;
+            font-size: Theme.t-m;
+            font-weight: 700;
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        pt := TouchArea {
+            enabled: parent.mine && !root.setting.disabled;
+            clicked => { root.pick(root.setting.id, o.i); }
+        }
+    }
+    // The theme: the five cores as cards, or the twelve colour schemes as swatches (two rows of six).
+    property <length> ty: 30px * Theme.u;
+    for o in root.opts: sw := Rectangle {
+        property <bool> core: o.id == root.setting.id && root.k == 6;
+        property <bool> scheme: o.id == root.setting.id && root.k == 7;
+        property <int> cols: root.k == 7 ? 6 : 5;
+        property <length> g: 8px * Theme.u;
+        property <length> w: (root.width - root.p * 2 - self.g * (self.cols - 1)) / self.cols;
+        property <length> h: root.k == 7 ? (root.height - root.ty - 8px * Theme.u - self.g) / 2 : root.height - root.ty - 8px * Theme.u;
+        visible: self.core || self.scheme;
+        x: root.p + Math.mod(o.i, self.cols) * (self.w + self.g);
+        y: root.ty + Math.floor(o.i / self.cols) * (self.h + self.g);
+        width: self.core || self.scheme ? self.w : 0px;
+        height: self.core || self.scheme ? self.h : 0px;
+        border-radius: Theme.radius-s;
+        background: self.scheme ? o.ground : Theme.raised;
+        border-width: o.on ? max(3px, 3px * Theme.u) : 1px;
+        border-color: o.on ? Theme.accent : Theme.line;
+        if sw.scheme: Rectangle {
+            x: 6px * Theme.u;
+            y: 6px * Theme.u;
+            width: (parent.width - 12px * Theme.u) * 0.6;
+            height: parent.height * 0.36;
+            border-radius: 3px * Theme.u;
+            background: o.panel;
+        }
+        if sw.scheme: Rectangle {
+            x: 6px * Theme.u + (parent.width - 12px * Theme.u) * 0.64;
+            y: 6px * Theme.u;
+            width: (parent.width - 12px * Theme.u) * 0.36;
+            height: parent.height * 0.36;
+            border-radius: 3px * Theme.u;
+            background: o.accent;
+        }
+        Text {
+            x: 6px * Theme.u;
+            y: sw.scheme ? parent.height * 0.46 : parent.height * 0.08;
+            width: parent.width - 12px * Theme.u;
+            height: sw.scheme ? parent.height * 0.5 : parent.height * 0.4;
+            text: o.text;
+            color: sw.scheme ? o.ink : Theme.text;
+            font-size: sw.scheme ? Theme.t-s : Theme.t-m;
+            font-weight: 700;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        if sw.core: Text {
+            x: 6px * Theme.u;
+            y: parent.height * 0.48;
+            width: parent.width - 12px * Theme.u;
+            height: parent.height * 0.48;
+            text: o.note;
+            color: Theme.dim;
+            font-size: Theme.t-xs;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+        TouchArea {
+            enabled: sw.core || sw.scheme;
+            clicked => { root.pick(root.setting.id, o.i); }
+        }
+    }
+}
+
+// A quick toggle or a group's tile on Settings' home; a section in a group's list.
+component Tile inherits Panel {
+    in property <SettingTile> tile;
+    in property <bool> big;
+    in property <bool> chosen;
+    callback clicked;
+    small: !root.big;
+    fill: touch.pressed ? Theme.pressed : root.chosen || root.tile.on ? Theme.raised : Theme.panel;
+    property <length> p: (root.big ? 18px : 12px) * Theme.u;
+    Text {
+        x: root.p;
+        y: root.big ? root.p : 0;
+        width: root.width - root.p * 2 - (root.tile.flag != "" ? 90px * Theme.u : 0px);
+        height: root.big ? 30px * Theme.u : root.height * 0.55;
+        text: root.tile.name;
+        color: root.chosen ? Theme.accent : Theme.text;
+        font-family: root.big ? Theme.head-font : "";
+        font-weight: root.big ? Theme.head-weight : 700;
+        font-size: root.big ? 18px * Theme.u : Theme.t-s * 1.1;
+        overflow: elide;
+        vertical-alignment: root.big ? center : bottom;
+    }
+    Text {
+        x: root.p;
+        y: root.big ? root.p + 36px * Theme.u : root.height * 0.56;
+        width: root.width - root.p * 2;
+        height: root.big ? root.height - self.y - root.p : root.height * 0.38;
+        text: root.tile.note;
+        color: root.tile.on ? Theme.accent : Theme.dim;
+        font-size: root.big ? Theme.t-s : Theme.t-xs * 1.1;
+        wrap: root.big ? word-wrap : no-wrap;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+    if root.tile.flag != "": Rectangle {
+        x: root.width - self.width - root.p;
+        y: root.p;
+        width: 84px * Theme.u;
+        height: 24px * Theme.u;
+        border-radius: self.height / 2;
+        background: Theme.ok;
+        Text {
+            text: root.tile.flag;
+            color: Theme.on-accent;
+            font-size: Theme.t-s;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    // Home: the quick toggles, the groups' tiles and the update line ("" none).
+    in property <[SettingTile]> quick;
+    in property <[SettingTile]> tiles;
+    in property <string> banner;
+    // A group's page: open, its name, its sections and the one shown; at 800×480 (`narrow`) one pane at a time.
+    in property <bool> open;
+    in property <bool> narrow;
+    in property <bool> section-open;
+    in property <string> title;
+    in property <[SettingTile]> sections;
+    in property <ButtonId> section;
+    in property <[SettingRow]> settings;
+    in property <[SettingOpt]> opts;
+    // The Phones section's paired phones (none elsewhere): their cards after its rows (list rows: three a phone).
+    in property <[PairedPhone]> paired;
+    in property <ButtonId> focused;
+    in property <int> focused-row: -1;
+    callback clicked(ButtonId);
+    callback step-setting(ButtonId, int);
+    callback pick-setting(ButtonId, int);
+    callback row-clicked(int);
+    property <length> g: Theme.gap;
+    property <length> head: max(Theme.tap, 48px * Theme.u);
+
+    // --- Home ---
+    if !root.open: Text {
+        x: 4px * Theme.u;
+        y: 0;
+        width: root.width * 50%;
+        height: root.head * 0.8;
+        text: "Settings";
+        color: Theme.text;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-xl * 1.2;
+        vertical-alignment: center;
+    }
+    if !root.open && root.banner != "": Panel {
+        x: root.width * 45%;
+        y: 0;
+        width: root.width * 55%;
+        height: root.head * 0.8;
+        small: true;
+        fill: ub.pressed ? Theme.pressed : Theme.raised;
+        focused: root.focused == ButtonId.software-update;
+        Text {
+            x: 12px * Theme.u;
+            width: parent.width - 24px * Theme.u;
+            text: root.banner;
+            color: Theme.ok;
+            font-weight: 700;
+            font-size: Theme.t-m;
+            overflow: elide;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        ub := TouchArea {
+            clicked => { root.clicked(ButtonId.software-update); }
+        }
+    }
+    property <length> qy: root.head * 0.8 + root.g;
+    property <length> qh: max(Theme.tap, 52px * Theme.u);
+    property <length> qw: (root.width - root.g * (root.quick.length - 1)) / max(1, root.quick.length);
+    if !root.open: Rectangle {
+        x: 0;
+        y: 0;
+        for q[i] in root.quick: Tile {
+            x: i * (root.qw + root.g);
+            y: root.qy;
+            width: root.qw;
+            height: root.qh;
+            tile: q;
+            focused: root.focused == q.id;
+            clicked => { root.step-setting(q.id, 1); }
+        }
+    }
+    property <length> ty: root.qy + root.qh + root.g;
+    property <length> th: (root.height - root.ty - root.g) / 2;
+    if !root.open: Rectangle {
+        x: 0;
+        y: 0;
+        for t[i] in root.tiles: Tile {
+            property <int> top: i < 4 ? 4 : root.tiles.length - 4;
+            property <length> w: (root.width - root.g * (self.top - 1)) / max(1, self.top);
+            x: (i < 4 ? i : i - 4) * (self.w + root.g);
+            y: root.ty + (i < 4 ? 0px : root.th + root.g);
+            width: self.w;
+            height: root.th;
+            big: true;
+            tile: t;
+            focused: root.focused == t.id;
+            clicked => { root.clicked(t.id); }
+        }
+    }
+
+    // --- A group ---
+    if root.open: Btn {
+        x: 0;
+        y: 0;
+        width: 110px * Theme.u;
+        height: root.head;
+        icon: Icons.back;
+        label: "Back";
+        focused: root.focused == ButtonId.back;
+        clicked => { root.clicked(ButtonId.back); }
+    }
+    if root.open: Text {
+        x: 110px * Theme.u + root.g * 2;
+        y: 0;
+        width: root.width - self.x;
+        height: root.head;
+        text: root.narrow && root.section-open ? root.sections[Math.max(0, root.chosen)].name : root.title;
+        color: Theme.text;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-xl;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    property <length> by: root.head + root.g;
+    property <length> bh: root.height - root.by;
+    property <bool> list-shown: root.open && (!root.narrow || !root.section-open);
+    property <bool> rows-shown: root.open && (!root.narrow || root.section-open);
+    property <length> lw: root.narrow ? root.width : root.width * 28%;
+    property <length> rx: root.narrow ? 0px : root.lw + root.g;
+    property <int> chosen: root.section == ButtonId.sect-0 ? 0 : root.section == ButtonId.sect-1 ? 1 : root.section == ButtonId.sect-2 ? 2 : root.section == ButtonId.sect-3 ? 3 : 4;
+    if root.list-shown: Panel {
+        x: 0;
+        y: root.by;
+        width: root.lw;
+        height: root.bh;
+        property <length> s: 2px * Theme.u;
+        property <length> sh: min(SetSize.row * 1.3, (self.height - self.s * (root.sections.length + 1)) / max(1, root.sections.length));
+        for c[i] in root.sections: Tile {
+            x: parent.s;
+            y: parent.s + i * (parent.sh + parent.s);
+            width: parent.width - parent.s * 2;
+            height: parent.sh;
+            tile: c;
+            chosen: !root.narrow && i == root.chosen;
+            border-width: self.focused ? Theme.focus-w : 0px;
+            focused: root.focused == c.id;
+            clicked => { root.clicked(c.id); }
+        }
+    }
+    if root.rows-shown: VerticalLayout {
+        x: root.rx;
+        y: root.by;
+        width: root.width - root.rx;
+        height: root.bh;
+        spacing: root.g;
+        alignment: start;
+        for r in root.settings: Control {
+            height: SetSize.of(r.kind, r.level);
+            setting: r;
+            opts: root.opts;
+            lit: root.focused == r.id;
+            clicked(b) => { root.clicked(b); }
+            step(b, by) => { root.step-setting(b, by); }
+            pick(b, i) => { root.pick-setting(b, i); }
+        }
+        // Phones: each paired phone's card: its name and state; Connect or Open, Music on or off, Forget (Keep and
+        // Forget while it asks).
+        for p[i] in root.paired: Panel {
+            height: SetSize.row + 10px * Theme.u;
+            small: true;
+            border-color: p.armed ? Theme.bad : Theme.line;
+            property <length> bw: min(110px * Theme.u, self.width * 18%);
+            Text {
+                x: 14px * Theme.u;
+                y: parent.height * 0.1;
+                width: parent.width - parent.bw * 3 - 50px * Theme.u;
+                height: parent.height * 0.45;
+                text: p.name;
+                color: Theme.text;
+                font-weight: 700;
+                font-size: Theme.t-m;
+                overflow: elide;
+                vertical-alignment: bottom;
+            }
+            Text {
+                x: 14px * Theme.u;
+                y: parent.height * 0.56;
+                width: parent.width - parent.bw * 3 - 50px * Theme.u;
+                height: parent.height * 0.36;
+                text: p.status;
+                color: p.ok ? Theme.dim : Theme.warn;
+                font-size: Theme.t-xs;
+                overflow: elide;
+                vertical-alignment: top;
+            }
+            for b[j] in [p.action, p.music, p.armed ? "Keep" : "Forget"]: Btn {
+                x: parent.width - (3 - j) * (parent.bw + 6px * Theme.u);
+                y: 5px * Theme.u;
+                width: parent.bw;
+                height: parent.height - 10px * Theme.u;
+                label: b;
+                primary: j == 0 && !p.armed;
+                tone: j == 2 && !p.armed ? transparent : j == 0 && p.armed ? Theme.bad : transparent;
+                focused: root.focused == ButtonId.row && root.focused-row == i * 3 + j;
+                clicked => { root.row-clicked(i * 3 + j); }
+            }
+        }
+    }
+}
+
+// The choice sheet over the whole screen: the setting's name and note, all its choices (the one now ticked), in
+// columns where they are many (time zones), and Close.
+export component ChoiceSheet inherits Rectangle {
+    in property <string> title;
+    in property <string> note;
+    in property <[SettingOpt]> opts;
+    in property <ButtonId> focused;
+    in property <int> focused-row: -1;
+    callback clicked(ButtonId);
+    callback row-clicked(int);
+    background: #000000a0;
+    TouchArea {
+        clicked => { root.clicked(ButtonId.sheet-close); }
+    }
+    // shortcut: a long list (the time zones) takes rows 52 px tall at 800×480, under R40's 64, to fit five columns of
+    // five; a list that scrolls if the zones grow past that.
+    property <length> p: 14px * Theme.u;
+    property <length> m: 8px * Theme.u;
+    property <length> head: 58px * Theme.u;
+    property <length> avail: root.height - root.m * 2 - root.p * 3 - root.head - Theme.tap;
+    property <length> oh: root.opts.length <= 5 * Math.floor(root.avail / (Theme.tap + 6px * Theme.u)) ? Theme.tap : 52px * Theme.u;
+    property <int> per: Math.max(1, Math.floor(root.avail / (root.oh + 6px * Theme.u)));
+    property <int> cols: Math.min(5, Math.ceil(root.opts.length / root.per));
+    property <int> rows: Math.ceil(root.opts.length / Math.max(1, root.cols));
+    property <length> dw: Math.min(root.width - root.m * 2, 520px * Theme.u * root.cols);
+    property <length> dh: root.head + root.p * 3 + root.rows * (root.oh + 6px * Theme.u) + Theme.tap;
+    Panel {
+        x: (root.width - root.dw) / 2;
+        y: (root.height - root.dh) / 2;
+        width: root.dw;
+        height: root.dh;
+        fill: Theme.panel;
+        TouchArea { }
+        Text {
+            x: root.p;
+            y: root.p;
+            width: parent.width - root.p * 2;
+            height: 28px * Theme.u;
+            text: root.title;
+            color: Theme.text;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: Theme.t-xl;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: root.p;
+            y: root.p + 28px * Theme.u;
+            width: parent.width - root.p * 2;
+            height: 22px * Theme.u;
+            text: root.note;
+            color: Theme.dim;
+            font-size: Theme.t-s;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        property <length> cw: (self.width - root.p * 2 - 8px * Theme.u * (root.cols - 1)) / root.cols;
+        for o[i] in root.opts: Panel {
+            x: root.p + Math.floor(i / root.rows) * (parent.cw + 8px * Theme.u);
+            y: root.head + root.p * 2 + Math.mod(i, root.rows) * (root.oh + 6px * Theme.u);
+            width: parent.cw;
+            height: root.oh;
+            small: true;
+            fill: ot.pressed ? Theme.pressed : o.on ? Theme.raised : Theme.panel;
+            border-color: o.on ? Theme.accent : Theme.line;
+            border-width: root.focused == ButtonId.row && root.focused-row == i ? Theme.focus-w : o.on ? 2px * Theme.u : 1px;
+            focused: root.focused == ButtonId.row && root.focused-row == i;
+            Rectangle {
+                x: 12px * Theme.u;
+                y: (parent.height - self.height) / 2;
+                width: 22px * Theme.u;
+                height: self.width;
+                border-radius: self.width / 2;
+                border-width: 3px * Theme.u;
+                border-color: o.on ? Theme.accent : Theme.faint;
+                Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    y: self.x;
+                    width: parent.width * 0.45;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: o.on ? Theme.accent : transparent;
+                }
+            }
+            Text {
+                x: 44px * Theme.u;
+                y: o.note == "" ? 0 : parent.height * 0.08;
+                width: parent.width - self.x - 8px * Theme.u;
+                height: o.note == "" ? parent.height : parent.height * 0.5;
+                text: o.text;
+                color: Theme.text;
+                font-weight: 700;
+                font-size: root.cols > 2 ? Theme.t-s : Theme.t-m;
+                overflow: elide;
+                vertical-alignment: o.note == "" ? center : bottom;
+            }
+            if o.note != "": Text {
+                x: 44px * Theme.u;
+                y: parent.height * 0.58;
+                width: parent.width - self.x - 8px * Theme.u;
+                height: parent.height * 0.36;
+                text: o.note;
+                color: Theme.dim;
+                font-size: Theme.t-xs;
+                overflow: elide;
+                vertical-alignment: top;
+            }
+            ot := TouchArea {
+                clicked => { root.row-clicked(i); }
+            }
+        }
+        Btn {
+            x: root.p;
+            y: parent.height - root.p - self.height;
+            width: parent.width - root.p * 2;
+            height: Theme.tap;
+            label: "Close";
+            focused: root.focused == ButtonId.sheet-close;
+            clicked => { root.clicked(ButtonId.sheet-close); }
+        }
+    }
+}
+
+// Restart or Power off asks here first: what happens, Cancel, and the red yes.
+export component ConfirmSheet inherits Rectangle {
+    in property <string> title;
+    in property <string> text;
+    in property <string> yes;
+    in property <ButtonId> focused;
+    callback clicked(ButtonId);
+    background: #000000a0;
+    TouchArea {
+        clicked => { root.clicked(ButtonId.confirm-no); }
+    }
+    property <length> p: 22px * Theme.u;
+    Panel {
+        width: min(root.width - 32px * Theme.u, 420px * Theme.u);
+        height: min(root.height - 32px * Theme.u, 230px * Theme.u);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        fill: Theme.panel;
+        TouchArea { }
+        Text {
+            x: root.p;
+            y: root.p;
+            width: parent.width - root.p * 2;
+            height: 34px * Theme.u;
+            text: root.title;
+            color: Theme.text;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: Theme.t-xl;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Text {
+            x: root.p;
+            y: root.p + 38px * Theme.u;
+            width: parent.width - root.p * 2;
+            height: parent.height - self.y - root.p * 2 - Theme.tap;
+            text: root.text;
+            color: Theme.dim;
+            font-size: Theme.t-m;
+            wrap: word-wrap;
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: top;
+        }
+        property <length> bw: (self.width - root.p * 2 - 12px * Theme.u) / 2;
+        Btn {
+            x: root.p;
+            y: parent.height - root.p - self.height;
+            width: parent.bw;
+            height: Theme.tap;
+            label: "Cancel";
+            focused: root.focused == ButtonId.confirm-no;
+            clicked => { root.clicked(ButtonId.confirm-no); }
+        }
+        Btn {
+            x: root.p + parent.bw + 12px * Theme.u;
+            y: parent.height - root.p - self.height;
+            width: parent.bw;
+            height: Theme.tap;
+            label: root.yes;
+            tone: Theme.bad;
+            focused: root.focused == ButtonId.confirm-yes;
+            clicked => { root.clicked(ButtonId.confirm-yes); }
+        }
+    }
+}

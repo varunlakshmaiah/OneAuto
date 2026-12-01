@@ -15,16 +15,17 @@ import { KeyCap } from "keyboard.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { Live } from "live.slint";
-import { Screen, PageKind, ButtonId, SettingRow, Gauge, AppTile, HomeCard, StatusSlot, PairedPhone, NavLane, DspSlider, DspChoice, DspCol, RecentRow, NetRow, DriveTile, TyreCell, DriveFig, SensorRow } from "types.slint";
+import { Screen, PageKind, ButtonId, SettingRow, SettingOpt, SettingTile, Gauge, AppTile, HomeCard, StatusSlot, PairedPhone, NavLane, DspSlider, DspChoice, DspCol, RecentRow, NetRow, DriveTile, TyreCell, DriveFig, SensorRow } from "types.slint";
 import { IncomingPanel } from "call.slint";
 import { Wordmark } from "parts.slint";
 import { Rail, StatusBar, BottomBar } from "shell.slint";
-import { HomePage, AppsPage, SettingsPage, PairPanel, MediaPage, DiagPage, PhonePage, VehiclePage, ConnectPage, VideoPage } from "pages.slint";
+import { HomePage, AppsPage, PairPanel, MediaPage, DiagPage, PhonePage, VehiclePage, ConnectPage, VideoPage } from "pages.slint";
 import { DrivePage, DriveData, AlertStrip, AlertBlock, AlertTakeover } from "drive.slint";
 import { EqualiserPage, SpeakersPage } from "sound.slint";
 import { Boot } from "boot.slint";
 import { Side } from "side.slint";
 import { CockpitHome, EditorialHome, MosaicHome } from "home.slint";
+import { SettingsPage, ChoiceSheet, ConfirmSheet } from "settings.slint";
 import { ControlsPage } from "controls.slint";
 import { VolumePill, NoticePill } from "overlay.slint";
 import { AboutPage } from "about.slint";
@@ -39,7 +40,7 @@ import { TouchCalPage, ModeTrialPanel } from "screen.slint";
 // f-maps: the Map page and its data.
 import { MapPage, MapData, MapMark } from "map.slint";
 
-export { Screen, PageKind, ButtonId, SettingRow, Gauge, AppTile, HomeCard, StatusSlot, PairedPhone, NavLane, DspSlider, DspChoice, DspCol, RecentRow, MediaRow, MediaTile, KeyCap, Theme, Icons, Live, DriveData, DriveTile, TyreCell, DriveFig, SensorRow, MapData, MapMark, RadioData, ToolsData, EmergencyData }
+export { Screen, PageKind, ButtonId, SettingRow, SettingOpt, SettingTile, Gauge, AppTile, HomeCard, StatusSlot, PairedPhone, NavLane, DspSlider, DspChoice, DspCol, RecentRow, MediaRow, MediaTile, KeyCap, Theme, Icons, Live, DriveData, DriveTile, TyreCell, DriveFig, SensorRow, MapData, MapMark, RadioData, ToolsData, EmergencyData }
 
 export component App inherits Window {
     in property <Screen> screen: Screen.splash;
@@ -59,10 +60,28 @@ export component App inherits Window {
     in property <int> apps-cols: 4;
     in property <[HomeCard]> cards;
     in property <[StatusSlot]> slots;
-    // Settings: its categories, the one shown, and its rows.
-    in property <[AppTile]> setting-cats;
-    in property <ButtonId> setting-cat;
+    // Settings (ui::sync_settings): home's quick toggles, group tiles and update line; a group's page (open, at
+    // 800×480 one pane at a time), its name, sections and the one shown, its rows and their choices, the Phones
+    // section's paired phones; the choice sheet (its setting's name, note and choices) and the confirm sheet.
+    in property <[SettingTile]> setting-quick;
+    in property <[SettingTile]> setting-tiles;
+    in property <string> setting-banner;
+    in property <bool> setting-open;
+    in property <bool> setting-narrow;
+    in property <bool> setting-section-open;
+    in property <string> setting-title;
+    in property <[SettingTile]> setting-sections;
+    in property <ButtonId> setting-section;
     in property <[SettingRow]> settings;
+    in property <[SettingOpt]> setting-opts;
+    in property <[PairedPhone]> setting-paired;
+    in property <bool> sheet-shown;
+    in property <string> sheet-title;
+    in property <string> sheet-note;
+    in property <[SettingOpt]> sheet-opts;
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+    in property <string> confirm-yes;
     // w1-dsp: the DSP page's sliders (the page shown's), the Equaliser's preset row, and whether the DSP is on.
     in property <[DspSlider]> dsp-sliders;
     in property <SettingRow> dsp-preset;
@@ -258,8 +277,9 @@ export component App inherits Window {
     in property <length> side-w;
     in property <length> side-h;
     callback clicked(ButtonId);
-    // A setting's step: -1 down, 1 up.
+    // A setting's step: -1 down, 1 up; a setting's choice `i` picked (a segment, a chip, a core or a scheme).
     callback step-setting(ButtonId, int);
+    callback pick-setting(ButtonId, int);
     // w1-dsp: slider `i` of the DSP page shown pressed or dragged to `f` (0 at its bottom or left, 1 at its top or right).
     callback slide(int, float);
     // fx-dsp: slider `i` double-tapped: its default.
@@ -480,12 +500,24 @@ export component App inherits Window {
         y: root.cy;
         width: root.cw;
         height: root.ch;
-        categories: root.setting-cats;
-        category: root.setting-cat;
+        quick: root.setting-quick;
+        tiles: root.setting-tiles;
+        banner: root.setting-banner;
+        open: root.setting-open;
+        narrow: root.setting-narrow;
+        section-open: root.setting-section-open;
+        title: root.setting-title;
+        sections: root.setting-sections;
+        section: root.setting-section;
         settings: root.settings;
+        opts: root.setting-opts;
+        paired: root.setting-paired;
         focused: root.focused;
+        focused-row: root.focused-row;
         clicked(b) => { root.clicked(b); }
         step-setting(b, by) => { root.step-setting(b, by); }
+        pick-setting(b, i) => { root.pick-setting(b, i); }
+        row-clicked(i) => { root.row-clicked(i); }
     }
     if root.shell && root.screen == Screen.equaliser: EqualiserPage {
         x: root.cx;
@@ -879,6 +911,26 @@ export component App inherits Window {
 
     // w1-calls: a call ringing, on the overlay layer over every screen once the shell is up (the projection and a
     // video too: taps on it are routed here, ui::incoming_rect); a reverse camera's overlay comes first.
+    if root.shell && root.screen == Screen.settings && root.sheet-shown: ChoiceSheet {
+        width: root.width;
+        height: root.height;
+        title: root.sheet-title;
+        note: root.sheet-note;
+        opts: root.sheet-opts;
+        focused: root.focused;
+        focused-row: root.focused-row;
+        clicked(b) => { root.clicked(b); }
+        row-clicked(i) => { root.row-clicked(i); }
+    }
+    if root.shell && root.screen == Screen.settings && root.confirm-title != "": ConfirmSheet {
+        width: root.width;
+        height: root.height;
+        title: root.confirm-title;
+        text: root.confirm-text;
+        yes: root.confirm-yes;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
     if root.shell-ready && root.call-incoming && !root.overlay: IncomingPanel {
         x: root.call-x;
         y: root.call-y;

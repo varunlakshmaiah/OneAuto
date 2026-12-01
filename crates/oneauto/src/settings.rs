@@ -22,6 +22,8 @@ const GRACE: (u32, u32) = (0, 3600);
 pub const LOW_BATTERY: [u32; 9] = [0, 110, 112, 114, 116, 118, 120, 122, 124];
 const BRIGHTNESS: (u32, u32) = (crate::power::backlight::MIN_LEVEL, 100);
 /// The `shutdown` values: power off at the grace period's end (or after a minute of low voltage), or stay on, dimmed.
+/// The `night_mode` values: Auto follows the lights input (Day without one), or always day, or always night.
+pub const NIGHT_MODES: [&str; 3] = ["auto", "day", "night"];
 pub const SHUTDOWNS: [&str; 2] = ["poweroff", "stay"];
 /// The `after_unplug` values (round 2): after the cable's phone leaves, wireless waits for Connect, or reconnects.
 pub const AFTER_UNPLUG: [&str; 2] = ["wait", "reconnect"];
@@ -73,7 +75,10 @@ pub struct Settings {
     pub video_tier: String,
     pub dpi: u32,
     pub volume: u32,
+    /// Night now (the backlight's night level, the night look): set by `night_mode`, and in Auto by the lights input.
     pub night: bool,
+    /// One of `NIGHT_MODES`; a file without it takes `night` (true: "night", else "day").
+    pub night_mode: String,
     /// One of `AUDIO_OUTS` (R97); `ONEAUTO_AUDIO_OUT`, when set, overrides it.
     pub audio_out: String,
     /// Empty means automatic; "card:<ALSA id>" a card chosen in Settings › Sound; anything else an ALSA device.
@@ -465,6 +470,7 @@ impl Default for Settings {
             dpi: 160,
             volume: 80,
             night: false,
+            night_mode: "day".into(),
             audio_out: "auto".into(),
             mic: String::new(),
             wireless: true,
@@ -598,6 +604,8 @@ pub fn load(path: &Path) -> Settings {
         Some(_) => log::warn!("settings: {k} has the wrong type; using {dst}"),
     };
     flag("night", &mut s.night);
+    s.night_mode = if s.night { "night" } else { "day" }.into();
+    text("night_mode", &|v| NIGHT_MODES.contains(&v), &mut s.night_mode);
     flag("wireless", &mut s.wireless);
     flag("vehicle_connect_at_start", &mut s.vehicle_connect_at_start);
     flag("wifi_internet", &mut s.wifi_internet);
@@ -718,7 +726,10 @@ pub enum SettingChange {
     VolumeMaxStep(i32),
     DpiStep(i32),
     VolumeStep(i32),
+    /// Night now: the lights input in Auto (and the maintainer's lights switch), not the mode.
     Night(bool),
+    /// One of `NIGHT_MODES`: Day and Night set `night` too; Auto starts as Day.
+    NightMode(String),
     Bench(bool),
     Wireless(bool),
     Country(String),
@@ -892,6 +903,11 @@ impl SettingsHub {
                 self.set(|s| s.volume = step(s.volume, by, VOLUME).min(if s.external_dsp.is_empty() { VOLUME.1 } else { s.volume_max }))
             }
             SettingChange::Night(on) => self.set(|s| s.night = on),
+            SettingChange::NightMode(m) if NIGHT_MODES.contains(&m.as_str()) => self.set(|s| (s.night, s.night_mode) = (m == "night", m)),
+            SettingChange::NightMode(m) => {
+                log::warn!("settings: night_mode {m:?} is not one of {NIGHT_MODES:?}; ignored");
+                false
+            }
             SettingChange::Wireless(on) => self.set(|s| s.wireless = on),
             SettingChange::WifiInternet(on) => self.set(|s| s.wifi_internet = on),
             SettingChange::VehicleConnectAtStart(on) => self.set(|s| s.vehicle_connect_at_start = on),

@@ -1749,7 +1749,7 @@ fn render_cores_to_png() {
             ui.tick(1_795_893_840);
             ui.set_audio_line("audio: USB Audio DAC (usb) 48000 Hz S32_LE bit-perfect");
             ui.set_wireless(&WirelessState::Ready, None);
-            let mut shot = |ui: &mut Ui, name: &str| {
+            let shot = |ui: &mut Ui, name: &str| {
                 let buf = settled(ui, w, h);
                 save(&dir.join(format!("core-{core}-{scheme}-{name}-{w}x{h}.png")), w, h, &buf);
             };
@@ -1763,6 +1763,64 @@ fn render_cores_to_png() {
             for (name, screen) in [("media", Screen::Media), ("settings", Screen::Settings), ("apps", Screen::Apps), ("map", Screen::Map)] {
                 ui.set_screen(screen);
                 shot(&mut ui, name);
+            }
+        }
+    }
+}
+
+/// Settings (the redesign) at both sizes: home, a group's sections, a section's controls (sliders and a segmented
+/// choice; the theme's pickers; the paired phones), a choice sheet (a short list and the time zones), and the confirm
+/// sheet; the knob takes each there as a driver's would.
+#[test]
+#[ignore = "writes PNGs to $ONEAUTO_RENDER_DIR, for a look by eye"]
+fn render_settings_to_png() {
+    let Some(dir) = std::env::var_os("ONEAUTO_RENDER_DIR").map(PathBuf::from) else {
+        return eprintln!("ONEAUTO_RENDER_DIR is not set: nothing rendered");
+    };
+    std::fs::create_dir_all(&dir).unwrap();
+    use UiKey::{Enter, Next};
+    // From Settings' home: the focus shown, on to group `g`'s tile, into it, on to section `s`, into it, on to row `r`.
+    let path = |g: usize, s: usize, r: Option<usize>| {
+        let mut k = vec![Next; 6 + g];
+        k.push(Enter);
+        k.extend(std::iter::repeat_n(Next, s));
+        k.push(Enter);
+        if let Some(r) = r {
+            k.extend(std::iter::repeat_n(Next, r));
+            k.push(Enter);
+        }
+        k
+    };
+    let phone = |name: &str, address: &str, connected| aa_wireless::Phone { name: name.into(), address: address.into(), connected, ..Default::default() };
+    for (core, scheme) in [("main", "amber"), ("race", "race"), ("editorial", "daylight")] {
+        let settings = Settings { core: core.into(), scheme: scheme.into(), night_mode: "auto".into(), ..Default::default() };
+        for (w, h) in [(800, 480), (1920, 1080)] {
+            for (name, keys) in [
+                ("home", vec![]),
+                ("display-list", { let mut k = vec![Next; 6]; k.push(Enter); k }),
+                ("display", path(0, 0, None)),
+                ("theme", path(0, 1, None)),
+                ("phones", path(2, 0, None)),
+                ("sheet", path(2, 2, Some(0))),
+                ("zones", path(6, 1, Some(0))),
+                ("power", path(5, 0, None)),
+                ("confirm", path(5, 1, Some(1))),
+            ] {
+                if core != "main" && !matches!(name, "home" | "display" | "theme") {
+                    continue;
+                }
+                let mut ui = Ui::new(w, h);
+                ui.load_shell(false);
+                ui.set_settings(&settings, false);
+                ui.tick(1_795_893_840);
+                ui.set_wireless(&WirelessState::Ready, None);
+                ui.set_paired(&[aa_wireless::Phone { aa: true, ..phone("realme RMX3851", "AA:AA:AA:AA:AA:01", true) }, phone("Tablet", "AA:AA:AA:AA:AA:02", false)]);
+                ui.set_screen(Screen::Settings);
+                for k in keys {
+                    ui.input(UiInput::Key(k));
+                }
+                let buf = settled(&mut ui, w, h);
+                save(&dir.join(format!("settings-{core}-{name}-{w}x{h}.png")), w, h, &buf);
             }
         }
     }

@@ -126,17 +126,34 @@ fn buttons(hits: &[UiAction]) -> Vec<UiAction> {
     b
 }
 
-/// R114: taps Settings' category `i` (0 Display ... 5 System) in the list on the left.
-fn category(ui: &mut Ui, w: u32, h: u32, i: i32) {
-    let (cx, cy, cw, ch) = page_rect(PageKind::Tall, w, h);
-    let cat_h = (ch - 8 * h as i32 / 480 - 5 * 4 * h as i32 / 480) / 6;
-    assert_eq!(tap(ui, cx + cw * 15 / 100, cy + 4 * h as i32 / 480 + i * (cat_h + 4 * h as i32 / 480) + cat_h / 2), [], "a category is the page's own");
+/// Settings' group `g` (0 Display & Home ... 6 System), its section `s` shown, by the knob from Settings' home: Back
+/// up to the home first, then the focus shown on the first quick toggle, on past the five to the group's tile, into
+/// it, on to the section and into it (the knob on its first row). Nothing is asked of the hub.
+fn settings_at(ui: &mut Ui, g: usize, s: usize) {
+    ui.set_screen(Screen::Settings);
+    for _ in 0..3 {
+        ui.input(UiInput::Key(UiKey::Back));
+    }
+    tap(ui, 2, 2); // a touch hides the focus; another page forgets where it was: the next key shows it on the first stop
+    (ui.set_screen(Screen::Home), ui.set_screen(Screen::Settings));
+
+    for k in [vec![UiKey::Next; 6 + g], vec![UiKey::Enter], vec![UiKey::Next; s], vec![UiKey::Enter]].concat() {
+        ui.input(UiInput::Key(k));
+    }
+    ui.take_actions();
 }
 
 /// The first point of the page area, scanned every 8 px, whose tap raises `a`.
 fn find(ui: &mut Ui, w: u32, h: u32, a: &UiAction) -> Option<(i32, i32)> {
     let (cx, cy, cw, ch) = content_rect(w, h);
     (cy..cy + ch).step_by(8).flat_map(|y| (cx..cx + cw).step_by(8).map(move |x| (x, y))).find(|&(x, y)| tap(ui, x, y).contains(a))
+}
+
+/// `find` on a Settings section's controls: under its Back (a tap there would go up a level), to the screen's foot.
+fn find_setting(ui: &mut Ui, w: u32, h: u32, a: &UiAction) -> Option<(i32, i32)> {
+    let (cx, cy, cw, ch) = page_rect(PageKind::Tall, w, h);
+    let top = cy + 72 * h as i32 / 480;
+    (top..cy + ch).step_by(8).flat_map(|y| (cx..cx + cw).step_by(8).map(move |x| (x, y))).find(|&(x, y)| tap(ui, x, y).contains(a))
 }
 
 /// Taps down the column at `x`: each button's action, once per pixel row it covers.
@@ -186,7 +203,7 @@ fn home_buttons_raise_actions() {
     // The bottom bar: volume down and up, day/night, mute.
     let y = h as i32 - (m.pad + m.bar_h / 2.0) as i32;
     let bar = across(&mut ui, w, h, y);
-    assert_eq!(buttons(&bar), [set(SettingChange::VolumeStep(-5)), set(SettingChange::VolumeStep(5)), set(SettingChange::Night(true)), set(SettingChange::Mute(true))]);
+    assert_eq!(buttons(&bar), [set(SettingChange::VolumeStep(-5)), set(SettingChange::VolumeStep(5)), set(SettingChange::NightMode("night".into())), set(SettingChange::Mute(true))]);
     ui.set_phone(true);
     let hits = down(&mut ui, cx + cw / 4);
     assert_eq!(buttons(&hits), [UiAction::BackToAndroidAuto], "with a phone, the card is Android Auto");
@@ -220,7 +237,7 @@ fn keys_press_the_focused_button() {
         assert_eq!(keys(&mut ui, &down(1)), [want.clone()], "the rail");
     }
     assert_eq!(keys(&mut ui, &down(9)), [UiAction::SetSetting(SettingChange::Mute(true))], "the bottom bar; stops at the last");
-    assert_eq!(keys(&mut ui, &up(1)), [UiAction::SetSetting(SettingChange::Night(true))]);
+    assert_eq!(keys(&mut ui, &up(1)), [UiAction::SetSetting(SettingChange::NightMode("night".into()))]);
     assert_eq!(keys(&mut ui, &[UiKey::Menu]), [], "no phone: Menu stays home");
     ui.set_phone(true);
     assert_eq!(keys(&mut ui, &up(20)), [UiAction::BackToAndroidAuto]);
@@ -267,10 +284,11 @@ fn ui_redraws_only_on_change() {
     assert!(!ui.render_into(&mut buf), "a tap on no button, with nothing focused, draws nothing");
 }
 
-/// R39, R46, R114: Settings by category. The categories down the left (each at least 64 px tall) show their rows on
-/// the right; a row's left half steps it down, its right half up. The knob: the categories, then the chosen one's
-/// rows; Enter on a category shows it and goes to its first row; Left and Right step a row, Enter steps it up; Back
-/// goes up to the category, then out to Apps. The display thread applies each change to the hub (clamped there;
+/// R39, R46, R114: Settings (the redesign): a home of quick toggles and seven groups; a group's sections, each
+/// section's controls. By touch: a segment, a slider's minus and plus, a switch, a quick toggle. The knob: Enter on a
+/// number or a choice of more than two holds it, the arrows change it, Enter lets it go; an on/off or a choice of two
+/// steps at each Enter; a longer list opens its sheet on the choice now, and a choice there picks it and closes it;
+/// Back goes up a level each time, then out to Apps. The display thread applies each change to the hub (clamped there;
 /// bench is never saved). The display modes are the connector's 60 Hz ones.
 #[test]
 fn settings_page_changes_hub() {
@@ -292,25 +310,15 @@ fn settings_page_changes_hub() {
     ui.set_settings(&hub.get(), hub.bench());
     assert!(!ui.render_into(&mut buf), "the same values draw nothing");
 
-    // Taps down the rows' left halves: each row's step down, at least 64 px tall; Display first, then Sound.
-    let (cx, cy, cw, ch) = page_rect(PageKind::Tall, w, h);
-    let left = |ui: &mut Ui| -> Vec<UiAction> { (cy..cy + ch).flat_map(|y| tap(ui, cx + cw * 40 / 100, y)).collect() };
+    // By touch: home's quick toggles; Brightness & night's segments and sliders.
     let set = UiAction::SetSetting;
-    let night = |by| SettingChange::BrightnessStep { night: true, by };
-    let display = [set(SettingChange::DisplayMode("1280x720".into())), set(SettingChange::Night(true)), set(SettingChange::BrightnessStep { night: false, by: -5 }), set(night(-5)), set(SettingChange::Backlight("pwm".into())), set(SettingChange::Core("mosaic".into()))];
-    let hits = left(&mut ui);
-    assert_eq!(buttons(&hits), display);
-    for b in display {
-        let rows = hits.iter().filter(|&a| *a == b).count();
-        assert!(rows >= 64, "{b:?} is {rows} px tall");
+    for a in [set(SettingChange::NightMode("night".into())), set(SettingChange::Wireless(false)), set(SettingChange::Bench(true))] {
+        assert!(find(&mut ui, w, h, &a).is_some(), "home: {a:?}");
     }
-    category(&mut ui, w, h, 1);
-    let dsp_on = set(SettingChange::Dsp(oneauto_dsp::Cmd::On(true)));
-    // O-9: Loudness takes no step while the DSP is off (sound_rows_switch_the_dsp_and_open_its_pages).
-    let sound = [set(SettingChange::VolumeStep(-5)), UiAction::OpenAudioPage, dsp_on, UiAction::OpenEqualiser, UiAction::OpenSpeakers];
-    assert_eq!(buttons(&left(&mut ui)), sound, "Sound");
-    let cats: Vec<i32> = (cy..cy + ch).filter(|&y| tap(&mut ui, cx + cw * 15 / 100, y).is_empty()).collect();
-    assert_eq!(cats.len() as i32, ch, "the categories are the page's own");
+    settings_at(&mut ui, 0, 0);
+    for a in [set(SettingChange::NightMode("auto".into())), set(SettingChange::NightMode("night".into())), set(SettingChange::BrightnessStep { night: false, by: -5 }), set(SettingChange::BrightnessStep { night: true, by: 5 })] {
+        assert!(find_setting(&mut ui, w, h, &a).is_some(), "Brightness & night: {a:?}");
+    }
     assert_eq!(hub.version(), 0, "the UI only asks; the display thread applies");
 
     let keys = |ui: &mut Ui, keys: &[UiKey]| -> Vec<UiAction> {
@@ -327,70 +335,64 @@ fn settings_page_changes_hub() {
         }
         other
     };
-    use UiKey::{Back, Down, Enter, Left, Right, Up};
-    // O-14: the arrows go by place (the categories are a column, a category's rows another); Enter on a number or a
-    // choice of more than two holds it, the arrows then change it, Enter lets it go; an on/off steps at each Enter.
-    // Media: Enter shows it and goes to its first row (Video); DPI below it, then the Android Auto layout.
-    keys(&mut ui, &[Down, Down, Down, Down, Enter, Down, Enter, Right]);
-    assert_eq!(hub.get().dpi, 170);
-    assert_eq!(load(&path).dpi, 170, "saved");
-    keys(&mut ui, &[Right; 10]);
-    assert_eq!(hub.get().dpi, 240, "clamped at 240");
-    keys(&mut ui, &[Left, Right, Enter]);
-    assert_eq!(hub.get().dpi, 240);
-    keys(&mut ui, &[Down]);
-    assert_eq!(hub.get().dpi, 240, "let go: Down moves on");
-    assert_eq!(keys(&mut ui, &[Down, Enter]), [UiAction::OpenMedia], "Music sources");
-    keys(&mut ui, &[Up, Enter, Right, Enter]);
-    assert_eq!(load(&path).aa_layout, LayoutMode::Full, "the Android Auto layout, in Media since w1-sys");
-    // Back: up to Media, then Vehicle: Devices, grace, at its end, bench (in System before O-18's About).
+    use UiKey::{Back, Down, Enter, Left, Right};
+    // Brightness & night: night mode held (one of three) and stepped on; the day's brightness down a step.
+    settings_at(&mut ui, 0, 0);
+    keys(&mut ui, &[Enter, Right, Enter, Down, Enter, Left, Enter]);
+    assert_eq!((load(&path).night_mode.as_str(), load(&path).brightness_day), ("night", 95), "saved");
+    // Held, a key's repeats step it too (rule 9's pace); let go, a repeat only moves the focus.
+    ui.input(UiInput::Key(Enter));
+    ui.input(UiInput::Key(Right));
+    ui.input(UiInput::Repeat(Right));
+    assert_eq!(ui.take_actions(), [set(SettingChange::BrightnessStep { night: false, by: 5 }), set(SettingChange::BrightnessStep { night: false, by: 5 })]);
+    keys(&mut ui, &[Enter]);
+    // The theme: the core and the colour scheme, each held and stepped.
+    settings_at(&mut ui, 0, 1);
+    keys(&mut ui, &[Enter, Right, Enter, Down, Enter, Right, Right, Enter]);
+    assert_eq!((load(&path).core.as_str(), load(&path).scheme.as_str()), ("race", "glacier"));
+    // Display & touch: the modes' sheet, on "auto" and then the connector's 60 Hz sizes, each once.
+    settings_at(&mut ui, 0, 3);
+    keys(&mut ui, &[Enter]);
+    assert_eq!(ui.focus_map().iter().filter(|s| s.0.starts_with("Row(")).count(), 3, "auto, 1920x1080, 1280x720");
+    keys(&mut ui, &[Down, Down, Enter]);
+    assert_eq!(hub.get().display_mode, "1280x720", "picked, and the sheet closes");
+    // Android Auto display: DPI's sheet picks a size; the clamp holds a value off the list.
+    settings_at(&mut ui, 2, 2);
+    keys(&mut ui, &[Down, Enter, Down, Enter]);
+    assert_eq!((hub.get().dpi, load(&path).dpi), (170, 170));
+    // Volume held and stepped down twice.
+    settings_at(&mut ui, 1, 0);
+    keys(&mut ui, &[Enter, Left, Left, Enter]);
+    assert_eq!(hub.get().volume, 70);
+    // R126: the wireless switch, saved.
+    settings_at(&mut ui, 2, 1);
+    keys(&mut ui, &[Enter]);
+    assert!(!hub.get().wireless && !load(&path).wireless);
+    // Power: the grace period held (thirty seconds a step), what its end does, then bench mode, never saved.
+    settings_at(&mut ui, 5, 0);
+    keys(&mut ui, &[Enter, Right, Enter, Down, Enter]);
+    let s = load(&path);
+    assert_eq!((s.grace_s, s.shutdown.as_str()), (330, "stay"));
     let (version, saved) = (hub.version(), std::fs::read(&path).unwrap());
-    keys(&mut ui, &[Back, Down, Enter, Down, Down, Down, Enter]);
+    keys(&mut ui, &[Down, Enter]);
     assert!(hub.bench());
     assert_eq!((hub.version(), std::fs::read(&path).unwrap()), (version, saved), "bench is never saved");
     keys(&mut ui, &[Enter]);
     assert!(!hub.bench());
-    // System: Pinned app, time zone, Diagnostics.
-    keys(&mut ui, &[Back, Down, Enter, Enter, Right, Enter, Down, Enter, Right, Enter]);
-    assert_eq!((load(&path).time_zone.as_str(), load(&path).pinned.as_str()), ("Asia/Kathmandu", "drive"));
-    assert_eq!(keys(&mut ui, &[Down, Enter]), [UiAction::OpenDiagnostics]);
-    // Vehicle: Devices (connect at start is the OBD adapter's Add there now), the grace period, what its end does; all saved.
-    assert!(keys(&mut ui, &[Back, Up, Enter, Enter]).contains(&UiAction::OpenDevices));
-    keys(&mut ui, &[Down, Enter, Right, Enter, Down, Enter]);
-    let s = load(&path);
-    assert_eq!((s.vehicle_connect_at_start, s.grace_s, s.shutdown.as_str()), (false, 330, "stay"));
-    // Display: the modes, "auto", then the connector's 60 Hz sizes, each once.
-    keys(&mut ui, &[Back, Up, Up, Up, Up, Enter, Enter]);
-    let mut modes = vec![];
-    for _ in 0..4 {
-        keys(&mut ui, &[Right]);
-        modes.push(hub.get().display_mode);
-    }
-    assert_eq!(modes, ["1920x1080", "1280x720", "auto", "1920x1080"]);
-    // Held, a key's repeats step it too (rule 9's pace); let go, a repeat only moves the focus.
-    ui.input(UiInput::Key(Right));
-    ui.input(UiInput::Repeat(Right));
-    assert_eq!(ui.take_actions(), [set(SettingChange::DisplayMode("1280x720".into())), set(SettingChange::DisplayMode("1280x720".into()))]);
-    hub.apply(SettingChange::DisplayMode("1280x720".into()));
-    ui.set_settings(&hub.get(), hub.bench());
-    ui.input(UiInput::Key(Enter));
-    ui.input(UiInput::Repeat(Down));
-    ui.input(UiInput::Key(Enter));
-    assert_eq!(ui.take_actions(), [set(SettingChange::Night(true))]);
-    keys(&mut ui, &[Down, Enter, Left, Enter, Down, Enter, Left, Enter, Down, Enter, Down, Enter, Right, Enter]); // brightness by day and night, the backlight, the theme (held: one of five)
-    let s = load(&path);
-    assert_eq!((s.brightness_day, s.brightness_night, s.backlight.as_str(), s.core.as_str(), s.aa_layout), (95, 45, "pwm", "race", LayoutMode::Full));
-    // Sound: the volume; pre2: Output and microphone, a page of its own (output_and_microphone_page).
-    keys(&mut ui, &[Back, Down, Enter, Enter, Left, Left, Enter]);
-    assert_eq!(hub.get().volume, 70);
-    assert_eq!(keys(&mut ui, &[Down, Enter]), [UiAction::OpenAudioPage]);
-    // R126: Phone and wireless: the wireless toggle, saved; N-1: Network (the country is on its page); then Pair phone.
-    keys(&mut ui, &[Back, Down, Enter, Enter]);
-    assert!(!hub.get().wireless && !load(&path).wireless);
+    // System: the time zone's sheet, then Diagnostics.
+    settings_at(&mut ui, 6, 1);
+    keys(&mut ui, &[Enter, Down, Enter]);
+    assert_eq!(load(&path).time_zone, "Asia/Kathmandu");
+    settings_at(&mut ui, 6, 2);
+    assert_eq!(keys(&mut ui, &[Enter]), [UiAction::OpenDiagnostics]);
+    // Vehicle: Devices; Connections: Network.
+    settings_at(&mut ui, 4, 0);
+    assert_eq!(keys(&mut ui, &[Enter]), [UiAction::OpenDevices]);
+    settings_at(&mut ui, 3, 0);
     assert_eq!(keys(&mut ui, &[Down, Enter]), [UiAction::OpenNetwork]);
-    assert_eq!(keys(&mut ui, &[Down, Enter]), [UiAction::PairPhone]);
-    // Back up to the category, and out of Settings to Apps.
-    assert_eq!(keys(&mut ui, &[Back, Back]), [UiAction::OpenApps]);
+    // Back: the section's list (800×480: one pane at a time), the home, then out of Settings to Apps.
+    assert_eq!(keys(&mut ui, &[Back, Back]), []);
+    assert_eq!(keys(&mut ui, &[Back]), [UiAction::OpenApps]);
 }
 
 #[test]
@@ -457,8 +459,7 @@ fn pair_button_calls_pair_window() {
     let (w, h) = (800, 480);
     let mut ui = shell(w, h);
     ui.set_settings(&Settings::default(), false);
-    ui.set_screen(Screen::Settings);
-    category(&mut ui, w, h, 2); // Phone and wireless
+    settings_at(&mut ui, 2, 0); // Phone & Android Auto › Phones
     let (cx, _, cw, _) = content_rect(w, h);
     let hits: Vec<UiAction> = (0..h as i32).flat_map(|y| tap(&mut ui, cx + cw * 2 / 3, y)).collect();
     let rows = hits.iter().filter(|&a| *a == UiAction::PairPhone).count();
@@ -648,11 +649,12 @@ fn pair_phone_tap_without_bluetooth_says_why() {
     ui.set_settings(&Settings::default(), false);
     ui.set_screen(Screen::Settings);
     ui.set_wireless(&WirelessState::Ready, None);
-    category(&mut ui, w, h, 2); // Phone and wireless: Pair phone
+    settings_at(&mut ui, 2, 0); // Phone & Android Auto › Phones: Pair phone
+    tap(&mut ui, 2, 2); // the knob's outline away, as the tap below takes it
     let page = page_px(&mut ui, w, h);
     ui.set_wireless(&WirelessState::Unavailable, None);
     assert_eq!(page_px(&mut ui, w, h), page, "a note before any tap");
-    let (x, y) = find(&mut ui, w, h, &UiAction::PairPhone).expect("a Pair phone button");
+    let (x, y) = find_setting(&mut ui, w, h, &UiAction::PairPhone).expect("a Pair phone button");
     ui.set_wireless(&WirelessState::Unavailable, None);
     let starting = page_px(&mut ui, w, h);
     assert_ne!(starting, page, "the tap drew nothing: silence");
@@ -1087,10 +1089,23 @@ fn touch_targets_at_least_64px() {
             ui.set_media(&MediaView { queue: queue.clone(), ..playing() });
             let screens = [
                 (Screen::Home, false), (Screen::Home, true), (Screen::Media, false), (Screen::Browse, false), (Screen::NowPlaying, false), (Screen::Queue, false),
-                (Screen::Settings, false), (Screen::Diagnostics, false), (Screen::Phone, true), (Screen::Vehicle, false), (Screen::Connect, false),
+                (Screen::Diagnostics, false), (Screen::Phone, true), (Screen::Vehicle, false), (Screen::Connect, false),
                 (Screen::ConnectWired, false), (Screen::ConnectWireless, false), (Screen::Apps, false), (Screen::Drive, true),
                 (Screen::Video, true), (Screen::Equaliser, false), (Screen::Speakers, false),
             ];
+            // Settings' taps change the page under a scan (a tile opens its group): its targets are measured where the
+            // knob outlines them, in every section and on its home (a segment, a chip and a swatch by the sizes of
+            // ui::tests::settings_groups_hold_every_row_once).
+            for (g, sections) in [5, 4, 3, 3, 5, 2, 4].into_iter().enumerate() {
+                for s in 0..sections {
+                    settings_at(&mut ui, g, s);
+                    // The rail's keys are outlined inside their slots (the touch-target scan measures them on other pages).
+                    for (name, at, _) in ui.focus_map().into_iter().filter(|s| !s.0.starts_with("Rail") && s.0 != "Voice") {
+                        let (_, _, aw, ah) = at.unwrap_or_else(|| panic!("{theme} {w}x{h} Settings {g} {s}: {name} not drawn"));
+                        assert!(aw >= 63.5 && ah >= 63.5, "{theme} {w}x{h} Settings {g} {s}: {name} is {aw}x{ah}");
+                    }
+                }
+            }
             // b2-split: the side beside the projection, in Split and Strip.
             let sides = [LayoutMode::Shell, LayoutMode::Split, LayoutMode::Strip].map(|l| (Screen::Projection, true, l));
             for (screen, phone, layout) in screens.into_iter().map(|(s, p)| (s, p, LayoutMode::Full)).chain(sides) {
@@ -1454,13 +1469,14 @@ fn paired_phones_on_the_phone_page() {
     ui.set_phone_link(true);
     ui.set_paired(&[aa_wireless::Phone { aa: true, ..phone("Pixel 9", a, true) }]);
     assert_eq!(tap(&mut ui, connect, row0), [UiAction::BackToAndroidAuto], "Open");
-    // From Settings.
+    // From Settings › Phone & Android Auto › Phones: the same cards, the same buttons (Open, Music, Forget).
     ui.set_settings(&Settings::default(), false);
-    ui.set_screen(Screen::Settings);
-    category(&mut ui, w, h, 2);
-    let (cx, _, cw, _) = content_rect(w, h);
-    let hits: Vec<UiAction> = (0..h as i32).flat_map(|y| tap(&mut ui, cx + cw * 2 / 3, y)).collect(); // right of the categories
-    assert!(hits.iter().filter(|a| **a == UiAction::OpenPhone).count() >= 64, "Settings › Phone and wireless › Paired phones");
+    settings_at(&mut ui, 2, 0);
+    for a in [UiAction::BackToAndroidAuto, UiAction::UseForMusic(a.into(), false)] {
+        assert!(find_setting(&mut ui, w, h, &a).is_some(), "Settings › Phones: {a:?}");
+    }
+    // The knob (shown again where the taps left it, on Pair phone): Pair phone, then the cards.
+    assert_eq!(press(&mut ui, &[UiKey::Next, UiKey::Next, UiKey::Enter]), [UiAction::BackToAndroidAuto]);
 }
 
 /// Round 2: a paired phone on Bluetooth but not projecting: Home's Android Auto card offers "Connect <name>
@@ -2191,23 +2207,16 @@ fn applied(ui: &mut Ui, hub: &SettingsHub, actions: Vec<UiAction>) -> Vec<UiActi
     other
 }
 
-/// Sound: the volume, the audio out, the DSP's on and off (saying what off keeps), its two pages and loudness; each
-/// row at least 64 px tall at 800×480. O-9: with the DSP off, Loudness's row takes no tap; on, it switches loudness.
+/// Sound › Sound processing: the DSP's switch (saying what off keeps), its two pages and loudness; each at least 64 px
+/// tall at 800×480. O-9: with the DSP off, Loudness takes no tap; on, its minus and plus step it.
 #[test]
 fn sound_rows_switch_the_dsp_and_open_its_pages() {
     let (w, h) = (800, 480);
     let mut ui = shell(w, h);
-    ui.set_screen(Screen::Settings);
-    category(&mut ui, w, h, 1);
+    settings_at(&mut ui, 1, 2);
     let (cx, cy, cw, ch) = page_rect(PageKind::Tall, w, h);
     let hits: Vec<UiAction> = (cy..cy + ch).flat_map(|y| tap(&mut ui, cx + cw * 40 / 100, y)).collect();
-    let want = [
-        UiAction::SetSetting(SettingChange::VolumeStep(-5)),
-        UiAction::OpenAudioPage,
-        dsp(Dsp::On(true)),
-        UiAction::OpenEqualiser,
-        UiAction::OpenSpeakers,
-    ];
+    let want = [dsp(Dsp::On(true)), UiAction::OpenEqualiser, UiAction::OpenSpeakers];
     assert_eq!(buttons(&hits), want, "Loudness takes no tap with the DSP off");
     for b in want {
         let rows = hits.iter().filter(|&a| *a == b).count();
@@ -2216,8 +2225,7 @@ fn sound_rows_switch_the_dsp_and_open_its_pages() {
     let mut on = Settings::default();
     on.dsp.apply(Dsp::On(true));
     ui.set_settings(&on, false);
-    let hits: Vec<UiAction> = (cy + ch * 5 / 6..cy + ch).flat_map(|y| tap(&mut ui, cx + cw * 40 / 100, y)).collect();
-    assert!(hits.iter().filter(|&a| *a == dsp(Dsp::Loudness(true))).count() >= 64, "{hits:?}");
+    assert!(find_setting(&mut ui, w, h, &dsp(Dsp::Loudness(true))).is_some(), "Loudness's plus");
 }
 
 /// The Equaliser by touch: ten band sliders side by side under the response curve, each its whole column and at least
@@ -3167,11 +3175,11 @@ fn the_volume_overlay_over_the_projection() {
     assert_eq!(alpha(&mut ui), 0, "a ringing call's panel wins");
 }
 
-/// pre2: Settings › Sound › Output and microphone, opened by its link in Sound's place: its five rows each at least
-/// 64 px tall and a step each by touch (the output's card, the microphone's, the chosen card's profile, the External DSP
-/// start-up volume and ceiling); the knob reaches every row from its category, and Back closes it. The cards come from
-/// the display thread (`set_cards`), read again each second while the page is open and never otherwise. The DSP rows
-/// are dimmed with the reason while the chosen card has the External DSP profile.
+/// pre2: Settings › Sound › Output and microphone, a section of Sound: the output's card and the microphone's (each a
+/// sheet of the cards that can), and the chosen card's External DSP profile (a switch); the External DSP start-up
+/// volume and ceiling are Volume's. The cards come from the display thread (`set_cards`), read again each second while
+/// the section shows and never otherwise. The DSP's rows are dimmed with the reason while the chosen card has the
+/// External DSP profile.
 #[test]
 fn output_and_microphone_page() {
     use oneauto::audio::out::Card;
@@ -3179,44 +3187,32 @@ fn output_and_microphone_page() {
     let mut ui = shell(w, h);
     let s = Settings { audio_out: "card:PO100".into(), external_dsp: vec!["PO100".into()], ..Default::default() };
     ui.set_settings(&s, false);
-    ui.set_screen(Screen::Settings);
-    category(&mut ui, w, h, 1);
-    assert!(!ui.cards_wanted(), "no card is read while the page is closed");
+    settings_at(&mut ui, 1, 2);
+    assert!(!ui.cards_wanted(), "no card is read while the section is away");
     let (cx, cy, cw, ch) = page_rect(PageKind::Tall, w, h);
     let left = |ui: &mut Ui| -> Vec<UiAction> { (cy..cy + ch).flat_map(|y| tap(ui, cx + cw * 40 / 100, y)).collect() };
     let sound = left(&mut ui);
     assert!(!sound.iter().any(|a| matches!(a, UiAction::SetSetting(SettingChange::Dsp(_)))), "the DSP rows take no step: {sound:?}");
-    assert!(sound.iter().filter(|&a| *a == UiAction::OpenAudioPage).count() >= 64, "its link");
-    ui.open_audio_page();
+    settings_at(&mut ui, 1, 1);
     assert!(ui.cards_wanted());
     let card = |id: &str, name: &str, play, capture| Card { id: id.into(), driver: "USB-Audio".into(), name: name.into(), play, capture };
     ui.set_cards(vec![card("PO100", "S.M.S.L PO100", true, false), card("Device", "USB Audio Device", false, true)]);
     assert!(!ui.cards_wanted(), "read again a second later");
     let set = UiAction::SetSetting;
-    let want = [
-        set(SettingChange::AudioOut("auto".into())),
-        set(SettingChange::Mic("card:Device".into())),
-        set(SettingChange::ExternalDsp("PO100".into(), false)),
-        set(SettingChange::VolumeStartStep(-5)),
-        set(SettingChange::VolumeMaxStep(-5)),
-    ];
-    let hits = left(&mut ui);
-    assert_eq!(buttons(&hits), want);
-    for b in want {
-        let rows = hits.iter().filter(|&a| *a == b).count();
-        assert!(rows >= 64, "{b:?} is {rows} px tall");
-    }
-    // The knob in reading order: the categories, then the page's five rows; the last (a number) held by Enter and
-    // stepped, the first (a choice of two) stepped by Enter; Back closes the page.
+    assert!(find_setting(&mut ui, w, h, &set(SettingChange::ExternalDsp("PO100".into(), false))).is_some(), "the profile's switch");
+    // The knob: the output's sheet, on the card now; Automatic picked. The microphone's sheet: the card that records.
     let keys = |ui: &mut Ui, ks: &[UiKey]| {
         ks.iter().for_each(|&k| ui.input(UiInput::Key(k)));
         ui.take_actions()
     };
-    assert_eq!(keys(&mut ui, &[UiKey::Next; 11]), [], "the first shows the focus on the first category, ten more to the last row");
-    assert_eq!(keys(&mut ui, &[UiKey::Enter, UiKey::Right, UiKey::Enter]), [set(SettingChange::VolumeMaxStep(5))]);
-    assert_eq!(keys(&mut ui, &[UiKey::Prev, UiKey::Prev, UiKey::Prev, UiKey::Prev, UiKey::Enter]), [set(SettingChange::AudioOut("auto".into()))]);
-    assert_eq!(keys(&mut ui, &[UiKey::Back]), []);
-    assert_eq!(buttons(&left(&mut ui)).first(), Some(&set(SettingChange::VolumeStep(-5))), "closed: Sound's rows again");
+    settings_at(&mut ui, 1, 1);
+    assert_eq!(keys(&mut ui, &[UiKey::Enter, UiKey::Up, UiKey::Enter]), [set(SettingChange::AudioOut("auto".into()))]);
+    settings_at(&mut ui, 1, 1);
+    assert_eq!(keys(&mut ui, &[UiKey::Down, UiKey::Enter, UiKey::Down, UiKey::Enter]), [set(SettingChange::Mic("card:Device".into()))]);
+    // Volume: the External DSP's start-up level and ceiling.
+    settings_at(&mut ui, 1, 0);
+    assert_eq!(keys(&mut ui, &[UiKey::Down, UiKey::Enter, UiKey::Right, UiKey::Enter]), [set(SettingChange::VolumeStartStep(5))]);
+    assert_eq!(keys(&mut ui, &[UiKey::Down, UiKey::Enter, UiKey::Left, UiKey::Enter]), [set(SettingChange::VolumeMaxStep(-5))]);
 }
 
 /// drive: the UI draws only what changed (swapped buffers): after a run of Drive frames into two alternating buffers,
@@ -3279,6 +3275,14 @@ fn lights_input_switches_night_only_on_a_change() {
     assert_eq!(ui.take_actions(), [UiAction::SetSetting(SettingChange::Night(true))]);
     ui.lights(Some(true));
     assert_eq!(ui.take_actions(), [], "no change, no action: the Day/night key still works");
+    // Night mode Auto follows the input's level, a change or not; Day without one.
+    let s = Settings { night_mode: "auto".into(), ..Settings::default() };
+    ui.set_settings(&s, false);
+    ui.lights(Some(true));
+    assert_eq!(ui.take_actions(), [UiAction::SetSetting(SettingChange::Night(true))]);
+    ui.set_settings(&Settings { night: true, ..s }, false);
+    ui.lights(Some(false));
+    assert_eq!(ui.take_actions(), [UiAction::SetSetting(SettingChange::Night(false))]);
 }
 
 fn radio_presets() -> Vec<oneauto::radio::Station> {

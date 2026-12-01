@@ -50,7 +50,7 @@ export enum ButtonId { none, android-auto, settings, diagnostics, back, display-
     // The Vehicle page (OBD-II): its buttons, and the trouble codes panel's.
     codes, log, reset-trip, connect-at-start, read-codes, clear-codes, codes-back,
     // R114: the Music app's tile; the Vehicle page's Drive button; Settings' categories, its new rows and its links.
-    music, drive, cat-display, cat-sound, cat-phone, cat-media, cat-vehicle, cat-system,
+    music, drive, cat-display, cat-sound, cat-phone, cat-connections, cat-vehicle, cat-system, cat-power,
     bright-day, bright-night, grace, shutdown, time-zone, pinned, sources,
     // Now Playing's seek bar, as a knob stop: Left and Right seek ten seconds.
     seek,
@@ -122,7 +122,10 @@ export enum ButtonId { none, android-auto, settings, diagnostics, back, display-
     radio-rewind, radio-live, radio-record,
     // f-radio: Apps › Emergency: its app tile, the channel scan, the squelch, the previous and next channel, Save, and
     // the licence question's two answers.
-    open-emergency, emer-scan, emer-squelch, emer-prev, emer-next, emer-save, emer-agree, emer-cancel }
+    open-emergency, emer-scan, emer-squelch, emer-prev, emer-next, emer-save, emer-agree, emer-cancel,
+    // Settings: a group's sections (the first five), the theme's colour scheme, touch calibration, the mesh radio's
+    // position sharing, a choice sheet's Close, and the confirm sheet's Cancel and its yes (Restart, Power off).
+    sect-0, sect-1, sect-2, sect-3, sect-4, scheme, touch-cal, mesh-share, sheet-close, confirm-no, confirm-yes }
 
 // w1-dsp: a slider of the DSP pages: its caption ("1k", "Level"), its value as shown ("+3.0 dB"), where the value
 // sits (0 at the bottom or left, 1 at the top or right), and whether the knob holds it (pushed: a turn changes it).
@@ -138,7 +141,18 @@ export struct DspCol { lo: float, hi: float, fill: float }
 // One setting on the settings page (R39): its name and value, and when a change takes effect. A `link` row opens
 // a page (Pair phone, Music sources, Diagnostics) instead of stepping a value. fx-dsp (O-9): a `disabled` row is
 // dimmed and takes no step (Loudness while sound processing is off); its note says why.
-export struct SettingRow { id: ButtonId, text: string, note: string, numeric: bool, link: bool, disabled: bool }
+// Settings' control (`kind`, ui::Kind): 0 a link or an action, 1 a switch (`on`), 2 a segmented choice, 3 a slider
+// (`value`, its fill `level`; below 0 no track: minus and plus alone), 4 preset chips, 5 a choice sheet (`value`, the
+// choice now), 6 the theme's cores, 7 its colour schemes, 8 Restart or Power off (asks on a confirm sheet). The
+// choices of 2, 4, 6 and 7 are the page's SettingOpts with this row's id.
+export struct SettingRow { id: ButtonId, text: string, note: string, numeric: bool, link: bool, disabled: bool, kind: int, value: string, on: bool, level: float }
+
+// A choice of a Settings control or of the choice sheet: its row, its name and note, whether it is the one now, its
+// place among its row's `n`; a colour scheme's own colours (ground, panel, accent, text) for its swatch.
+export struct SettingOpt { id: ButtonId, text: string, note: string, on: bool, i: int, n: int, ground: color, panel: color, accent: color, ink: color }
+
+// Settings' home: a quick toggle or a group's tile (its live summary, a flag in the corner), or a group's section.
+export struct SettingTile { id: ButtonId, name: string, note: string, flag: string, on: bool }
 
 // One Vehicle tile: the value as text ("n/a" where the car has none), the bar's fill (0 to 1), and whether it is current.
 export struct Gauge { name: string, value: string, unit: string, fill: float, fresh: bool }

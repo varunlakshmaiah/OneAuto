@@ -435,7 +435,7 @@ struct View {
     /// Browse's folder, and whether its items are still being read.
     folder: Option<Folder>,
     loading: bool,
-    /// R114: Settings' category shown (an index into `CATEGORIES`); when the clock was pressed (a long press opens
+    /// R114: Settings' category shown (an index into `GROUPS`); when the clock was pressed (a long press opens
     /// Settings); the vehicle's Home card (note, good, value, line) and status slot; the overlay layer is up.
     category: usize,
     clock_down: Option<std::time::Instant>,
@@ -494,10 +494,18 @@ struct View {
     /// pre2: Settings › Sound › Output and microphone is open in Sound's place; the sound cards it lists, and when they
     /// were last read (the display thread reads them again every second while it is open, never otherwise).
     audio_page: bool,
-    /// drive: the Drive page's view (ui::drive::VIEWS); Settings › Vehicle › Drive displays is open in Vehicle's
-    /// place; the tyre sensors heard (for the corners' keys); the takeover is up (it has the knob).
+    /// Settings: a group's page is open (else its home), its section shown (`category` is the group), that section
+    /// opened at 800×480 (`narrow`: one pane at a time), the choice sheet's setting, and Restart's or Power off's
+    /// confirm sheet.
+    group_open: bool,
+    section: usize,
+    section_open: bool,
+    narrow: bool,
+    sheet: Option<ButtonId>,
+    confirm: Option<ButtonId>,
+    /// drive: the Drive page's view (ui::drive::VIEWS); the tyre sensors heard (for the corners' keys); the takeover
+    /// is up (it has the knob).
     drive_view: usize,
-    drive_page: bool,
     /// f-maps: the Map page's state (tier 3: its files and tile thread opened when it first shows).
     map: map::Map,
     heard: Vec<String>,
@@ -641,40 +649,109 @@ enum Typing {
 /// The longest text the keyboard takes.
 const TYPED: usize = 256;
 
-/// R114: a settings category has at most this many rows, with no scrolling at 800×480: five, and six in Display since
-/// w1-sys's backlight, in Phone and wireless since the hotspot password row (security audit M1), and in Sound since w1-dsp's DSP rows (65 px each there, above R114's 64 px; the page divides by
-/// five, or by the rows shown when more). b2-split's Android Auto layout moved to Media then, beside Video and DPI.
-pub const SETTINGS_ROWS: usize = 6;
-
-/// R114: Settings' categories, each with its rows top to bottom: every row of the page once.
-const CATEGORIES: [(ButtonId, &str, &[ButtonId]); 6] = [
-    (ButtonId::CatDisplay, "Display", &[ButtonId::DisplayMode, ButtonId::Night, ButtonId::BrightDay, ButtonId::BrightNight, ButtonId::Backlight, ButtonId::Theme]),
-    (ButtonId::CatSound, "Sound", &[ButtonId::Volume, ButtonId::AudioOut, ButtonId::Dsp, ButtonId::Equaliser, ButtonId::Speakers, ButtonId::Loudness]),
-    // N-1: Network (Wi-Fi internet) in the Wi-Fi country's place; the country is on that page, for the hotspot and the client.
-    (ButtonId::CatPhone, "Phone and wireless", &[ButtonId::Wireless, ButtonId::Network, ButtonId::PairPhone, ButtonId::Phones, ButtonId::AfterUnplug, ButtonId::Hotspot]),
-    (ButtonId::CatMedia, "Media", &[ButtonId::Tier, ButtonId::Dpi, ButtonId::AaLayout, ButtonId::Sources]),
-    // O-18: Bench mode (the ignition's stand-in) went to Vehicle beside the other power rows, for System's About.
-    // devices: Connect at start is the OBD-II adapter's Add on the Devices page now.
-    (ButtonId::CatVehicle, "Vehicle", &[ButtonId::Devices, ButtonId::Grace, ButtonId::Shutdown, ButtonId::Bench, ButtonId::Controls, ButtonId::DriveDisplays]),
-    (ButtonId::CatSystem, "System", &[ButtonId::Pinned, ButtonId::TimeZone, ButtonId::Diagnostics, ButtonId::About, ButtonId::Restart, ButtonId::PowerOff]),
+/// Settings' groups (the 2026-12 redesign): each a tile on Settings' home, its sections, and each section's rows top
+/// to bottom; every setting once. Phones also lists the paired phones (list rows, three a phone, after its own).
+/// At 800×480 a section's rows fit without scrolling: none takes more than the page's height under its Back.
+pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
+    (ButtonId::CatDisplay, "Display & Home", &[
+        ("Brightness & night", &[ButtonId::Night, ButtonId::BrightDay, ButtonId::BrightNight]),
+        ("Theme", &[ButtonId::Theme, ButtonId::Scheme]),
+        ("Home screen", &[ButtonId::Pinned]),
+        ("Display & touch", &[ButtonId::DisplayMode, ButtonId::TouchCal]),
+        ("Advanced", &[ButtonId::Backlight]),
+    ]),
+    (ButtonId::CatSound, "Sound", &[
+        ("Volume", &[ButtonId::Volume, ButtonId::VolStart, ButtonId::VolMax]),
+        ("Output and microphone", &[ButtonId::OutCard, ButtonId::MicCard, ButtonId::OutProfile]),
+        ("Sound processing", &[ButtonId::Dsp, ButtonId::Equaliser, ButtonId::Speakers, ButtonId::Loudness]),
+        ("Music sources", &[ButtonId::Sources]),
+    ]),
+    (ButtonId::CatPhone, "Phone & Android Auto", &[
+        ("Phones", &[ButtonId::PairPhone]),
+        ("Wireless", &[ButtonId::Wireless, ButtonId::AfterUnplug]),
+        ("Android Auto display", &[ButtonId::Tier, ButtonId::Dpi, ButtonId::AaLayout]),
+    ]),
+    (ButtonId::CatConnections, "Connections", &[
+        ("Wi-Fi internet", &[ButtonId::NetSwitch, ButtonId::Network, ButtonId::Country]),
+        ("Hotspot", &[ButtonId::Hotspot]),
+        ("Mesh radio", &[ButtonId::MeshShare, ButtonId::Messages]),
+    ]),
+    (ButtonId::CatVehicle, "Vehicle", &[
+        ("Devices and sensors", &[ButtonId::Devices, ButtonId::DriveSensors]),
+        ("Controls", &[ButtonId::Controls]),
+        ("Drive displays", &[ButtonId::DriveDemo, ButtonId::TestAlert]),
+        ("Drive alerts", &[ButtonId::AlertCoolant, ButtonId::AlertBattery, ButtonId::AlertTyre]),
+        ("Reverse camera", &[ButtonId::Camera]),
+    ]),
+    (ButtonId::CatPower, "Power", &[
+        ("After the ignition", &[ButtonId::Grace, ButtonId::Shutdown, ButtonId::Bench]),
+        ("Restart or power off", &[ButtonId::Restart, ButtonId::PowerOff]),
+    ]),
+    (ButtonId::CatSystem, "System", &[
+        ("Software update", &[ButtonId::SoftwareUpdate]),
+        ("Date and time", &[ButtonId::TimeZone]),
+        ("Diagnostics", &[ButtonId::Diagnostics]),
+        ("About", &[ButtonId::About, ButtonId::SupportBundle]),
+    ]),
 ];
 
-/// pre2: Settings › Sound › Output and microphone's rows, in Sound's place while it is open.
-const AUDIO_ROWS: [ButtonId; 5] = [ButtonId::OutCard, ButtonId::MicCard, ButtonId::OutProfile, ButtonId::VolStart, ButtonId::VolMax];
+/// A group's sections' stops, the first five.
+const SECTS: [ButtonId; 5] = [ButtonId::Sect0, ButtonId::Sect1, ButtonId::Sect2, ButtonId::Sect3, ButtonId::Sect4];
 
-/// drive: Settings › Vehicle › Drive displays' rows, in Vehicle's place while it is open.
-const DRIVE_ROWS: [ButtonId; 6] = [ButtonId::DriveDemo, ButtonId::AlertCoolant, ButtonId::AlertBattery, ButtonId::AlertTyre, ButtonId::TestAlert, ButtonId::DriveSensors];
+/// Settings' home: its quick toggles.
+const QUICK: [ButtonId; 5] = [ButtonId::Night, ButtonId::Wireless, ButtonId::NetSwitch, ButtonId::Dsp, ButtonId::Bench];
 
-/// The rows Settings shows: the category's, or the Output and microphone page's, or Drive displays'.
-fn page_rows(v: &View) -> &'static [ButtonId] {
-    let c = &CATEGORIES[v.category.min(CATEGORIES.len() - 1)];
-    if v.audio_page && c.0 == ButtonId::CatSound {
-        &AUDIO_ROWS
-    } else if v.drive_page && c.0 == ButtonId::CatVehicle {
-        &DRIVE_ROWS
-    } else {
-        c.2
+/// The grace period's preset chips, in seconds.
+const GRACES: [u32; 5] = [30, 60, 120, 300, 900];
+
+/// Settings' controls (SettingRow.kind in types.slint).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ctl {
+    Link = 0,
+    Switch = 1,
+    Segmented = 2,
+    Slider = 3,
+    Chips = 4,
+    Sheet = 5,
+    Cores = 6,
+    Schemes = 7,
+    Danger = 8,
+}
+
+/// The control a setting has: a switch for on or off, segments for two or three choices, a slider for a number, chips
+/// for the grace period, a sheet for a longer list, the theme's pickers; else a link to its page or an action.
+pub fn kind(b: ButtonId) -> Ctl {
+    match b {
+        ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile => Ctl::Switch,
+        ButtonId::Night | ButtonId::AfterUnplug | ButtonId::Shutdown | ButtonId::MeshShare => Ctl::Segmented,
+        ButtonId::Volume | ButtonId::VolStart | ButtonId::VolMax | ButtonId::BrightDay | ButtonId::BrightNight | ButtonId::Loudness | ButtonId::AlertCoolant | ButtonId::AlertBattery | ButtonId::AlertTyre => Ctl::Slider,
+        ButtonId::Grace => Ctl::Chips,
+        ButtonId::DisplayMode | ButtonId::Tier | ButtonId::Dpi | ButtonId::AaLayout | ButtonId::TimeZone | ButtonId::OutCard | ButtonId::MicCard | ButtonId::Pinned | ButtonId::Backlight | ButtonId::Hotspot | ButtonId::Country => Ctl::Sheet,
+        ButtonId::Theme => Ctl::Cores,
+        ButtonId::Scheme => Ctl::Schemes,
+        ButtonId::Restart | ButtonId::PowerOff => Ctl::Danger,
+        _ => Ctl::Link,
     }
+}
+
+/// The group Settings shows (its home's last one too), and the rows of its section shown.
+fn group(v: &View) -> &'static (ButtonId, &'static str, &'static [(&'static str, &'static [ButtonId])]) {
+    &GROUPS[v.category.min(GROUPS.len() - 1)]
+}
+
+fn page_rows(v: &View) -> &'static [ButtonId] {
+    let sections = group(v).2;
+    sections[v.section.min(sections.len() - 1)].1
+}
+
+/// A group's page shows its section's rows: beside the sections, or at 800×480 once one is opened.
+fn rows_shown(v: &View) -> bool {
+    v.group_open && (!v.narrow || v.section_open)
+}
+
+/// The Phones section is shown: the paired phones' cards follow its rows.
+fn phones_shown(v: &View) -> bool {
+    rows_shown(v) && page_rows(v) == [ButtonId::PairPhone]
 }
 
 /// pre2: the output has the External DSP profile (the audio line says so, or the chosen card has it).
@@ -693,14 +770,66 @@ fn playing_card(v: &View) -> Option<&str> {
     v.audio.0.strip_prefix("audio: ").and_then(|r| r.split(" (").next()).filter(|n| !n.is_empty())
 }
 
-/// The category a button is, if it is one.
+/// The group a button is the tile of, if it is one.
 fn category_of(b: ButtonId) -> Option<usize> {
-    CATEGORIES.iter().position(|c| c.0 == b)
+    GROUPS.iter().position(|g| g.0 == b)
 }
 
-/// The names Settings shows on the left, as tiles (their icons unused).
-fn categories() -> Vec<AppTile> {
-    CATEGORIES.iter().map(|c| AppTile { id: c.0, name: c.1.into(), icon: Default::default() }).collect()
+/// The section a button is the stop of, in the group shown.
+fn section_of(v: &View, b: ButtonId) -> Option<usize> {
+    SECTS.iter().position(|&x| x == b).filter(|&i| i < group(v).2.len())
+}
+
+/// A setting's choices as its control or its sheet lists them (name and note) and the one now, in the order `change`
+/// steps through them: a choice picked is `change` by the steps between.
+fn choices(v: &View, b: ButtonId) -> Option<(Vec<(String, String)>, Option<usize>)> {
+    let s = &v.settings;
+    let of = |list: &[&str], now: &str, name: &dyn Fn(&str) -> (String, String)| (list.iter().map(|x| name(x)).collect(), list.iter().position(|x| *x == now));
+    let plain = |x: &str| (x.to_string(), String::new());
+    let named = |pairs: &'static [(&'static str, &'static str, &'static str)]| move |x: &str| pairs.iter().find(|p| p.0 == x).map_or((x.to_string(), String::new()), |p| (p.1.to_string(), p.2.to_string()));
+    Some(match b {
+        ButtonId::DisplayMode => {
+            let modes: Vec<&str> = std::iter::once("auto").chain(v.modes.iter().map(String::as_str)).collect();
+            of(&modes, &s.display_mode, &|m| if m == "auto" { ("Automatic".into(), "The screen's own best mode".into()) } else { (m.replace('x', " × "), "60 Hz".into()) })
+        }
+        ButtonId::Tier => of(&TIERS, &s.video_tier, &named(&[("auto", "Automatic", "Recommended"), ("480p", "480p", "Smallest, for slow links"), ("720p", "720p", "Sharp on screens up to 7 inches"), ("1080p", "1080p", "Sharpest; needs a 1080p screen")])),
+        ButtonId::Dpi => {
+            let dpis: Vec<String> = (120..=240).step_by(10).map(|d: u32| d.to_string()).collect();
+            of(&dpis.iter().map(String::as_str).collect::<Vec<_>>(), &s.dpi.to_string(), &plain)
+        }
+        ButtonId::AaLayout => {
+            // LayoutMode::ALL's order: Shell, Full, Split, Strip.
+            let names = [("In the main UI", "Inside OneAuto's rail and status bar"), ("Full screen", "The whole screen"), ("Split", "A side panel at the right"), ("Strip", "A strip along the foot")];
+            (names.iter().map(|n| (n.0.to_string(), n.1.to_string())).collect(), LayoutMode::ALL.iter().position(|&m| m == s.aa_layout))
+        }
+        // The city, its region under it.
+        ButtonId::TimeZone => of(&crate::clock::ZONES.map(|z| z.0), &s.time_zone, &|z| z.split_once('/').map_or((z.to_string(), String::new()), |(r, c)| (c.replace('_', " "), r.to_string()))),
+        ButtonId::OutCard | ButtonId::MicCard => {
+            let mic = b == ButtonId::MicCard;
+            let now = if mic { &s.mic } else { &s.audio_out };
+            let list = sound::role_choices(&v.cards, now, mic);
+            let name = |c: &str| match c.strip_prefix("card:") {
+                None => ("Automatic".to_string(), String::new()),
+                Some(id) => v.cards.iter().find(|k| k.id == id).map_or((id.to_string(), "not plugged in".into()), |k| (k.name.clone(), id.to_string())),
+            };
+            of(&list.iter().map(String::as_str).collect::<Vec<_>>(), now, &name)
+        }
+        ButtonId::Pinned => {
+            let pins: Vec<&apps::AppInfo> = apps::listed(v.phone, &v.wireless).into_iter().filter(|a| a.pinnable).collect();
+            (pins.iter().map(|a| (a.name.to_string(), String::new())).collect(), pins.iter().position(|a| a.id == s.pinned))
+        }
+        ButtonId::Backlight => of(&crate::power::backlight::OUTPUTS, &s.backlight, &named(&[("software", "Software dim", "Black over the picture"), ("pwm", "PWM on GPIO 18", "Needs a backlight wired to GPIO 18")])),
+        ButtonId::Hotspot => of(&crate::settings::HOTSPOT_PASSWORD, &s.hotspot_password, &named(&[("forget", "New after Forget", "Paired phones get the new one by themselves"), ("start", "New at every start", "A forgotten phone can never join again")])),
+        ButtonId::Country => of(&COUNTRIES, &s.wifi_country, &plain),
+        ButtonId::Night => of(&crate::settings::NIGHT_MODES, &s.night_mode, &named(&[("auto", "Auto", "follows the lights"), ("day", "Day", "always light"), ("night", "Night", "always dark")])),
+        ButtonId::AfterUnplug => of(&crate::settings::AFTER_UNPLUG, &s.after_unplug, &named(&[("wait", "Wait for Connect", ""), ("reconnect", "Reconnect wirelessly", "")])),
+        ButtonId::Shutdown => of(&SHUTDOWNS, &s.shutdown, &named(&[("poweroff", "Power off", ""), ("stay", "Stay on, dimmed", "")])),
+        ButtonId::MeshShare => of(&crate::settings::MESH_SHARE, &s.mesh_share, &named(&[("off", "Off", ""), ("request", "When asked", ""), ("periodic", "Every few minutes", "")])),
+        ButtonId::Grace => (GRACES.iter().map(|g| (format!("{}:{:02}", g / 60, g % 60), String::new())).collect(), GRACES.iter().position(|&g| g == s.grace_s)),
+        ButtonId::Theme => (theme::CORES.iter().map(|c| (c.0.to_string(), c.1.to_string())).collect(), crate::settings::CORES.iter().position(|&c| c == s.core)),
+        ButtonId::Scheme => (theme::SCHEMES.iter().map(|c| (c.name.to_string(), if c.light { "light, for sun" } else { "dark" }.to_string())).collect(), crate::settings::SCHEMES.iter().position(|&c| c == s.scheme)),
+        _ => return None,
+    })
 }
 
 /// The change a step `by` (-1 or 1) of setting `b` asks for, from what the page shows.
@@ -732,12 +861,14 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
         ButtonId::VolMax => SettingChange::VolumeMaxStep(5 * by),
         ButtonId::Dpi => SettingChange::DpiStep(10 * by),
         ButtonId::Volume => SettingChange::VolumeStep(5 * by),
-        ButtonId::Night => SettingChange::Night(!s.night),
+        ButtonId::Night => SettingChange::NightMode(next(&crate::settings::NIGHT_MODES, &s.night_mode)),
         ButtonId::Bench => SettingChange::Bench(!v.bench),
         ButtonId::Wireless => SettingChange::Wireless(!s.wireless),
         ButtonId::Country => SettingChange::Country(next(&COUNTRIES, &s.wifi_country)),
         ButtonId::NetSwitch => SettingChange::WifiInternet(!s.wifi_internet),
         ButtonId::Theme => SettingChange::Core(next(&crate::settings::CORES, &s.core)),
+        ButtonId::Scheme => SettingChange::Scheme(next(&crate::settings::SCHEMES, &s.scheme)),
+        ButtonId::MeshShare => SettingChange::MeshShare(next(&crate::settings::MESH_SHARE, &s.mesh_share)),
         ButtonId::BrightDay => SettingChange::BrightnessStep { night: false, by: 5 * by },
         ButtonId::BrightNight => SettingChange::BrightnessStep { night: true, by: 5 * by },
         ButtonId::Backlight => SettingChange::Backlight(next(&crate::power::backlight::OUTPUTS, &s.backlight)),
@@ -769,12 +900,28 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
     })
 }
 
+/// pre2: Settings › Sound › Output and microphone, shown (its cards read again).
+fn open_audio(v: &mut View) {
+    v.category = category_of(ButtonId::CatSound).unwrap_or(0);
+    v.section = GROUPS[v.category].2.iter().position(|s| s.1.contains(&ButtonId::OutCard)).unwrap_or(0);
+    (v.group_open, v.section_open, v.audio_page, v.cards_at) = (true, true, true, None);
+}
+
+/// Choice `k` of setting `b` picked (a segment, a chip, a core, a scheme, a sheet's line): the change that gets there.
+fn pick(v: &View, b: ButtonId, k: usize) -> Option<SettingChange> {
+    if b == ButtonId::Grace {
+        return GRACES.get(k).map(|&g| SettingChange::GraceStep(g as i32 - v.settings.grace_s as i32));
+    }
+    let (list, now) = choices(v, b)?;
+    (k < list.len()).then(|| change(v, b, k as i32 - now.unwrap_or(0) as i32)).flatten()
+}
+
 /// One settings row as the page shows it: its name and value, the note on when a change takes effect, whether it is
 /// a number (minus and plus) and whether it opens a page.
 fn setting_row(v: &View, id: ButtonId) -> SettingRow {
     let reconnect = "applies when the phone reconnects"; // R39
     let restart = "applies after restart"; // R126: the AP is set up at boot
-    let row = |text: String, note: &str, numeric| SettingRow { id, text: text.into(), note: note.into(), numeric, link: false, disabled: false };
+    let row = |text: String, note: &str, numeric| SettingRow { id, text: text.into(), note: note.into(), numeric, ..Default::default() };
     let link = |text: &str, note: &str| SettingRow { link: true, ..row(text.into(), note, false) };
     let s = &v.settings;
     let on = |b: bool| if b { "on" } else { "off" };
@@ -785,7 +932,7 @@ fn setting_row(v: &View, id: ButtonId) -> SettingRow {
         // pre2: the External DSP profile's limits, where the volume is set.
         ButtonId::Volume if !s.external_dsp.is_empty() => row(format!("Volume: {}", s.volume), &format!("External DSP: at most {} %, {} % at each start", s.volume_max, s.volume_start.min(s.volume_max)), true),
         ButtonId::Volume => row(format!("Volume: {}", s.volume), "", true),
-        ButtonId::Night => row(format!("Day/night: {}", if s.night { "night" } else { "day" }), "", false),
+        ButtonId::Night => row(format!("Night mode: {}", s.night_mode), "darker colours and the night brightness", false),
         ButtonId::Bench => row(format!("Bench mode: {}", on(v.bench)), "resets at boot", false),
         // The cards are read only while its page is open: the card playing, else the choice.
         ButtonId::AudioOut => {
@@ -816,7 +963,14 @@ fn setting_row(v: &View, id: ButtonId) -> SettingRow {
             link("Network", if s.wifi_internet { &line } else { "Wi-Fi internet: off" })
         }
         ButtonId::NetSwitch => row(format!("Wi-Fi internet: {}", on(s.wifi_internet)), "", false),
-        ButtonId::Theme => row(format!("Theme: {} · {}", theme::CORES[theme::index(&crate::settings::CORES, &s.core)].0, theme::SCHEMES[theme::index(&crate::settings::SCHEMES, &s.scheme)].name), "", false),
+        ButtonId::Theme => row(format!("Layout: {}", theme::CORES[theme::index(&crate::settings::CORES, &s.core)].0), "the shape of every screen", false),
+        ButtonId::Scheme => row(format!("Colours: {}", theme::SCHEMES[theme::index(&crate::settings::SCHEMES, &s.scheme)].name), "any colour scheme works with any layout", false),
+        ButtonId::TouchCal => link("Touch calibration", "four crosses to touch, for a screen that misreads"),
+        ButtonId::Camera => link("Reverse camera", "its picture now; set it up under Devices"),
+        ButtonId::MeshShare => row(format!("Share my position: {}", s.mesh_share), "with the mesh radio's other units", false),
+        ButtonId::Messages => link("Messages", "the off-grid mesh messenger"),
+        ButtonId::SoftwareUpdate => link("Software update", v.update_notice.as_deref().unwrap_or("check for and install a new version")),
+        ButtonId::SupportBundle => link("Save a support bundle", "logs and versions to the card, for a bug report"),
         ButtonId::BrightDay => row(format!("Brightness by day: {} %", s.brightness_day), "", true),
         ButtonId::BrightNight => row(format!("Brightness by night: {} %", s.brightness_night), "", true),
         // The output the brightness goes to (power::backlight): the power thread opens the new one at its next tick.
@@ -890,9 +1044,162 @@ fn setting_row(v: &View, id: ButtonId) -> SettingRow {
     }
 }
 
-/// The rows of the category shown.
-fn rows(v: &View) -> Vec<SettingRow> {
-    page_rows(v).iter().map(|&id| setting_row(v, id)).collect()
+
+/// A row as Settings draws it: `setting_row`'s "name: value" in two, its control, a switch's state, a slider's fill
+/// (none: minus and plus alone), and a sheet's choice now by its name.
+fn control(v: &View, id: ButtonId) -> SettingRow {
+    let r = setting_row(v, id);
+    let (k, s) = (kind(id), &v.settings);
+    let (name, value) = match r.text.split_once(": ") {
+        Some((n, x)) if k != Ctl::Link => (n.to_string(), x.to_string()),
+        _ => (r.text.to_string(), String::new()),
+    };
+    let (name, on) = match id {
+        ButtonId::Wireless => ("Wireless Android Auto".into(), s.wireless),
+        ButtonId::NetSwitch => ("Wi-Fi internet".into(), s.wifi_internet),
+        ButtonId::Dsp => (name, s.dsp.on && dsp_off(v).is_none()),
+        ButtonId::Bench => (name, v.bench),
+        ButtonId::DriveDemo => (name, s.drive.demo),
+        ButtonId::OutProfile => ("External DSP profile".into(), s.audio_out.strip_prefix("card:").is_some_and(|id| s.external_dsp.iter().any(|c| c == id))),
+        _ => (name, false),
+    };
+    let level = match id {
+        ButtonId::Volume => s.volume,
+        ButtonId::VolStart => s.volume_start,
+        ButtonId::VolMax => s.volume_max,
+        ButtonId::BrightDay => s.brightness_day,
+        ButtonId::BrightNight => s.brightness_night,
+        _ => return SettingRow { text: name.into(), value: sheet_value(v, id, value).into(), kind: k as i32, on, level: -1.0, ..r },
+    } as f32 / 100.0;
+    SettingRow { text: name.into(), value: value.into(), kind: k as i32, on, level, ..r }
+}
+
+/// A sheet's row shows its choice now by the sheet's name for it.
+fn sheet_value(v: &View, id: ButtonId, value: String) -> String {
+    match choices(v, id) {
+        Some((list, Some(i))) if kind(id) == Ctl::Sheet => list[i].0.clone(),
+        _ => value,
+    }
+}
+
+/// Settings' stops: the confirm sheet's or the choice sheet's alone; home's update line, quick toggles and tiles;
+/// a group's Back, its sections and the section's rows (at 800×480 the pane shown's).
+fn settings_controls(v: &View) -> Vec<ButtonId> {
+    if v.confirm.is_some() {
+        return vec![ButtonId::ConfirmNo, ButtonId::ConfirmYes];
+    }
+    if v.sheet.is_some() {
+        return vec![ButtonId::SheetClose];
+    }
+    if !v.group_open {
+        let banner = v.update_notice.is_some().then_some(ButtonId::SoftwareUpdate);
+        return banner.into_iter().chain(QUICK).chain(GROUPS.iter().map(|g| g.0)).collect();
+    }
+    let sects = SECTS.iter().take(group(v).2.len()).copied().filter(|_| !v.narrow || !v.section_open);
+    let rows = page_rows(v).iter().copied().filter(|_| rows_shown(v));
+    std::iter::once(ButtonId::Back).chain(sects).chain(rows).collect()
+}
+
+/// What Settings shows (`sync_view`), each list set only when it changed.
+fn sync_settings(app: &app::App, v: &View) {
+    fn list<T: Clone + PartialEq + 'static>(now: ModelRc<T>, new: Vec<T>, set: impl Fn(ModelRc<T>)) {
+        if !now.iter().eq(new.iter().cloned()) {
+            set(ModelRc::new(VecModel::from(new)));
+        }
+    }
+    let s = &v.settings;
+    let on = |b: bool| if b { "on" } else { "off" };
+    let tile = |id, name: &str, note: String, flag: &str, lit| app::SettingTile { id, name: name.into(), note: note.into(), flag: flag.into(), on: lit };
+    let quick = QUICK.iter().map(|&b| match b {
+        ButtonId::Night => tile(b, "Night mode", match s.night_mode.as_str() {
+            "auto" => format!("Auto · {} now", if s.night { "night" } else { "day" }),
+            "night" => "Night".into(),
+            _ => "Day".into(),
+        }, "", s.night_mode != "day"),
+        ButtonId::Wireless => tile(b, "Wireless AA", if s.wireless { "On" } else { "Off" }.into(), "", s.wireless),
+        ButtonId::NetSwitch => tile(b, "Wi-Fi internet", if s.wifi_internet { network::line(&v.net).0 } else { "Off".into() }, "", s.wifi_internet),
+        ButtonId::Dsp => tile(b, "Sound processing", if dsp_off(v).is_some() { "Unavailable".into() } else if s.dsp.on { "On".into() } else { "Off · bit-perfect".into() }, "", s.dsp.on && dsp_off(v).is_none()),
+        _ => tile(b, "Bench mode", if v.bench { "On" } else { "Off" }.into(), "", v.bench),
+    });
+    list(app.get_setting_quick(), quick.collect(), |m| app.set_setting_quick(m));
+    let look = (theme::CORES[theme::index(&crate::settings::CORES, &s.core)].0, theme::SCHEMES[theme::index(&crate::settings::SCHEMES, &s.scheme)].name);
+    let phone = if v.phone && !v.phone_name.is_empty() { format!("{} · connected", v.phone_name) } else if v.paired.is_empty() { "No phone paired".into() } else { format!("{} paired", v.paired.len()) };
+    let notes = [
+        format!("Brightness {} % · Night: {}\nTheme: {} · {}", s.brightness_day, s.night_mode, look.0, look.1),
+        format!("Volume {} · {}\nProcessing {}", s.volume, audio_out_label(&v.audio.0, &s.audio_out), on(s.dsp.on)),
+        format!("{phone}\nWireless {} · video {}", on(s.wireless), s.video_tier),
+        format!("Wi-Fi internet {}\nMesh radio: sharing {}", on(s.wifi_internet), s.mesh_share),
+        format!("Demo drive {}\nCoolant alert at {} °C", on(s.drive.demo), s.drive.coolant_c),
+        format!("Grace period {}:{:02}, then {}\nBench mode {}", s.grace_s / 60, s.grace_s % 60, if s.shutdown == "stay" { "stay on" } else { "power off" }, on(v.bench)),
+        format!("OneAuto {}\nTime zone: {}", env!("CARGO_PKG_VERSION"), s.time_zone),
+    ];
+    let tiles = GROUPS.iter().zip(notes).map(|(g, n)| tile(g.0, g.1, n, if g.0 == ButtonId::CatSystem && v.update_notice.is_some() { "Update" } else { "" }, false));
+    list(app.get_setting_tiles(), tiles.collect(), |m| app.set_setting_tiles(m));
+    let banner = v.update_notice.clone().unwrap_or_default();
+    if app.get_setting_banner() != banner.as_str() {
+        app.set_setting_banner(banner.into());
+    }
+    app.set_setting_open(v.group_open);
+    app.set_setting_narrow(v.narrow);
+    app.set_setting_section_open(v.section_open);
+    if app.get_setting_title() != group(v).1 {
+        app.set_setting_title(group(v).1.into());
+    }
+    // A section's line: its rows' values (a switch's name and state).
+    let summary = |rows: &[ButtonId]| {
+        let parts: Vec<String> = rows.iter().map(|&b| control(v, b)).filter_map(|r| match r.kind {
+            1 => Some(format!("{} {}", r.text, on(r.on))),
+            _ if r.value.is_empty() => None,
+            _ => Some(r.value.to_string()),
+        }).collect();
+        if parts.is_empty() { rows.iter().map(|&b| control(v, b).text.to_string()).collect::<Vec<_>>().join(" · ") } else { parts.join(" · ") }
+    };
+    let sections = group(v).2.iter().zip(SECTS).map(|((name, rows), id)| tile(id, name, summary(rows), "", false));
+    list(app.get_setting_sections(), sections.collect(), |m| app.set_setting_sections(m));
+    app.set_setting_section(SECTS[v.section.min(SECTS.len() - 1)]);
+    let rows: Vec<SettingRow> = if rows_shown(v) { page_rows(v).iter().map(|&b| control(v, b)).collect() } else { Vec::new() };
+    let opt = |id, (i, (text, note)): (usize, (String, String)), now: Option<usize>, n: usize| {
+        let c = theme::SCHEMES.get(i).filter(|_| id == ButtonId::Scheme).map_or([0; 4], |sc| [sc.c[0], sc.c[1], sc.c[9], sc.c[5]]).map(theme::rgb);
+        app::SettingOpt { id, text: text.into(), note: note.into(), on: now == Some(i), i: i as i32, n: n as i32, ground: c[0], panel: c[1], accent: c[2], ink: c[3] }
+    };
+    let opts: Vec<app::SettingOpt> = rows
+        .iter()
+        .filter(|r| matches!(r.kind, 2 | 4 | 6 | 7))
+        .filter_map(|r| choices(v, r.id).map(|(l, now)| (r.id, l, now)))
+        .flat_map(|(id, l, now)| {
+            let n = l.len();
+            l.into_iter().enumerate().map(move |x| opt(id, x, now, n)).collect::<Vec<_>>()
+        })
+        .collect();
+    list(app.get_settings(), rows, |m| app.set_settings(m));
+    list(app.get_setting_opts(), opts, |m| app.set_setting_opts(m));
+    list(app.get_setting_paired(), if phones_shown(v) { paired_rows(v) } else { Vec::new() }, |m| app.set_setting_paired(m));
+    // The choice sheet and the confirm sheet.
+    let sheet = v.sheet.and_then(|b| choices(v, b).map(|(l, now)| (b, l, now)));
+    app.set_sheet_shown(sheet.is_some());
+    let (title, note, sheet_opts) = match sheet {
+        Some((b, l, now)) => {
+            let r = setting_row(v, b);
+            let n = l.len();
+            (control(v, b).text.to_string(), r.note.to_string(), l.into_iter().enumerate().map(|x| opt(b, x, now, n)).collect())
+        }
+        None => (String::new(), String::new(), Vec::new()),
+    };
+    if app.get_sheet_title() != title.as_str() || app.get_sheet_note() != note.as_str() {
+        app.set_sheet_title(title.into());
+        app.set_sheet_note(note.into());
+    }
+    list(app.get_sheet_opts(), sheet_opts, |m| app.set_sheet_opts(m));
+    let (title, text, yes) = match v.confirm {
+        Some(ButtonId::Restart) => ("Restart OneAuto?", "The Pi starts again; Android Auto reconnects by itself.", "Restart"),
+        Some(_) => ("Power off OneAuto?", "The screen goes dark and the phone disconnects. Turn the ignition off and on again to start it.", "Power off"),
+        None => ("", "", ""),
+    };
+    if app.get_confirm_title() != title {
+        app.set_confirm_title(title.into());
+        app.set_confirm_text(text.into());
+        app.set_confirm_yes(yes.into());
+    }
 }
 
 /// Confirm counts only this long after its code is first drawn: a tap meant for what was there before is not a yes.
@@ -1097,12 +1404,7 @@ fn sync_view(app: &app::App, v: &View) {
     app.set_codes_open(v.codes_open);
     app.set_clear_armed(v.clear_armed.is_some());
     sync_net(app, v);
-    let category = CATEGORIES[v.category.min(CATEGORIES.len() - 1)].0;
-    app.set_setting_cat(category);
-    let rows = rows(v);
-    if !app.get_settings().iter().eq(rows.iter().cloned()) {
-        app.set_settings(ModelRc::new(VecModel::from(rows)));
-    }
+    sync_settings(app, v);
     // w1-dsp: the DSP page shown's sliders (none on any other) and the Equaliser's preset row; fx-dsp: its advanced
     // view's band and type rows, the response curve and its peak, and a DSP page's panel.
     let d = &v.settings.dsp;
@@ -1377,17 +1679,44 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
         b if v.screen == Screen::Map && v.map.button(b) => None,
         // O-10: the Music app, like the rail's Media key, opens Media: the sources, Now Playing a tap away there.
         ButtonId::Music | ButtonId::Sources | ButtonId::RailMedia => Some(UiAction::OpenMedia),
+        // Settings: a group's tile opens its page on its first section; a section shows its rows (at 800×480 in
+        // place of the list); a sheet's row opens its sheet; Restart and Power off ask on the confirm sheet.
         b if category_of(b).is_some() => {
-            (v.category, v.audio_page, v.drive_page) = (category_of(b).unwrap_or(0), false, false);
+            (v.category, v.group_open, v.section, v.section_open, v.audio_page) = (category_of(b).unwrap_or(0), true, 0, false, false);
             None
         }
-        // drive: Settings › Vehicle › Drive displays, in Vehicle's place; Back closes it.
-        ButtonId::DriveDisplays => {
-            v.drive_page = true;
+        b if v.screen == Screen::Settings && section_of(v, b).is_some() => {
+            (v.section, v.section_open) = (section_of(v, b).unwrap_or(0), true);
+            // pre2: the cards are read while Output and microphone shows.
+            v.audio_page = page_rows(v).contains(&ButtonId::OutCard);
+            v.cards_at = None;
             None
         }
-        ButtonId::Back if v.drive_page && v.screen == Screen::Settings => {
-            v.drive_page = false;
+        b if v.screen == Screen::Settings && kind(b) == Ctl::Sheet && choices(v, b).is_some() => {
+            v.sheet = Some(b);
+            None
+        }
+        ButtonId::SheetClose => v.sheet.take().and(None),
+        ButtonId::Restart | ButtonId::PowerOff if v.screen == Screen::Settings => {
+            v.confirm = Some(b);
+            None
+        }
+        ButtonId::ConfirmNo => v.confirm.take().and(None),
+        ButtonId::ConfirmYes => v.confirm.take().map(|b| UiAction::Power(if b == ButtonId::Restart { crate::power::Request::Reboot } else { crate::power::Request::PowerOff })),
+        ButtonId::TouchCal => Some(UiAction::OpenTouchCal),
+        // Back closes a sheet, then the section (800×480), then the group, then Settings.
+        ButtonId::Back if v.screen == Screen::Settings && (v.sheet.is_some() || v.confirm.is_some()) => {
+            (v.sheet, v.confirm) = (None, None);
+            None
+        }
+        // The pairing panel's Back still leaves Settings (its note goes with the visit).
+        ButtonId::Back if v.screen == Screen::Settings && v.group_open && !panel(v) => {
+            if v.narrow && v.section_open {
+                v.section_open = false;
+            } else {
+                v.group_open = false;
+            }
+            v.audio_page = false;
             None
         }
         ButtonId::DrivePrev | ButtonId::DriveNext => {
@@ -1414,10 +1743,6 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
         }
         // pre2: Sound's Output and microphone page, in Sound's place; Back closes it.
         ButtonId::AudioOut => Some(UiAction::OpenAudioPage),
-        ButtonId::Back if v.audio_page && v.screen == Screen::Settings => {
-            v.audio_page = false;
-            None
-        }
         ButtonId::Diagnostics => Some(UiAction::OpenDiagnostics),
         ButtonId::About => Some(UiAction::OpenAbout),
         ButtonId::Equaliser => Some(UiAction::OpenEqualiser),
@@ -1472,7 +1797,7 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
         ButtonId::Voice => Some(UiAction::PhoneKey(KEY_ASSISTANT)),
         ButtonId::VolDown => Some(UiAction::SetSetting(SettingChange::VolumeStep(-5))),
         ButtonId::VolUp => Some(UiAction::SetSetting(SettingChange::VolumeStep(5))),
-        ButtonId::DayNight => Some(UiAction::SetSetting(SettingChange::Night(!v.settings.night))),
+        ButtonId::DayNight => Some(UiAction::SetSetting(SettingChange::NightMode(if v.settings.night { "day" } else { "night" }.into()))),
         ButtonId::Mute => Some(UiAction::SetSetting(SettingChange::Mute(!v.muted))),
         ButtonId::NowPlaying => Some(UiAction::OpenNowPlaying),
         ButtonId::Queue => Some(UiAction::OpenQueue),
@@ -1888,7 +2213,7 @@ fn controls(v: &View, phone: bool) -> Vec<ButtonId> {
             [drive, ButtonId::Media].into_iter().chain(controls.iter().copied()).chain(apps::small_cards(phone, &v.wireless).iter().map(|a| a.open)).collect()
         }
         Screen::Apps => apps::listed(phone, &v.wireless).iter().map(|a| a.open).collect(),
-        Screen::Settings => CATEGORIES.iter().map(|c| c.0).chain(page_rows(v).iter().copied()).collect(),
+        Screen::Settings => settings_controls(v),
         Screen::Vehicle if v.codes_open => vec![ButtonId::ReadCodes, ButtonId::ClearCodes, ButtonId::CodesBack],
         Screen::Vehicle => vec![ButtonId::Drive, ButtonId::Codes, ButtonId::Log, ButtonId::ResetTrip],
         Screen::Drive => drive::controls(v.drive_view),
@@ -2028,7 +2353,9 @@ fn focus_line(v: &View, phone: bool, rows: usize) -> Vec<Stop> {
     }
     let tabs: &[ButtonId] = if v.screen == Screen::Phone && !on_call(v) && !panel(v) { &TABS } else { &[] };
     let page = controls(v, phone).into_iter().map(Stop::Button).chain((0..rows).map(Stop::Row)).chain(tabs.iter().copied().map(Stop::Button));
-    if matches!(v.screen, Screen::Video | Screen::Camera | Screen::TouchCal) {
+    // Settings' sheets cover the screen and keep the knob until they close.
+    let sheet = v.screen == Screen::Settings && (v.sheet.is_some() || v.confirm.is_some()) && !panel(v);
+    if sheet || matches!(v.screen, Screen::Video | Screen::Camera | Screen::TouchCal) {
         return page.collect();
     }
     let bar: &[ButtonId] = match page_kind(v.screen) {
@@ -2049,6 +2376,9 @@ fn line_rows(v: &View, app: &app::App) -> usize {
         Screen::Phone if on_call(v) || v.phone_tab == 1 => 0,
         Screen::Phone if v.phone_tab == 2 => recent_rows(v).len(),
         Screen::Phone => 3 * v.paired.len().min(PAIRED_ROWS),
+        Screen::Settings if v.confirm.is_some() => 0,
+        Screen::Settings if v.sheet.is_some() => v.sheet.and_then(|b| choices(v, b)).map_or(0, |c| c.0.len()),
+        Screen::Settings if phones_shown(v) => 3 * v.paired.len().min(PAIRED_ROWS),
         Screen::Equaliser | Screen::Speakers if v.dsp_panel.is_some() => 0,
         Screen::Equaliser | Screen::Speakers => sound::fields(v.screen, v.eq_detail.then_some(v.eq_band)).len(),
         Screen::Controls => v.controls_rows,
@@ -2160,7 +2490,8 @@ impl Ui {
         theme.set_gap(m.gap);
         app.show().expect("show the Slint UI");
         let actions = Rc::new(RefCell::new(Vec::new()));
-        let view = Rc::new(RefCell::new(View::default()));
+        // Settings shows a group's sections and a section's rows side by side from 1280 px wide (Apps' five columns).
+        let view = Rc::new(RefCell::new(View { narrow: apps::columns(width) < 5, ..View::default() }));
         // A tap on a button, a row or a key is done once Slint has dispatched the event (`Ui::tap`): some change this
         // UI's own state (the library's places, the keyboard).
         let taps = Rc::new(RefCell::new(Vec::new()));
@@ -2187,6 +2518,8 @@ impl Ui {
         app.set_apps_cols(apps::columns(width));
         let (stepped, seen) = (actions.clone(), view.clone());
         app.on_step_setting(move |b, by| stepped.borrow_mut().extend(change(&seen.borrow(), b, by).map(UiAction::SetSetting)));
+        let (picked, chosen) = (actions.clone(), view.clone());
+        app.on_pick_setting(move |b, i| picked.borrow_mut().extend(usize::try_from(i).ok().and_then(|i| pick(&chosen.borrow(), b, i)).map(UiAction::SetSetting)));
         let tapped = taps.clone();
         app.on_row_clicked(move |i| tapped.borrow_mut().extend(usize::try_from(i).ok().map(Tap::Row)));
         let typed = taps.clone();
@@ -2264,7 +2597,6 @@ impl Ui {
         let audio = audio_out_label(&v.audio.0, &v.settings.audio_out);
         drop(v);
         self.app.global::<Live>().set_audio_out(audio.into());
-        self.app.set_setting_cats(ModelRc::new(VecModel::from(categories())));
         sync_view(&self.app, &self.view.borrow());
         self.show_source();
         self.show_links();
@@ -2337,7 +2669,7 @@ impl Ui {
     /// closes it.
     pub fn open_audio_page(&mut self) {
         let mut v = self.view.borrow_mut();
-        (v.audio_page, v.cards_at) = (true, None);
+        open_audio(&mut v);
         sync_view(&self.app, &v);
     }
 
@@ -2734,7 +3066,8 @@ impl Ui {
     pub fn set_screen(&mut self, s: Screen) {
         self.view.borrow_mut().pair_tapped = false; // a note is for the visit it was asked on
         if s != Screen::Settings {
-            self.view.borrow_mut().audio_page = false; // pre2: Sound's own rows at the next visit
+            let mut v = self.view.borrow_mut();
+            (v.audio_page, v.sheet, v.confirm) = (false, None, None); // pre2: the cards are read only while they show
         }
         self.view.borrow_mut().power_armed = None; // O-1: Restart's question is for this visit
         if self.view.borrow().screen != s {
@@ -3695,6 +4028,17 @@ impl Ui {
             let a = recent_action(&self.view.borrow(), i);
             return self.actions.borrow_mut().extend(a);
         }
+        // Settings: a choice of the sheet (and the sheet closes), or a paired phone's button in Phones.
+        if screen == Screen::Settings {
+            let mut v = self.view.borrow_mut();
+            let a = match v.sheet.take() {
+                Some(b) => pick(&v, b, i).map(UiAction::SetSetting),
+                None => phone_row(&mut v, i),
+            };
+            drop(v);
+            self.actions.borrow_mut().extend(a);
+            return sync_view(&self.app, &self.view.borrow());
+        }
         if screen == Screen::Phone {
             let a = phone_row(&mut self.view.borrow_mut(), i);
             self.actions.borrow_mut().extend(a);
@@ -4058,7 +4402,6 @@ impl Ui {
             ButtonId::Row => usize::try_from(self.app.get_focused_row()).ok().and_then(|r| line.iter().position(|&s| s == Stop::Row(r))),
             b => line.iter().position(|&s| s == Stop::Button(b)),
         };
-        let at = |b: ButtonId| line.iter().position(|&s| s == Stop::Button(b));
         let last = line.len().saturating_sub(1);
         let button = focused.and_then(|i| match line[i] {
             Stop::Button(b) => Some(b),
@@ -4070,8 +4413,10 @@ impl Ui {
         });
         // O-14: a number, a choice of more than two (the Equaliser's band too) and the seek bar are held by a push (then changed either way); an
         // on/off or a choice of two steps at each push.
-        let held = button.filter(|&b| b == ButtonId::EqBand || (b == ButtonId::Seek && seek_by(&v, 1).is_some()) || change(&v, b, 1).is_some_and(|up| Some(up) != change(&v, b, -1)));
-        let step = button.and_then(|b| change(&v, b, 1)).map(UiAction::SetSetting);
+        // Settings' sheet rows open their sheet instead.
+        let button_set = button.filter(|&b| !(screen == Screen::Settings && kind(b) == Ctl::Sheet));
+        let held = button_set.filter(|&b| b == ButtonId::EqBand || (b == ButtonId::Seek && seek_by(&v, 1).is_some()) || change(&v, b, 1).is_some_and(|up| Some(up) != change(&v, b, -1)));
+        let step = button_set.and_then(|b| change(&v, b, 1)).map(UiAction::SetSetting);
         let dir = match k {
             UiKey::Up => Some(Dir::Up),
             UiKey::Down => Some(Dir::Down),
@@ -4105,7 +4450,8 @@ impl Ui {
             (UiKey::Enter, _) => {
                 press = focused.map(|i| match line[i] {
                     Stop::Button(b) => {
-                        entered = category_of(b); // a category: shown, and the knob goes on to its first row
+                        // Settings: a group or a section opened; the knob goes into it once it shows.
+                        entered = (screen == Screen::Settings && (category_of(b).is_some() || section_of(&v, b).is_some() || kind(b) == Ctl::Sheet)).then_some(b);
                         Tap::Button(b)
                     }
                     Stop::Row(r) => Tap::Row(r),
@@ -4121,10 +4467,6 @@ impl Ui {
             (UiKey::Back, _) if pair_panel(v.screen, v.pairing, v.shown.is_some()) => {
                 press = Some(Tap::Button(if v.shown.is_some() { ButtonId::PairCancel } else { ButtonId::PairClose }));
                 (None, None)
-            }
-            // Back from a setting's row goes up to its category first, then out of Settings.
-            (UiKey::Back, Screen::Settings) if button.is_some_and(|b| category_of(b).is_none() && CATEGORIES.iter().any(|c| c.2.contains(&b))) => {
-                (at(CATEGORIES[v.category.min(CATEGORIES.len() - 1)].0), None)
             }
             // b2-split: Menu gives the shell around the projection the knob; Menu from the shell goes Home, as Menu always
             // does from the projection; Back gives the knob back to the phone.
@@ -4149,10 +4491,8 @@ impl Ui {
             _ => v.last_row,
         };
         drop(v);
-        // A category chosen by Enter: the knob goes on to its first row (not in the line computed before).
-        let to = match (entered.and_then(|c| CATEGORIES[c].2.first()), go, focused) {
-            (Some(&first), _, _) => Some(Stop::Button(first)),
-            (None, Some(d), Some(i)) => {
+        let to = match (go, focused) {
+            (Some(d), Some(i)) => {
                 let to = self.spatial(&line, i, d, anchor);
                 // b2-split, O-14 (CarPlay's nudge): past the shell's last control toward the projection, the knob goes to
                 // the phone; at another edge it stays.
@@ -4169,6 +4509,27 @@ impl Ui {
         self.actions.borrow_mut().extend(act);
         if let Some(t) = press {
             self.tap(t);
+        }
+        if let Some(b) = entered {
+            self.settings_entered(b);
+        }
+    }
+
+    /// Settings: a group, a section or a sheet opened by Enter: the knob goes to the section shown, the section's first
+    /// row, or the sheet's choice now (not in the line computed before).
+    fn settings_entered(&mut self, b: ButtonId) {
+        let v = self.view.borrow();
+        let want = match v.sheet {
+            Some(s) => Some(Stop::Row(choices(&v, s).and_then(|c| c.1).unwrap_or(0))),
+            None if category_of(b).is_some() => Some(Stop::Button(SECTS[if v.narrow { 0 } else { v.section }])),
+            None => page_rows(&v).first().copied().map(Stop::Button),
+        };
+        let line = focus_line(&v, v.phone, line_rows(&v, &self.app));
+        let to = want.filter(|w| line.contains(w));
+        drop(v);
+        if to.is_some() {
+            self.focus(to);
+            sync_view(&self.app, &self.view.borrow());
         }
     }
 
@@ -4291,7 +4652,9 @@ impl Ui {
         let mut v = self.view.borrow_mut();
         let Some(on) = on else { return };
         let was = v.lights_seen.replace(on);
-        if v.settings.drive.lights_night && was.is_some_and(|w| w != on) && v.settings.night != on {
+        // Night mode Auto follows the input's level; the maintainer's lights switch, its changes in Day and Night.
+        let auto = v.settings.night_mode == "auto";
+        if (auto || v.settings.drive.lights_night && was.is_some_and(|w| w != on)) && v.settings.night != on {
             drop(v);
             self.actions.borrow_mut().push(UiAction::SetSetting(SettingChange::Night(on)));
         }
@@ -4434,8 +4797,7 @@ impl Ui {
             devices::Go::OpenMessages => Some(UiAction::OpenMessages),
             devices::Go::OpenAudio => {
                 // Settings › Sound › Output and microphone.
-                let mut v = self.view.borrow_mut();
-                (v.category, v.audio_page, v.drive_page, v.cards_at) = (category_of(ButtonId::CatSound).unwrap_or(0), true, false, None);
+                open_audio(&mut self.view.borrow_mut());
                 Some(UiAction::OpenSettings)
             }
         };
@@ -4687,15 +5049,14 @@ mod tests {
         assert!(nearby(&v).is_none());
     }
 
-    /// R39, R114: each settings row's label, value and note, category by category.
+    /// R39, R114: each settings row's label, value and note, group by group and section by section.
     #[test]
-    fn settings_rows_by_category() {
+    fn settings_rows_by_group() {
         let text = |s: &Settings, bench: bool| -> Vec<Vec<String>> {
-            (0..CATEGORIES.len())
-                .map(|category| {
-                    let v = View { settings: s.clone(), bench, category, ..Default::default() };
-                    rows(&v).iter().map(|r| format!("{} | {} | {}{}", r.text, r.note, r.numeric, if r.link { " | link" } else { "" })).collect()
-                })
+            GROUPS
+                .iter()
+                .flat_map(|g| g.2.iter())
+                .map(|(_, ids)| ids.iter().map(|&b| setting_row(&View { settings: s.clone(), bench, ..Default::default() }, b)).map(|r| format!("{} | {} | {}{}", r.text, r.note, r.numeric, if r.link { " | link" } else { "" })).collect())
                 .collect()
         };
         let reconnect = "applies when the phone reconnects";
@@ -4703,44 +5064,52 @@ mod tests {
         assert_eq!(
             text(&Settings::default(), false),
             [
-                vec!["Display: auto | applies when you leave this page | false".to_string(), "Day/night: day |  | false".into(), "Brightness by day: 100 % |  | true".into(), "Brightness by night: 50 % |  | true".into(), "Backlight: software dim | PWM needs a backlight on GPIO 18 | false".into(), "Theme: Main · Amber |  | false".into()],
+                vec!["Night mode: day | darker colours and the night brightness | false".to_string(), "Brightness by day: 100 % |  | true".into(), "Brightness by night: 50 % |  | true".into()],
+                vec!["Layout: Main | the shape of every screen | false".into(), "Colours: Amber | any colour scheme works with any layout | false".into()],
+                vec!["Pinned app: Vehicle | the rail's fifth key | false".into()],
+                vec!["Display: auto | applies when you leave this page | false".into(), "Touch calibration | four crosses to touch, for a screen that misreads | false | link".into()],
+                vec!["Backlight: software dim | PWM needs a backlight on GPIO 18 | false".into()],
+                vec!["Volume: 80 |  | true".into(), "Volume at start-up: 30 % | External DSP: set at each start, never above the highest | true".into(), "Highest volume: 70 % | External DSP: the volume stops here | true".into()],
+                vec!["Output: Automatic | No sound card found | false".into(), "Microphone: Automatic | No card can record: no microphone | false".into(), "Profile: This unit's DAC | Choose an output card above to set its profile | false".into()],
                 vec![
-                    "Volume: 80 |  | true".into(),
-                    "Output and microphone | Output automatic · profile, volume limits, microphone | false | link".into(),
                     "Sound processing: off | Off keeps the output bit-perfect | false".into(),
                     "Equaliser | preset: Flat | false | link".into(),
                     "Speakers | level, distance, high-pass and low-pass | false | link".into(),
                     "Loudness: off | needs sound processing on | false".into(),
                 ],
-                vec![format!("Wireless: on | {restart} | false"), "Network | Wi-Fi internet: off | false | link".into(), "Pair phone | for wireless Android Auto | false | link".into(), "Paired phones | choose or forget a phone | false | link".into(), "After unplugging: wait for Connect | the cable's phone, until you connect it | false".into(), "Hotspot password: new after Forget | paired phones get the new one by themselves | false".into()],
-                vec![format!("Video: auto | {reconnect} | false"), format!("DPI: 160 | {reconnect} | true"), "Android Auto layout: in the main UI | the phone fits it when it reconnects | false".into(), "Music sources | the card and USB drives | false | link".into()],
-                vec![
-                    "Devices | detect and add the OBD adapter, sensors, clock, inputs and knob | false | link".into(),
-                    "Grace period: 5:00 | from ignition off to the end | true".into(),
-                    "At its end: power off | low voltage always powers off | false".into(),
-                    "Bench mode: off | resets at boot | false".into(),
-                    "Controls | keys, remotes, knobs and the steering wheel's buttons | false | link".into(),
-                    "Drive displays | demo drive, alerts, sensors and tyres | false | link".into(),
-                ],
-                vec![
-                    "Pinned app: Vehicle | the rail's fifth key | false".into(),
-                    "Time zone: Asia/Kolkata |  | false".into(),
-                    "Diagnostics | health, logs and versions | false | link".into(),
-                    "About | version, hardware, licence and updates | false | link".into(),
-                    "Restart | the Pi starts again; Android Auto reconnects | false | link".into(),
-                    "Power off | a clean shutdown; the Pi waits for power again | false | link".into(),
-                ],
+                vec!["Music sources | the card and USB drives | false | link".into()],
+                vec!["Pair phone | for wireless Android Auto | false | link".into()],
+                vec![format!("Wireless: on | {restart} | false"), "After unplugging: wait for Connect | the cable's phone, until you connect it | false".into()],
+                vec![format!("Video: auto | {reconnect} | false"), format!("DPI: 160 | {reconnect} | true"), "Android Auto layout: in the main UI | the phone fits it when it reconnects | false".into()],
+                vec!["Wi-Fi internet: off |  | false".into(), "Network | Wi-Fi internet: off | false | link".into(), "Wi-Fi country: IN | the hotspot's after restart | false".into()],
+                vec!["Hotspot password: new after Forget | paired phones get the new one by themselves | false".into()],
+                vec!["Share my position: off | with the mesh radio's other units | false".into(), "Messages | the off-grid mesh messenger | false | link".into()],
+                vec!["Devices | detect and add the OBD adapter, sensors, clock, inputs and knob | false | link".into(), "Sensors and tyres | IMU calibration, tyre sensors, each sensor's state | false | link".into()],
+                vec!["Controls | keys, remotes, knobs and the steering wheel's buttons | false | link".into()],
+                vec!["Demo drive: off | a synthetic drive in place of the car and the sensors | false".into(), "Test alert | the strip, the block and the takeover, once | false | link".into()],
+                vec!["Coolant alert: 105 °C | the takeover from 7 °C more | true".into(), "Battery alert: below 11.8 V |  | true".into(), "Tyre alert: below 1.90 bar | a puncture below 70 % of it | true".into()],
+                vec!["Reverse camera | its picture now; set it up under Devices | false | link".into()],
+                vec!["Grace period: 5:00 | from ignition off to the end | true".into(), "At its end: power off | low voltage always powers off | false".into(), "Bench mode: off | resets at boot | false".into()],
+                vec!["Restart | the Pi starts again; Android Auto reconnects | false | link".into(), "Power off | a clean shutdown; the Pi waits for power again | false | link".into()],
+                vec!["Software update | check for and install a new version | false | link".into()],
+                vec!["Time zone: Asia/Kolkata |  | false".into()],
+                vec!["Diagnostics | health, logs and versions | false | link".into()],
+                vec!["About | version, hardware, licence and updates | false | link".into(), "Save a support bundle | logs and versions to the card, for a bug report | false | link".into()],
             ]
         );
-        let mut s = Settings { display_mode: "1280x720".into(), video_tier: "1080p".into(), dpi: 200, volume: 0, night: true, audio_out: "usb".into(), wireless: false, wifi_country: "DE".into(), core: "race".into(), scheme: "race".into(), grace_s: 90, shutdown: "stay".into(), time_zone: "UTC".into(), pinned: "settings".into(), vehicle_connect_at_start: true, after_unplug: "reconnect".into(), aa_layout: LayoutMode::Strip, backlight: "pwm".into(), hotspot_password: "start".into(), ..Default::default() };
+        let mut s = Settings { display_mode: "1280x720".into(), video_tier: "1080p".into(), dpi: 200, volume: 0, night: true, night_mode: "night".into(), audio_out: "usb".into(), wireless: false, wifi_country: "DE".into(), core: "race".into(), scheme: "race".into(), grace_s: 90, shutdown: "stay".into(), time_zone: "UTC".into(), pinned: "settings".into(), vehicle_connect_at_start: true, after_unplug: "reconnect".into(), aa_layout: LayoutMode::Strip, backlight: "pwm".into(), hotspot_password: "start".into(), ..Default::default() };
         for c in [DspCmd::On(true), DspCmd::Loudness(true), DspCmd::Preset("Night".into())] {
             s.dsp.apply(c);
         }
         let shown: Vec<String> = text(&s, true).concat().iter().map(|t| t.split(" | ").next().unwrap().to_string()).collect();
         assert_eq!(
             shown,
-            ["Display: 1280x720", "Day/night: night", "Brightness by day: 100 %", "Brightness by night: 50 %", "Backlight: PWM on GPIO 18", "Theme: Race · Race", "Volume: 0", "Output and microphone", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Wireless: off", "Network", "Pair phone", "Paired phones", "After unplugging: reconnect wirelessly", "Hotspot password: new at every start", "Video: 1080p", "DPI: 200", "Android Auto layout: strip", "Music sources",
-             "Devices", "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Controls", "Drive displays", "Pinned app: Settings", "Time zone: UTC", "Diagnostics", "About", "Restart", "Power off"]
+            ["Night mode: night", "Brightness by day: 100 %", "Brightness by night: 50 %", "Layout: Race", "Colours: Race", "Pinned app: Settings", "Display: 1280x720", "Touch calibration", "Backlight: PWM on GPIO 18",
+             "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources",
+             "Pair phone", "Wireless: off", "After unplugging: reconnect wirelessly", "Video: 1080p", "DPI: 200", "Android Auto layout: strip",
+             "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages",
+             "Devices", "Sensors and tyres", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera",
+             "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Restart", "Power off", "Software update", "Time zone: UTC", "Diagnostics", "About", "Save a support bundle"]
         );
     }
 
@@ -4797,29 +5166,88 @@ mod tests {
         assert!(!setting_row(&v, ButtonId::Dsp).disabled && change(&v, ButtonId::Dsp, 1).is_some(), "available again");
     }
 
-    /// R114: every row of the old page and the new ones is in exactly one category, and none has more than five (no
-    /// scrolling at 800×480), but Display (w1-sys's backlight), Sound (w1-dsp's rows) and System (O-1's Restart and
-    /// Power off), which have six (65 px at 800×480).
+    /// The redesign's seven groups hold every row of the old page once, and each section's rows fit 800×480 under
+    /// its Back without scrolling (a sheet's, a switch's or a link's row a touch target high, a slider with its track
+    /// or a choice one and a half, the theme's two pickers their own).
     #[test]
-    fn settings_categories_hold_every_row_once() {
-        let all: Vec<ButtonId> = CATEGORIES.iter().flat_map(|c| c.2.iter().copied()).collect();
+    fn settings_groups_hold_every_row_once() {
+        let all: Vec<ButtonId> = GROUPS.iter().flat_map(|g| g.2.iter().flat_map(|s| s.1.iter().copied())).collect();
         for (i, b) in all.iter().enumerate() {
             assert!(!all[..i].contains(b), "{b:?} twice");
         }
-        // N-1: the Wi-Fi country is on the Network page now, which this category's Network row opens.
-        let old = [ButtonId::DisplayMode, ButtonId::Tier, ButtonId::Dpi, ButtonId::Volume, ButtonId::Night, ButtonId::Bench, ButtonId::AudioOut, ButtonId::Wireless, ButtonId::Network, ButtonId::Theme, ButtonId::PairPhone, ButtonId::Diagnostics, ButtonId::Devices];
-        let v = View { screen: Screen::Network, ..View::default() };
-        assert!(controls(&v, false).contains(&ButtonId::Country), "the country on the Network page");
-        let new = [ButtonId::Grace, ButtonId::Shutdown, ButtonId::TimeZone, ButtonId::BrightDay, ButtonId::BrightNight, ButtonId::Pinned, ButtonId::AaLayout, ButtonId::Backlight, ButtonId::Dsp, ButtonId::Equaliser, ButtonId::Speakers, ButtonId::Loudness];
-        for b in old.iter().chain(&new) {
-            assert!(all.contains(b), "{b:?} has no category");
+        let old = [
+            ButtonId::DisplayMode, ButtonId::Night, ButtonId::BrightDay, ButtonId::BrightNight, ButtonId::Backlight, ButtonId::Theme, ButtonId::Volume, ButtonId::Dsp, ButtonId::Equaliser,
+            ButtonId::Speakers, ButtonId::Loudness, ButtonId::Wireless, ButtonId::Network, ButtonId::PairPhone, ButtonId::AfterUnplug, ButtonId::Hotspot, ButtonId::Tier, ButtonId::Dpi,
+            ButtonId::AaLayout, ButtonId::Sources, ButtonId::Devices, ButtonId::Grace, ButtonId::Shutdown, ButtonId::Bench, ButtonId::Controls, ButtonId::Pinned, ButtonId::TimeZone,
+            ButtonId::Diagnostics, ButtonId::About, ButtonId::Restart, ButtonId::PowerOff,
+            // Output and microphone's and Drive displays' pages: sections now.
+            ButtonId::OutCard, ButtonId::MicCard, ButtonId::OutProfile, ButtonId::VolStart, ButtonId::VolMax, ButtonId::DriveDemo, ButtonId::AlertCoolant, ButtonId::AlertBattery,
+            ButtonId::AlertTyre, ButtonId::TestAlert, ButtonId::DriveSensors,
+        ];
+        for b in old {
+            assert!(all.contains(&b), "{b:?} has no group");
         }
-        for (_, name, ids) in CATEGORIES {
-            assert!(!ids.is_empty() && ids.len() <= if matches!(name, "Display" | "Sound" | "Phone and wireless" | "System" | "Vehicle") { SETTINGS_ROWS } else { 5 }, "{name}: {} rows", ids.len());
+        let names: Vec<&str> = GROUPS.iter().map(|g| g.1).collect();
+        assert_eq!(names, ["Display & Home", "Sound", "Phone & Android Auto", "Connections", "Vehicle", "Power", "System"]);
+        // In 64 px rows at 800×480: 412 px of tall page, less Back (64 and a gap).
+        // The sizes of settings.slint's SetSize: every target 64 px each way (R40).
+        let size = |b: ButtonId| match kind(b) {
+            Ctl::Segmented | Ctl::Chips => 1.6,
+            Ctl::Slider if [ButtonId::Volume, ButtonId::VolStart, ButtonId::VolMax, ButtonId::BrightDay, ButtonId::BrightNight].contains(&b) => 1.6,
+            Ctl::Cores => 118.0 / 64.0,
+            Ctl::Schemes => 174.0 / 64.0,
+            _ => 1.0,
+        };
+        for g in &GROUPS {
+            assert!(g.2.len() <= SECTS.len(), "{}: {} sections", g.1, g.2.len());
+            for (name, ids) in g.2 {
+                let phones = if ids == &[ButtonId::PairPhone] { PAIRED_ROWS as f32 * 74.0 / 64.0 } else { 0.0 };
+                let h = (ids.iter().map(|&b| size(b)).sum::<f32>() + phones) * 64.0 + 8.0 * (ids.len() as f32 + phones.ceil() - 1.0);
+                assert!(h <= 412.0 - 72.0, "{name}: {h} px");
+            }
         }
-        assert_eq!(SETTINGS_ROWS, 6);
-        let names: Vec<&str> = CATEGORIES.iter().map(|c| c.1).collect();
-        assert_eq!(names, ["Display", "Sound", "Phone and wireless", "Media", "Vehicle", "System"]);
+    }
+
+    /// Settings' controls: each choice picked is the change that gets there; a sheet's row shows its choice now.
+    #[test]
+    fn settings_choices_pick_their_values() {
+        let mut v = View { modes: vec!["1920x1080".into(), "1280x720".into()], ..View::default() };
+        assert_eq!(pick(&v, ButtonId::Tier, 3), Some(SettingChange::Tier("1080p".into())));
+        assert_eq!(pick(&v, ButtonId::DisplayMode, 2), Some(SettingChange::DisplayMode("1280x720".into())));
+        assert_eq!(pick(&v, ButtonId::Night, 0), Some(SettingChange::NightMode("auto".into())));
+        assert_eq!(pick(&v, ButtonId::Grace, 2), Some(SettingChange::GraceStep(120 - 300)));
+        assert_eq!(pick(&v, ButtonId::Theme, 4), Some(SettingChange::Core("mosaic".into())));
+        assert_eq!(pick(&v, ButtonId::Scheme, 10), Some(SettingChange::Scheme("daylight".into())));
+        assert_eq!(pick(&v, ButtonId::Dpi, 0), Some(SettingChange::DpiStep(-40)));
+        assert_eq!(pick(&v, ButtonId::TimeZone, 99), None, "past the list");
+        assert_eq!(pick(&v, ButtonId::Wireless, 0), None, "a switch has no choices");
+        v.settings.video_tier = "720p".into();
+        assert_eq!(control(&v, ButtonId::Tier).value, "720p");
+        assert_eq!((control(&v, ButtonId::Volume).level, control(&v, ButtonId::Volume).text.as_str(), control(&v, ButtonId::Volume).value.as_str()), (0.8, "Volume", "80"));
+        assert_eq!(control(&v, ButtonId::AlertCoolant).level, -1.0, "minus and plus alone");
+        assert!(control(&v, ButtonId::Wireless).on);
+        assert_eq!(control(&v, ButtonId::Restart).kind, Ctl::Danger as i32);
+    }
+
+    /// Settings' levels: home, a group, a section (800×480: one pane at a time), a sheet; Back closes each in turn.
+    #[test]
+    fn settings_back_goes_up_a_level() {
+        let mut v = View { screen: Screen::Settings, narrow: true, ..View::default() };
+        assert_eq!(settings_controls(&v)[..5], QUICK, "home: the quick toggles, then the tiles");
+        assert_eq!(action(&mut v, ButtonId::CatPhone), None);
+        assert_eq!(settings_controls(&v), [ButtonId::Back, ButtonId::Sect0, ButtonId::Sect1, ButtonId::Sect2]);
+        assert_eq!(action(&mut v, ButtonId::Sect2), None);
+        assert_eq!(settings_controls(&v), [ButtonId::Back, ButtonId::Tier, ButtonId::Dpi, ButtonId::AaLayout]);
+        assert_eq!(action(&mut v, ButtonId::Tier), None);
+        assert_eq!((v.sheet, settings_controls(&v)), (Some(ButtonId::Tier), vec![ButtonId::SheetClose]));
+        for (sheet, section, group) in [(false, true, true), (false, false, true), (false, false, false)] {
+            assert_eq!(action(&mut v, ButtonId::Back), None);
+            assert_eq!((v.sheet.is_some(), v.section_open, v.group_open), (sheet, section, group));
+        }
+        assert_eq!(action(&mut v, ButtonId::Back), Some(UiAction::OpenApps), "then out of Settings");
+        v.narrow = false;
+        action(&mut v, ButtonId::CatPower);
+        assert_eq!(settings_controls(&v), [ButtonId::Back, ButtonId::Sect0, ButtonId::Sect1, ButtonId::Grace, ButtonId::Shutdown, ButtonId::Bench], "side by side");
     }
 
     /// O-1: Settings › System's Restart and Power off ask first: the first press changes the row to the question, a
@@ -4827,8 +5255,15 @@ mod tests {
     /// after its window, or when the other row is pressed.
     #[test]
     fn restart_and_power_off_ask_first() {
-        let system = CATEGORIES.iter().find(|c| c.1 == "System").unwrap().2;
-        assert_eq!(&system[system.len() - 2..], [ButtonId::Restart, ButtonId::PowerOff]);
+        // Settings asks on the confirm sheet: Cancel keeps it running, the yes asks the power thread.
+        let mut v = View { screen: Screen::Settings, ..View::default() };
+        assert_eq!(action(&mut v, ButtonId::PowerOff), None);
+        assert_eq!((v.confirm, settings_controls(&v)), (Some(ButtonId::PowerOff), vec![ButtonId::ConfirmNo, ButtonId::ConfirmYes]));
+        assert_eq!(action(&mut v, ButtonId::ConfirmNo), None);
+        assert_eq!(v.confirm, None);
+        action(&mut v, ButtonId::Restart);
+        assert_eq!(action(&mut v, ButtonId::ConfirmYes), Some(UiAction::Power(crate::power::Request::Reboot)));
+        // Elsewhere (the Network page's Restart) the second press asks, as before.
         let mut v = View::default();
         let text = |v: &View, b| setting_row(v, b).text.to_string();
         assert_eq!((text(&v, ButtonId::Restart), text(&v, ButtonId::PowerOff)), ("Restart".into(), "Power off".into()));
@@ -5271,8 +5706,7 @@ mod about_tests {
     /// reads again. The credit is the maintainer's text, exactly.
     #[test]
     fn about_reads_when_it_opens_and_opens_the_update_page() {
-        let system = CATEGORIES.iter().find(|c| c.1 == "System").unwrap().2;
-        assert!(system.contains(&ButtonId::About) && system.len() <= SETTINGS_ROWS);
+        assert!(GROUPS.iter().find(|g| g.1 == "System").unwrap().2.iter().any(|s| s.1.contains(&ButtonId::About)));
         assert_eq!(action(&mut View::default(), ButtonId::About), Some(UiAction::OpenAbout));
         assert!(include_str!("../../ui/about.slint").contains("\"Designed and Engineered by Varun Lakshmaiah\""));
         let mut ui = Ui::new(800, 480);

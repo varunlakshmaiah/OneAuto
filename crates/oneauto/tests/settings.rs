@@ -668,3 +668,27 @@ fn screen_round_trip_and_a_bad_calibration_is_none() {
     let c = load(&p).screen;
     assert!(c.touch_cal.is_empty() && c.night_from_h == 6, "{c:?}");
 }
+
+/// Night mode: Auto, Day or Night. A file from before it takes the `night` flag (true: Night, else Day); Day and
+/// Night set night now, choosing Auto starts as Day (the lights input sets it after, ui::Ui::lights); saved and checked.
+#[test]
+fn night_mode_is_migrated_saved_and_checked() {
+    let p = dir("night_mode").join("settings.toml");
+    for (old, mode) in [("night = true", "night"), ("night = false", "day"), ("", "day")] {
+        std::fs::write(&p, old).unwrap();
+        let s = load(&p);
+        assert_eq!((s.night_mode.as_str(), s.night), (mode, mode == "night"), "{old:?}");
+    }
+    std::fs::write(&p, "night = true\nnight_mode = \"auto\"").unwrap();
+    assert_eq!((load(&p).night_mode.as_str(), load(&p).night), ("auto", true), "Auto's last state, until the lights input says");
+    assert!(oneauto::settings::check_strict(&p).is_ok());
+    let hub = SettingsHub::new(Settings::default(), p.clone());
+    hub.apply(SettingChange::NightMode("night".into()));
+    assert_eq!((load(&p).night_mode.as_str(), load(&p).night), ("night", true));
+    hub.apply(SettingChange::NightMode("auto".into()));
+    assert_eq!((hub.get().night_mode.as_str(), hub.get().night), ("auto", false));
+    hub.apply(SettingChange::Night(true));
+    assert_eq!((hub.get().night_mode.as_str(), hub.get().night), ("auto", true), "the lights input in Auto");
+    hub.apply(SettingChange::NightMode("dusk".into()));
+    assert_eq!(hub.get().night_mode, "auto", "a mode we don't have is ignored");
+}
