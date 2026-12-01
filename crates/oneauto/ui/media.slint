@@ -27,6 +27,9 @@ component ListRow inherits Rectangle {
     property <bool> side-text: root.item.note != "" || root.item.folder;
     property <length> thumb: root.item.thumb ? root.height - 2 * root.inset - 8px : 0px;
     property <length> text-x: root.item.thumb ? root.mark * 0.6 + root.thumb + root.mark / 3 : root.mark;
+    // The side note as wide as its text where the row's text leaves room (at least 22 % of the row, at most 45 %), so a
+    // long one isn't cut off; past that it ends in an ellipsis.
+    property <length> side-w: !root.side-text ? 0px : max(root.width * 22% - root.mark / 2, min(side.preferred-width, root.width * 45%, root.width - root.text-x - main.preferred-width - root.mark));
     Rectangle {
         y: root.inset;
         height: root.height - 2 * root.inset;
@@ -63,9 +66,9 @@ component ListRow inherits Rectangle {
             image-fit: contain;
         }
     }
-    Text {
+    main := Text {
         x: root.text-x;
-        width: root.width - root.text-x - (root.side-text ? root.width * 22% : root.mark / 2);
+        width: root.width - root.text-x - (root.side-text ? root.side-w + root.mark / 2 : root.mark / 2);
         height: root.height;
         text: root.item.text;
         color: root.item.info ? Theme.dim : root.item.current ? Theme.accent : Theme.text;
@@ -74,10 +77,12 @@ component ListRow inherits Rectangle {
         overflow: elide;
         vertical-alignment: center;
     }
-    if root.side-text: Text {
-        x: root.width * 78%;
-        width: root.width * 22% - root.mark / 2;
+    side := Text {
+        visible: root.side-text;
+        x: root.width - root.mark / 2 - root.side-w;
+        width: root.side-w;
         height: root.height;
+        overflow: elide;
         text: root.item.folder ? ">" : root.item.note;
         color: Theme.faint;
         font-size: root.height / 3;
