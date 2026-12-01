@@ -265,6 +265,21 @@ fn no_room_is_said_before_anything_is_fetched_and_retries_are_bounded() {
 }
 
 #[test]
+fn a_stale_bundle_is_removed_when_the_room_is_short() {
+    let body = payload(40_000);
+    let base = serve(vec![("b.oaupd", body.clone())], Arc::new(Tricks::default()));
+    let d = dir("stale");
+    let (stale, keep) = (d.join("update.oaupd"), d.join("notes.txt"));
+    std::fs::write(&stale, b"an older bundle copied in by hand").unwrap();
+    std::fs::write(&keep, b"not a bundle").unwrap();
+    // Room for the download only once the stale bundle is gone.
+    let free = || Ok(if stale.exists() { 16 << 20 } else { 17 << 20 });
+    let r = download(&Http, &want(&base, &body), &d, free, &mut |_, _| {}, &AtomicBool::new(false), &mut |_| {});
+    assert_eq!(std::fs::read(r.unwrap()).unwrap(), body);
+    assert!(!stale.exists() && keep.exists());
+}
+
+#[test]
 fn the_index_check_and_what_it_says_when_nothing_is_published() {
     let i = Index {
         release: release("0.10.0", Kind::Car, "0.9.0"),

@@ -1336,10 +1336,12 @@ impl<D: VideoDecoder> Thread<D> {
             u.set_update_notice(line.filter(|_| self.update_notice_since.is_some_and(|t| t.elapsed() < UPDATE_NOTICE)));
         }
         if on_update && self.link.vehicle.running() {
-            // A fresh OBD-II speed above walking pace; none without an adapter (design D9).
+            // A fresh OBD-II speed above walking pace from a real adapter; the simulator's demo drive never counts (design D9).
             let moving = self.link.vehicle.shared().read(|t| {
                 let r = t.get(oneauto_obd::pid::Ch::Speed);
-                r.value.is_some_and(|v| v > 3.0) && r.at.is_some_and(|at| at.elapsed() < Duration::from_secs(5))
+                t.source != oneauto_obd::telemetry::Source::Simulated
+                    && r.value.is_some_and(|v| v > 3.0)
+                    && r.at.is_some_and(|at| at.elapsed() < Duration::from_secs(5))
             });
             self.link.update.set_moving(moving);
         }

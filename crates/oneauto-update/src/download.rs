@@ -185,7 +185,17 @@ pub fn download(
         have = 0;
     }
     let need = w.size - have + RESERVE;
-    let room = free()?;
+    let mut room = free()?;
+    if room < need {
+        // Other bundles here (an earlier version's, or one copied in by hand as update.oaupd) only take room.
+        for e in std::fs::read_dir(dir)?.flatten() {
+            let p = e.path();
+            if p != done && p.extension().is_some_and(|x| x == "oaupd") && e.file_type().is_ok_and(|t| t.is_file()) {
+                let _ = std::fs::remove_file(&p);
+            }
+        }
+        room = free()?;
+    }
     if room < need {
         return Err(DlError::NoRoom { need, free: room });
     }
