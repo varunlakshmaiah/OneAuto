@@ -193,8 +193,12 @@ impl Page {
         let preset = self.settings.presets.iter().find(|p| p.mode == m).map(|p| p.name.clone()).filter(|n| !n.is_empty());
         let name = preset.or_else(|| (here && !self.view.ps.is_empty()).then(|| self.view.ps.clone())).unwrap_or_else(|| format!("{f} {unit}"));
         let text = if here { self.view.rt.clone() } else { String::new() };
-        let stereo = here && self.view.stereo > 50;
-        (name, text, format!("{} {f} {unit}{}", self.band().name, if stereo { " · stereo" } else { "" }))
+        // The general receiver's channels (Emergency) are no broadcast band and never stereo.
+        let (band, stereo) = match m {
+            Mode::General { demod, .. } => (demod.name().to_uppercase(), false),
+            _ => (self.band().name.to_string(), here && self.view.stereo > 50),
+        };
+        (name, text, format!("{band} {f} {unit}{}", if stereo { " · stereo" } else { "" }))
     }
 }
 
@@ -536,6 +540,10 @@ mod tests {
         assert_eq!((rows[0].text.as_str(), rows[0].note.as_str()), ("CITY 104", "104.0 MHz · heard here"));
         p.press(ButtonId::RadioList);
         assert_eq!(p.now(), ("98.3 MHz".into(), String::new(), "FM 98.3 MHz".into()));
+        // An Emergency channel, its squelch open: its demodulator, not MW, and no stereo.
+        p.source = Some(Mode::General { hz: 156_800_000, demod: oneauto_radio::arbiter::Demod::Nfm });
+        (p.view.hz, p.view.stereo) = (156_800_000, 100);
+        assert_eq!(p.now().2, "NFM 156.800 MHz");
     }
 
     #[test]
