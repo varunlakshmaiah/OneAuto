@@ -29,7 +29,7 @@ mkdir -p "$tmp/repo/target-renders" && : >"$tmp/repo/target-renders/old-screen.p
 ONEAUTO_TARGET_VOLUME=oneauto-target-x preview
 run=$(grep '^docker run ' "$tmp/log")
 for w in '-v oneauto-target-x:/target' '-e ONEAUTO_RENDER_DIR=/src/target-renders' \
-  'cargo test -p oneauto --test render -- --ignored --exact render_screens_to_png'; do
+  'cargo test -p oneauto --test render -- --ignored render_'; do
   grep -qF -- "$w" <<<"$run" || fail "no '$w' in: $run"
 done
 # ci.sh's cargo settings, so the target volume's build is reused, not redone.
