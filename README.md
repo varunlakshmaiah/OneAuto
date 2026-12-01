@@ -236,6 +236,16 @@ Planned work, roughly in order. Nothing here is built yet unless marked; contrib
 - [ ] Wake on ignition
 - [ ] A desktop UI simulator for trying screens without a Pi
 
+**Using more of the Raspberry Pi 4** ([full table and plan](docs/dev/pi4-capabilities.md))
+- [ ] Monitor brightness and power over HDMI DDC/CI and CEC, so night mode dims HDMI screens
+- [ ] Bluetooth LE tyre sensors and BLE OBD-II adapters
+- [ ] Dashcam on the hardware H.264 encoder, with incident saves from the motion sensor
+- [ ] CSI camera (libcamera) for reverse and dash views
+- [ ] GPU-rendered UI and GPU vector maps (V3D), after measuring the boot-time cost
+- [ ] Core isolation for video and audio pacing; temperature-driven fan; power button
+- [ ] USB SSD boot; USB mass-storage mode for copying maps and music from a laptop
+- [ ] Second screen on HDMI 1; I2S DAC or amplifier HATs; DSI touchscreens
+
 **Hardware verification:** many features are built and tested only in software and simulators (radio and tyre
 sensors, CAN and canbox, reverse camera, ignition and power wiring, sensors, OBD-II, mesh, knob, the car image).
 Reports from real hardware are especially welcome.
