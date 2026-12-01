@@ -106,7 +106,9 @@ fn each_container_fixture_demuxes() {
         let got = play(name, opts(None, None, 0), None).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert!(got.frames.len() >= min, "{name}: {} frames", got.frames.len());
         assert!(got.frames.iter().all(|f| (f.w, f.h) == (w, h)), "{name}: {:?}", got.frames[0]);
-        assert!(got.frames.windows(2).all(|p| p[0].pts_us < p[1].pts_us), "{name}: pts not rising");
+        // Never backwards; an MPEG program stream can repeat a timestamp where frames carry none (seen on a 4-core runner).
+        assert!(got.frames.windows(2).all(|p| p[0].pts_us <= p[1].pts_us), "{name}: pts going backwards");
+        assert!(got.frames[0].pts_us < got.frames[got.frames.len() - 1].pts_us, "{name}: pts not rising");
         assert!(!got.audio.is_empty(), "{name}: no sound");
         let video = got.events.iter().find_map(|e| if let PipeEvent::Video { decoder, .. } = e { Some(decoder.clone()) } else { None });
         // Software in CI: gst-libav's.
