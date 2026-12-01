@@ -9,7 +9,8 @@ How to use the unit, screen by screen. It describes the software of `int` at 0.1
 
 The rail runs down the left edge on every page except the splash and the projection. Its keys, top to bottom:
 **Home**, **Auto** (Android Auto; shows **Full** while a phone projects), **Media**, **Phone**, one **pinned app**
-(Vehicle by default; Settings › System › Pinned app picks another), **Apps**, and a voice key (the phone's Assistant).
+(Vehicle by default; Settings › Display & Home › Home screen picks another), **Apps**, and a voice key (the phone's
+Assistant). The Cockpit, Editorial and Mosaic themes move these keys (see Themes below).
 The status bar along the top shows the time, the date, the page's name and small icons for the USB, wireless,
 Bluetooth and Wi-Fi links. A long press on the time opens Settings.
 
@@ -21,7 +22,24 @@ the result of an update, or safe mode.
 Emergency, Settings, Diagnostics. Phone appears only while a phone is connected or a phone could be paired. The
 touchscreen, a knob or the steering keys all move around (see Controls below).
 
-Verified on hardware: yes (rail, Apps, Settings by category, two themes). The pinned slot and Apps list with the 0.12 apps: no.
+### Themes
+
+A theme is a **layout** and a **colour scheme** (Settings › Display & Home › Theme); any colour scheme works with any
+layout. The layouts:
+
+- **Main**: rounded cards and the rail on the left (the default).
+- **Race**: the same screens with cut corners and condensed type.
+- **Cockpit**: Home as three round dials (what is playing, the next turn, the speed); the rail's keys in a round dock along
+  the foot of every page.
+- **Editorial**: Home in large type on thin lines; the rail's keys as text tabs under the status bar.
+- **Mosaic**: Home as square tiles; the rail's keys as a column of tiles on the right.
+
+The colour schemes: Amber (the default), Race, Glacier, Volt, Rosso, Ember, Aurora, Synthwave, Stealth, Heritage,
+Daylight (light, for strong sun) and Ultraviolet. Race layout with the Race colours is the old Race theme; a unit set to
+the Race theme before keeps it. While Android Auto shows inside the unit's frame, every layout uses the rail on the left.
+
+Verified on hardware: yes (rail, Apps, Settings by category, two themes). The pinned slot, the Apps list with the 0.12
+apps, the five layouts and the colour schemes: no.
 
 ## Android Auto
 
@@ -29,10 +47,10 @@ Open it with the rail's Auto key or Home's Android Auto card. The first time, th
 or **USB cable**, each with its steps.
 
 - **Wired:** plug the phone into a USB port. Accept the phone's prompts (Android Auto, USB accessory).
-- **Wireless:** pair the phone first (see Phone), with Settings › Phone and wireless › Wireless on. The unit makes its
+- **Wireless:** pair the phone first (see Phone), with Settings › Phone & Android Auto › Wireless on. The unit makes its
   own Wi-Fi hotspot on 5 GHz for the phone. After pairing it reconnects by itself when the car starts. A change of
   the Wireless switch applies after a restart.
-- **Layout** (Settings › Media › Android Auto layout; the phone fits it when it next connects):
+- **Layout** (Settings › Phone & Android Auto › Android Auto display › Layout; the phone fits it when it next connects):
 
 | Setting | What you see |
 |---|---|
@@ -41,12 +59,12 @@ or **USB cable**, each with its steps.
 | split | The projection with a side strip on the right for OneAuto's widgets |
 | strip | The projection with a thin info strip along the bottom |
 
-- **After unplugging** (Settings › Phone and wireless): *wait for Connect* (the default) keeps wireless quiet for the
+- **After unplugging** (Settings › Phone & Android Auto › Wireless): *wait for Connect* (the default) keeps wireless quiet for the
   phone that was on the cable until you press Connect; *reconnect wirelessly* lets that phone come back over Wi-Fi at
   once.
 - **Volume is the car's.** With Android Auto the phone sends its sound at a fixed level; the unit's volume (keys,
   knob, bottom bar) sets how loud it is. The phone's own volume keys do not.
-- Settings › Media also has **Video** (auto, 480p, 720p or 1080p) and **DPI**; both apply on reconnect. Wireless Android Auto
+- Settings › Phone & Android Auto › Android Auto display also has **Video** (auto, 480p, 720p or 1080p) and **DPI**; both apply on reconnect. Wireless Android Auto
   pauses while the unit uses Wi-Fi internet (see Network).
 
 Verified on hardware: yes (wired, wireless, pairing, reconnect after reboot, cable takeover, the unplug setting, Full, Split and Strip).
@@ -55,12 +73,12 @@ Verified on hardware: yes (wired, wireless, pairing, reconnect after reboot, cab
 
 Rail › Phone (listed only when a phone is connected or can pair).
 
-- **Pairing:** Settings › Phone and wireless › **Pair phone**, or the Phone page. The unit shows a code to compare with
+- **Pairing:** Settings › Phone & Android Auto › Phones › **Pair phone**, or the Phone page. The unit shows a code to compare with
   the phone: Confirm or Cancel. After a re-flash, remove OneAuto from the phone's Bluetooth list and pair again; old
   pairing data is never restored.
 - **Paired phones** (the three newest are listed): each row shows its state (Android Auto · USB or wireless, Bluetooth
   connected, Not connected, or why a connect failed) and the buttons **Connect** (or Open), **Forget** (asks first),
-  and **Music on / Music off**. **Hotspot password** (Settings › Phone and wireless) is new after Forget by default.
+  and **Music on / Music off**. **Hotspot password** (Settings › Connections › Hotspot) is new after Forget by default.
 - **Calls:** an incoming call shows a panel over every screen, Android Auto and video included. Answer, hang up, mute;
   there is a **keypad** tab and a **recents** tab (missed, received, dialled, fetched from the phone when the page opens
   and never saved on the unit). Whether the phone lets the unit read its call history depends on the phone's
@@ -96,7 +114,7 @@ all read-only. Copy music and video onto them from a computer.
   shortwave bands; seek, scan, presets, station list; **Tools** for the spectrum, a calibration wizard and saving the
   gain; **Pause**, rewind and **record** the live programme (recordings share 24 MiB). The same stick also reads the
   tyre sensors, so a call or a tyre check can take it from the radio for a moment. Radio is the **receiver only**.
-- Settings › Media › **Music sources** shows the drives.
+- Settings › Sound › **Music sources** shows the drives.
 - A phone's own music over Bluetooth appears as a source too (see Phone).
 
 Verified on hardware: local music, video, library, search and playlists yes; Radio no.
@@ -221,7 +239,7 @@ Verified on hardware: no.
 
 ## Network (Wi-Fi internet)
 
-Settings › Phone and wireless › **Network**. Off by default: nothing connects anywhere until you switch **Wi-Fi
+Settings › Connections › Wi-Fi internet › **Network**. Off by default: nothing connects anywhere until you switch **Wi-Fi
 internet** on. Set the **Wi-Fi country** here too (it applies to the hotspot after a restart).
 
 - The unit has one Wi-Fi radio, and the phone's hotspot and the internet link must share **one channel**. So only
@@ -238,7 +256,7 @@ Verified on hardware: no (hotspot hand-over with the rebuilt Network page is ope
 
 ## Software update
 
-Settings › System › **About** › Check for update, which opens the **Software update** page. It shows what is installed
+Settings › System › **Software update** (or About › Check for update), which opens the **Software update** page. It shows what is installed
 and "What's new".
 
 - **Check** fetches the signed index from the update address (GitHub Releases; see `docs/dev/releasing.md`).
@@ -275,28 +293,47 @@ key does.
 
 Verified on hardware: no (keyboard and rotary keys were built in M3; the learning, holds and key test are 0.12).
 
-## Settings by category
+## Settings
 
-| Category | Rows |
+Settings opens on its home: five **quick toggles** along the top (Night mode, Wireless AA, Wi-Fi internet, Sound
+processing, Bench mode; a tap changes each, and Night mode goes Auto, Day, Night in turn), and seven **group tiles**,
+each with a line or two of what is set now. When an update has been found, a line above the toggles says so and opens
+Software update. Tap a tile for its group: its sections down the left, one section's controls on the right. At
+800×480 one shows at a time: the sections, then a section's controls, with **Back** up a level each time.
+
+| Group | Sections and their controls |
 |---|---|
-| Display | Display (mode; asks "Keep this display mode?" for 10 s), Day/night, Brightness by day, Brightness by night, Backlight (software dim or PWM on GPIO 18), Theme (OneAuto or Race) |
-| Sound | Volume, Output and microphone, Sound processing, Equaliser, Speakers, Loudness |
-| Phone and wireless | Wireless, Network, Pair phone, Paired phones, After unplugging, Hotspot password |
-| Media | Video, DPI, Android Auto layout, Music sources |
-| Vehicle | Devices, Grace period (ignition off to the end), At its end (power off, or stay on dimmed; low voltage always powers off), Bench mode (resets at boot), Controls, Drive displays |
-| System | Pinned app, Time zone, Diagnostics, About, Restart, Power off |
+| Display & Home | **Brightness & night**: Night mode (Auto, Day, Night), brightness by day and by night · **Theme**: layout and colour scheme (see Themes) · **Home screen**: pinned app · **Display & touch**: display mode (asks "Keep this display mode?" for 10 s), touch calibration · **Advanced**: backlight (software dim or PWM on GPIO 18) |
+| Sound | **Volume**: volume, the External DSP's start-up and highest volume · **Output and microphone**: output card, microphone card, External DSP profile · **Sound processing**: on or off, Equaliser, Speakers, Loudness · **Music sources** |
+| Phone & Android Auto | **Phones**: Pair phone, and a card for each paired phone (Connect or Open, Music on or off, Forget) · **Wireless**: wireless Android Auto, after unplugging · **Android Auto display**: video quality, text size (DPI), layout |
+| Connections | **Wi-Fi internet**: on or off, Network, Wi-Fi country · **Hotspot**: when its password changes · **Mesh radio**: share my position, Messages |
+| Vehicle | **Devices and sensors**: Devices, sensors and tyres · **Controls** · **Drive displays**: demo drive, test alert · **Drive alerts**: coolant, battery and tyre levels · **Reverse camera** |
+| Power | **After the ignition**: grace period (0:30, 1:00, 2:00, 5:00 or 15:00), then power off or stay on dimmed (low voltage always powers off), bench mode (resets at boot) · **Restart or power off** |
+| System | **Software update** · **Date and time**: time zone · **Diagnostics** · **About**: About, save a support bundle |
 
-Restart and Power off ask for a second press. The status bar's time shows "?" until a phone, the network, an RTC or you
-have set the clock. **Diagnostics** shows boot times, temperature, throttling, links and the log's tail. **About**
-shows version, build, image kind and slot, kernel, board, storage, uptime, **Check for update** and **Save a support bundle**.
+The controls: a **switch** for on or off; **segments** for two or three choices; a **slider** with − and + for a number
+(tap either side of the knob for a step); **chips** for the grace period; and for a longer list (video quality, layout,
+DPI, time zone, output and microphone card, pinned app, display mode, backlight, hotspot password, Wi-Fi country) a
+**sheet** with every choice, the one now ticked; a tap picks one and closes it. **Night mode Auto** follows the lights
+input once one is added under Devices, and stays Day without one. **Restart** and **Power off** ask on a sheet first:
+Cancel, or the red button.
 
-Verified on hardware: yes (Settings by category). Rows added in 0.12: no.
+With a knob or keys: turn or the arrows move between the toggles and tiles, the sections and the controls; push on a
+tile or a section to open it. Push on a switch or a two-way choice to change it; push on a slider, a three-way choice,
+the chips or the theme to hold it, turn to change it, push again to let go; push on a sheet's row to open the sheet.
+Back closes a sheet, then goes up a level, then out of Settings.
+
+The status bar's time shows "?" until a phone, the network, an RTC or you have set the clock. **Diagnostics** shows boot
+times, temperature, throttling, links and the log's tail. **About** shows version, build, image kind and slot, kernel,
+board, storage, uptime, **Check for update** and **Save a support bundle**.
+
+Verified on hardware: yes (the earlier Settings by category). This Settings, its groups and controls: no.
 
 ## When something goes wrong
 
 | What | What to do |
 |---|---|
-| A page misbehaves | Settings › System › **Restart** (second press). Android Auto reconnects. |
+| A page misbehaves | Settings › Power › **Restart** (then Restart on the question). Android Auto reconnects. |
 | It keeps crashing | After 3 crashes in 10 minutes OneAuto starts in **safe mode**: wireless and resume are off, and Home says so. Switch the car off and on (a power cycle) to leave it. |
 | You need to report a problem | Settings › System › About › **Save a support bundle**. A text file lands on the card's boot partition in `ONEAUTO-SUPPORT/` (read it on a computer). It has no network or phone names, no addresses, no positions. Take a note of what was on screen. |
 | You need the detailed log | On a computer, make an empty file named exactly `oneauto-debug` on the card's boot partition (the small FAT volume), put the card back and use the unit. `ONEAUTO-LOG/` then gets a numbered folder per boot (`oneauto.log`, `gst.log`, `dmesg.txt`, `boot.txt`). **Delete the file and never drive with it on:** the boot partition is written every 10 s and a power cut can damage it. |
