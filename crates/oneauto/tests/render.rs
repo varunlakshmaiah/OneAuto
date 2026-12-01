@@ -75,18 +75,26 @@ fn sample_update() -> Vec<(&'static str, oneauto_update::ui::Model)> {
         "Fixes: the volume keys during Android Auto, the DAC after a re-plug, the Controls page's Reset all.".into(),
     ];
     let offer = Offer { release: rel("0.10.0"), source: Source::Online(Want { url: String::new(), size: 36_741_120, sha256: [0; 32] }), notes, size: 36_741_120 };
-    let m = |step, state, last| Model { step, helper: helper(state, last), auto: false, moving: false };
+    let m = |step, state, last| Model { step, helper: helper(state, last), ..Model::default() };
+    // 37% in, at 1.5 MB/s for the last 6 s: a sample each half second, as the worker takes them.
+    let mut downloading = m(Step::Found(offer.clone()), State::Idle, None);
+    let t0 = std::time::Instant::now();
+    for i in 0..=12u64 {
+        downloading.progress(t0 + std::time::Duration::from_millis(500 * i), &offer, 13_600_000 - 750_000 * (12 - i), 36_741_120);
+    }
     let back = Record { phase: Phase::Done, slot: Slot::B, version: v("0.10.0"), previous: v("0.9.0"), outcome: Some(Outcome::RolledBack), reason: "no picture on the screen within 90 s".into(), shown: false };
     vec![
         ("idle", m(Step::Idle, State::Idle, None)),
         ("found", m(Step::Found(offer.clone()), State::Idle, None)),
-        ("downloading", m(Step::Downloading { offer: offer.clone(), done: 15_400_000, total: 36_741_120 }, State::Idle, None)),
+        ("downloading", downloading),
+        ("verifying", m(Step::Handed(offer.clone()), State::Installing { target: v("0.10.0"), done: 0, total: 36_741_120 }, None)),
         ("installing", m(Step::Handed(offer.clone()), State::Installing { target: v("0.10.0"), done: 20_000_000, total: 36_741_120 }, None)),
         ("ready", m(Step::Idle, State::Ready { target: v("0.10.0") }, None)),
         ("ready-moving", Model { moving: true, ..m(Step::Idle, State::Ready { target: v("0.10.0") }, None) }),
         ("trial", m(Step::Idle, State::Trial { target: v("0.10.0") }, None)),
         ("rolled-back", m(Step::Idle, State::Idle, Some(back))),
         ("failed", m(Step::Idle, State::Failed("the update file is cut short".into()), None)),
+        ("no-room", m(Step::Failed(oneauto_update::download::DlError::NoRoom { need: 52 << 20, free: 21 << 20 }.to_string()), State::Idle, None)),
         ("not-published", Model { auto: true, ..m(Step::Nothing("Updates aren't published yet, or the update address is wrong (HTTP 404)".into()), State::Idle, None) }),
     ]
 }
@@ -902,20 +910,6 @@ fn render_screens_to_png() {
             }
             ui.set_screen(Screen::Home);
             ui.set_media(&MediaView::default());
-            // N-2: the Software update page in each of its states, and Home's line after an update rolled back.
-            for (name, model) in sample_update() {
-                ui.set_screen(Screen::SoftwareUpdate);
-                ui.set_update(&model.page());
-                draw(&mut ui, &format!("{theme}-update-{name}"), w, h);
-                if name == "rolled-back" {
-                    ui.set_update_notice(model.home_line());
-                    ui.set_screen(Screen::Home);
-                    ui.set_wireless(&WirelessState::Ready, None);
-                    draw(&mut ui, &format!("{theme}-home-update-notice"), w, h);
-                    ui.set_update_notice(None);
-                    ui.set_wireless(&WirelessState::Ready, None);
-                }
-            }
             ui.set_screen(Screen::Home);
             // Tasks 23, 25 and 30: the library's tabs, an album, search with the keyboard up and its results, and
             // saving the queue. Each from a new UI, reached as the maintainer would: with the arrows and taps on the keys.
@@ -1290,6 +1284,52 @@ fn radio_until(cmds: &[oneauto_radio::proto::Cmd], view: &mut oneauto::radio::Ra
     }
     let _ = tx.send(In::Gone);
     assert!(done(view), "the simulator never got there: {view:?}");
+}
+
+/// N-2: the Software update page in each of its states, and Home's line after an update rolled back. Same sizes and
+/// environment as render_screens_to_png.
+#[test]
+#[ignore = "writes PNGs to $ONEAUTO_RENDER_DIR, for a look by eye"]
+fn render_update_to_png() {
+    let Some(dir) = std::env::var_os("ONEAUTO_RENDER_DIR").map(PathBuf::from) else {
+        return eprintln!("ONEAUTO_RENDER_DIR is not set: nothing rendered");
+    };
+    std::fs::create_dir_all(&dir).unwrap();
+    let sizes: Vec<(u32, u32)> = match std::env::var("ONEAUTO_RENDER_SIZES") {
+        Ok(list) => list.split(',').filter_map(|s| s.split_once('x')).map(|(w, h)| (w.parse().unwrap(), h.parse().unwrap())).collect(),
+        Err(_) => vec![(800, 480), (1920, 1080)],
+    };
+    for theme in ["oneauto", "race"] {
+        let settings = Settings { theme: theme.into(), ..Default::default() };
+        for &(w, h) in &sizes {
+            let mut ui = Ui::new(w, h);
+            ui.load_shell(false);
+            ui.set_settings(&settings, false);
+            ui.tick(1_795_893_840);
+            ui.set_wireless(&WirelessState::Ready, None);
+            let draw = |ui: &mut Ui, name: &str| {
+                ui.redraw();
+                let mut buf = vec![0u8; (w * h * 4) as usize];
+                assert!(ui.render_into(&mut buf), "{name} drew nothing");
+                let path = dir.join(format!("{theme}-{name}-{w}x{h}.png"));
+                save(&path, w, h, &buf);
+                println!("{}", path.display());
+            };
+            for (name, model) in sample_update() {
+                ui.set_screen(Screen::SoftwareUpdate);
+                ui.set_update(&model.page());
+                draw(&mut ui, &format!("update-{name}"));
+                if name == "rolled-back" {
+                    ui.set_update_notice(model.home_line());
+                    ui.set_screen(Screen::Home);
+                    ui.set_wireless(&WirelessState::Ready, None);
+                    draw(&mut ui, "home-update-notice");
+                    ui.set_update_notice(None);
+                    ui.set_wireless(&WirelessState::Ready, None);
+                }
+            }
+        }
+    }
 }
 
 /// README: the screens the gallery shows that render_screens_to_png doesn't: Radio (FM with RDS, the spectrum, the

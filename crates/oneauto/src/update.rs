@@ -241,7 +241,10 @@ impl UpdateLink {
             Source::Drive(p) => p.clone(),
             Source::Online(want) => {
                 self.0.cancel.store(false, Relaxed);
-                self.edit(|m| m.step = Step::Downloading { offer: offer.clone(), done: 0, total: want.size });
+                self.edit(|m| {
+                    m.step = Step::Downloading { offer: offer.clone(), done: 0, total: want.size };
+                    m.samples.clear();
+                });
                 let dir = Path::new(DOWNLOADS);
                 let r = std::fs::create_dir_all(dir).map_err(|e| DlError::Io(e.to_string())).and_then(|()| {
                     let o = offer.clone();
@@ -250,7 +253,7 @@ impl UpdateLink {
                         want,
                         dir,
                         || download::free_space(dir),
-                        &mut |done, total| self.edit(|m| m.step = Step::Downloading { offer: o.clone(), done, total }),
+                        &mut |done, total| self.edit(|m| m.progress(Instant::now(), &o, done, total)),
                         &self.0.cancel,
                         &mut std::thread::sleep,
                     )
