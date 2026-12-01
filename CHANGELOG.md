@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.12.2 — 2 December 2026
+
+Fixes from the first over-the-air update on hardware, and a new Software update page.
+
+- **Installing from the screen works again:** the update helper's request pipe lost OneAuto's write permission to the
+  boot umask, so every install started on the page failed ("the update helper isn't taking requests").
+- **Room for the download:** an earlier bundle left in the download folder (for example one copied in by hand) is
+  removed when the room is short, instead of stopping the update.
+- **The demo drive never blocks an install:** only a real OBD-II adapter's speed means the car is moving.
+- **A new Software update page:** a stage tracker (check, download, verify, install, restart), a large progress bar
+  with megabytes, speed and time left, failures as a card with what to do, and a drive check that says why a USB
+  stick's file wasn't offered (another image kind, older, incomplete, inside a folder, unreadable format).
+
 ## v0.12.1 — 1 December 2026
 
 First public release. Same features as 0.12.0; the tree is prepared for publication: documents reorganised under
