@@ -12,6 +12,7 @@
 # Within these, post-build.sh keeps only the pipeline's GStreamer plugins and the libraries something still links (no
 # libstdc++), DejaVu Sans and Sans Bold, and none of glib's, pcre2's or alsa-lib's tools (spec 7.10).
 # N-1 (docs/design/network-design.md): wpa_supplicant (WPA2, its internal crypto: no OpenSSL), and ca-certificates for HTTPS.
+ais-catcher
 alsa-lib
 bluez5_utils
 brcmfmac_sdio-firmware-rpi
@@ -50,6 +51,7 @@ linux
 linux-headers
 nftables
 pcre2
+readsb
 rpi-eeprom
 rpi-firmware
 rtl_433
@@ -62,3 +64,4 @@ urandom-scripts
 wireless-regdb
 wpa_supplicant
 zlib
+zstd

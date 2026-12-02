@@ -1,0 +1,14 @@
+config BR2_PACKAGE_READSB
+	bool "readsb"
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	select BR2_PACKAGE_LIBRTLSDR
+	select BR2_PACKAGE_LIBUSB
+	select BR2_PACKAGE_ZLIB
+	select BR2_PACKAGE_ZSTD
+	help
+	  The ADS-B (1090 MHz) decoder oneauto-radio runs for the
+	  Map's Aircraft layer. Built for an RTL-SDR only, without
+	  the interactive screen; oneauto-radio starts it without
+	  --net, so it opens no network socket.
+
+	  https://github.com/wiedehopf/readsb

@@ -209,7 +209,7 @@ Apps › Map. An offline moving map, not navigation (turn-by-turn stays Android 
 - **Track:** a breadcrumb line of the drive. **GPX** writes it to a USB drive's `oneauto-tracks/` folder. In 0.12.0-pre1
   GPX says "Permission denied" until the maintainer's storage decision is made (CHANGELOG.md 1.8).
 - **Layers:** Aircraft, Vessels, Mesh, Track. Aircraft and Vessels need the radio's `readsb` and `AIS-catcher`,
-  which are not in the image, so those two layers stay empty today. Mesh shows other nodes once the Messages page has
+  which the image has since 0.15.0 (not yet tried on hardware), and an RTL-SDR with a suitable antenna. Mesh shows other nodes once the Messages page has
   been opened.
 
 Verified on hardware: no.

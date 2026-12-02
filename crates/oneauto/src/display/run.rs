@@ -1433,7 +1433,7 @@ impl<D: VideoDecoder> Thread<D> {
         // f-radio + f-maps: the radio's aircraft and ship decoders run while the Map page shows their layers, if the radio
         // already runs (for the tyres or the Radio page): opening the map never starts it.
         let radio = self.link.vehicle.radio();
-        // A decoder the image hasn't (readsb, AIS-catcher: not Buildroot packages yet) is never asked for: the dongle
+        // A decoder the image hasn't (a build without readsb or AIS-catcher) is never asked for: the dongle
         // stays the tyres', and the layer stays empty.
         let has = |bin: &str| std::path::Path::new(bin).exists();
         let (aircraft, ships) = if on_map && radio.started() { let m = u.map(); (!m.hidden[0] && has(oneauto_radio::arbiter::ADSB), !m.hidden[1] && has(oneauto_radio::arbiter::AIS)) } else { (false, false) };

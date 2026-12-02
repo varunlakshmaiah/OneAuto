@@ -89,6 +89,9 @@ BR2_PACKAGE_EXFATPROGS=y
 # with libusb.
 BR2_PACKAGE_LIBRTLSDR=y
 BR2_PACKAGE_RTL_433=y
+# 0.15.0: the Map's Aircraft and Vessels layers: readsb (ADS-B, no network) and AIS-catcher (no web or HTTP).
+BR2_PACKAGE_READSB=y
+BR2_PACKAGE_AIS_CATCHER=y
 # GStreamer: appsrc ! h264parse ! v4l2h264dec ! appsink for Android Auto (research §5.3), and M6's local audio
 # (R140, Task 9): filesrc ! parsebin ! decodebin ! audioconvert ! audioresample ! appsink, decoded by gst-libav.
 BR2_PACKAGE_GSTREAMER1=y
