@@ -934,6 +934,25 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
     })
 }
 
+/// The change a Settings slider dragged to `f` (0 to 1 along its track, the value in percent) asks for, in steps of 5 %
+/// from the start of the range; brightness follows the finger, a volume applies when it is let go (`last`). `asked` is
+/// the value last asked for in this drag: the view lags the hub, so a drag's next step starts from it, not from the view.
+fn slide_change(v: &View, b: ButtonId, f: f32, last: bool, asked: &std::cell::Cell<Option<(ButtonId, u32)>>) -> Option<SettingChange> {
+    let s = &v.settings;
+    let target = ((f.clamp(0.0, 1.0) * 20.0).round() * 5.0) as i32;
+    let now = |shown: u32| asked.get().filter(|a| a.0 == b).map_or(shown, |a| a.1) as i32;
+    let (c, from): (fn(i32) -> SettingChange, i32) = match b {
+        ButtonId::BrightDay => (|by| SettingChange::BrightnessStep { night: false, by }, now(s.brightness_day)),
+        ButtonId::BrightNight => (|by| SettingChange::BrightnessStep { night: true, by }, now(s.brightness_night)),
+        ButtonId::Volume if last => (SettingChange::VolumeStep, now(s.volume)),
+        ButtonId::VolStart if last => (SettingChange::VolumeStartStep, now(s.volume_start)),
+        ButtonId::VolMax if last => (SettingChange::VolumeMaxStep, now(s.volume_max)),
+        _ => return None,
+    };
+    asked.set((!last).then_some((b, target.clamp(crate::power::backlight::MIN_LEVEL as i32, 100) as u32)));
+    (target != from).then(|| c(target - from))
+}
+
 /// pre2: Settings › Sound › Output and microphone, shown (its cards read again).
 fn open_audio(v: &mut View) {
     v.category = category_of(ButtonId::CatSound).unwrap_or(0);
@@ -2557,6 +2576,8 @@ impl Ui {
         app.set_apps_cols(apps::columns(width));
         let (stepped, seen) = (actions.clone(), view.clone());
         app.on_step_setting(move |b, by| stepped.borrow_mut().extend(change(&seen.borrow(), b, by).map(UiAction::SetSetting)));
+        let (slid_setting, slid_view, asked) = (actions.clone(), view.clone(), std::cell::Cell::new(None));
+        app.on_slide_setting(move |b, f, last| slid_setting.borrow_mut().extend(slide_change(&slid_view.borrow(), b, f, last, &asked).map(UiAction::SetSetting)));
         let (picked, chosen) = (actions.clone(), view.clone());
         app.on_pick_setting(move |b, i| picked.borrow_mut().extend(usize::try_from(i).ok().and_then(|i| pick(&chosen.borrow(), b, i)).map(UiAction::SetSetting)));
         let tapped = taps.clone();
@@ -5427,6 +5448,29 @@ mod tests {
     }
 
     /// R114: the new rows step their settings; the pinned slot steps through the apps that may take it.
+    /// A slider dragged: the fraction maps to percent in steps of 5 from the range's start; brightness follows the finger
+    /// (from what was last asked, as the view lags), a volume waits for the release.
+    #[test]
+    fn sliders_map_a_drag_to_steps() {
+        use std::cell::Cell;
+        let mut v = View::default();
+        v.settings.brightness_day = 50;
+        v.settings.volume = 20;
+        let asked = Cell::new(None);
+        let b = |f: f32, last: bool, asked: &Cell<Option<(ButtonId, u32)>>, v: &View| slide_change(v, ButtonId::BrightDay, f, last, asked);
+        assert_eq!(b(0.5, false, &asked, &v), None, "already there");
+        assert_eq!(b(0.8, false, &asked, &v), Some(SettingChange::BrightnessStep { night: false, by: 30 }));
+        assert_eq!(b(0.81, false, &asked, &v), None, "the view still says 50, but 80 was asked and 81 rounds to it");
+        assert_eq!(b(0.9, false, &asked, &v), Some(SettingChange::BrightnessStep { night: false, by: 10 }), "from what was asked");
+        assert_eq!(b(0.0, true, &asked, &v), Some(SettingChange::BrightnessStep { night: false, by: -90 }), "from 90 asked; the end clamps in the hub");
+        assert_eq!(asked.get(), None, "the release ends the drag");
+        let asked = Cell::new(None);
+        assert_eq!(slide_change(&v, ButtonId::Volume, 0.9, false, &asked), None, "a volume applies on release");
+        assert_eq!(slide_change(&v, ButtonId::Volume, 0.9, true, &asked), Some(SettingChange::VolumeStep(70)));
+        assert_eq!(slide_change(&v, ButtonId::VolMax, 1.7, true, &asked), Some(SettingChange::VolumeMaxStep(30)), "past the end is the end");
+        assert_eq!(slide_change(&v, ButtonId::Dpi, 0.5, true, &asked), None);
+    }
+
     #[test]
     fn new_rows_step() {
         let v = View { wireless: WirelessState::Ready, ..Default::default() };

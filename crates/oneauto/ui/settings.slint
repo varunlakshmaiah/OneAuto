@@ -47,8 +47,15 @@ component Control inherits Panel {
     callback clicked(ButtonId);
     callback step(ButtonId, int);
     callback pick(ButtonId, int);
+    // A slider dragged to `f` (0 at the left of its track, 1 at the right); true when the finger lets go.
+    callback slide(ButtonId, float, bool);
     small: true;
     focused: root.lit;
+    // A drag's own fill until the finger is up (-1: none), so the thumb follows before the value is applied.
+    property <float> drag: -1;
+    property <bool> dragged;
+    property <length> down-x;
+    property <float> lvl: root.drag >= 0 ? root.drag : clamp(root.setting.level, 0, 1);
     property <length> p: 14px * Theme.u;
     property <length> line: SetSize.row;
     property <bool> two: root.height > root.line * 1.2;
@@ -196,12 +203,12 @@ component Control inherits Panel {
         background: Theme.off;
         Rectangle {
             x: 0;
-            width: parent.width * clamp(root.setting.level, 0, 1);
+            width: parent.width * root.lvl;
             border-radius: parent.border-radius;
             background: Theme.accent;
         }
         Rectangle {
-            x: parent.width * clamp(root.setting.level, 0, 1) - self.width / 2;
+            x: parent.width * root.lvl - self.width / 2;
             y: (parent.height - self.height) / 2;
             width: 26px * Theme.u;
             height: self.width;
@@ -210,11 +217,33 @@ component Control inherits Panel {
             border-width: 4px * Theme.u;
             border-color: Theme.accent;
         }
-        // shortcut: a tap left or right of the thumb steps once (no drag); a drag to a value if drivers ask for it.
+        // A tap left or right of the thumb steps once; a drag (past 10 px) sets the value under the finger.
         TouchArea {
             y: -14px * Theme.u;
             height: parent.height + 28px * Theme.u;
-            clicked => { root.step(root.setting.id, self.mouse-x < parent.width * root.setting.level ? -1 : 1); }
+            pointer-event(e) => {
+                if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                    root.dragged = false;
+                    root.down-x = self.mouse-x;
+                } else if e.kind == PointerEventKind.up && root.dragged {
+                    root.slide(root.setting.id, clamp(self.mouse-x / self.width, 0, 1), true);
+                    root.drag = -1;
+                } else if e.kind == PointerEventKind.cancel {
+                    root.drag = -1;
+                }
+            }
+            moved => {
+                if self.pressed && (root.dragged || abs(self.mouse-x - root.down-x) > 10px * Theme.u) {
+                    root.dragged = true;
+                    root.drag = clamp(self.mouse-x / self.width, 0, 1);
+                    root.slide(root.setting.id, root.drag, false);
+                }
+            }
+            clicked => {
+                if !root.dragged {
+                    root.step(root.setting.id, self.mouse-x < parent.width * root.setting.level ? -1 : 1);
+                }
+            }
         }
     }
     // A segmented choice or preset chips: the row's choices across the width.
@@ -398,6 +427,7 @@ export component SettingsPage inherits Rectangle {
     callback clicked(ButtonId);
     callback step-setting(ButtonId, int);
     callback pick-setting(ButtonId, int);
+    callback slide-setting(ButtonId, float, bool);
     callback row-clicked(int);
     property <length> g: Theme.gap;
     property <length> head: max(Theme.tap, 48px * Theme.u);
@@ -538,6 +568,7 @@ export component SettingsPage inherits Rectangle {
             clicked(b) => { root.clicked(b); }
             step(b, by) => { root.step-setting(b, by); }
             pick(b, i) => { root.pick-setting(b, i); }
+            slide(b, f, last) => { root.slide-setting(b, f, last); }
         }
         // Phones: each paired phone's card: its name and state; Connect or Open, Music on or off, Forget (Keep and
         // Forget while it asks).

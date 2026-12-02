@@ -280,6 +280,8 @@ export component App inherits Window {
     // A setting's step: -1 down, 1 up; a setting's choice `i` picked (a segment, a chip, a core or a scheme).
     callback step-setting(ButtonId, int);
     callback pick-setting(ButtonId, int);
+    // A setting's slider dragged to a fraction of its track; true when the finger lets go.
+    callback slide-setting(ButtonId, float, bool);
     // w1-dsp: slider `i` of the DSP page shown pressed or dragged to `f` (0 at its bottom or left, 1 at its top or right).
     callback slide(int, float);
     // fx-dsp: slider `i` double-tapped: its default.
@@ -517,6 +519,7 @@ export component App inherits Window {
         clicked(b) => { root.clicked(b); }
         step-setting(b, by) => { root.step-setting(b, by); }
         pick-setting(b, i) => { root.pick-setting(b, i); }
+        slide-setting(b, f, last) => { root.slide-setting(b, f, last); }
         row-clicked(i) => { root.row-clicked(i); }
     }
     if root.shell && root.screen == Screen.equaliser: EqualiserPage {
