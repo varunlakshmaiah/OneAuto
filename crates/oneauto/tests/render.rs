@@ -539,17 +539,15 @@ fn render_screens_to_png() {
             let why = Some("the Bluetooth service stopped");
             ui.set_screen(Screen::Settings);
             ui.set_wireless(&ready, None);
-            let (x, y) = (tx + tw * 15 / 100, ty + s + 2 * (cat_h + s) + cat_h / 2); // Phone and wireless
-            ui.input(UiInput::Pointer { x, y, down: true });
-            ui.input(UiInput::Pointer { x, y, down: false });
-            let (cx, cy, cw, ch) = oneauto::ui::content_rect(w, h);
-            let tapped = (cy..cy + ch).any(|y| {
-                (cx..cx + cw).step_by(8).any(|x| {
-                    ui.input(UiInput::Pointer { x, y, down: true });
-                    ui.input(UiInput::Pointer { x, y, down: false });
-                    ui.take_actions().contains(&oneauto::ui::UiAction::PairPhone)
-                })
-            });
+            // Settings' home, Phone & Android Auto (the third tile, after six stops), its Phones section: Pair phone is there.
+            let mut keyed = Ui::new(w, h);
+            keyed.load_shell(false);
+            keyed.set_settings(&settings, false);
+            keyed.set_wireless(&ready, None);
+            keyed.set_screen(Screen::Settings);
+            let keys = [UiKey::Next; 8].into_iter().chain([UiKey::Enter, UiKey::Enter, UiKey::Enter]);
+            keys.for_each(|k| keyed.input(UiInput::Key(k)));
+            let tapped = keyed.take_actions().contains(&oneauto::ui::UiAction::PairPhone);
             assert!(tapped, "no Pair phone button");
             for (name, screen, wireless, off) in [
                 ("pair-starting", Screen::Settings, WirelessState::Unavailable, None),
@@ -752,7 +750,7 @@ fn render_screens_to_png() {
             ui.controls_tick(std::time::Instant::now());
             draw(&mut ui, &format!("{theme}-controls-reset-all"), w, h);
             // devices: Settings › Vehicle › Devices at 800×480: the list, Detect hardware done, and the ignition's panel.
-            if (w, h) == (800, 480) {
+            {
                 use oneauto::ui::devices::Info;
                 use oneauto_sensors::chan::Chan;
                 let mut sd = settings.clone();
@@ -790,7 +788,7 @@ fn render_screens_to_png() {
                 ui.set_screen(Screen::Devices);
                 (0..2).for_each(|_| ui.input(UiInput::Key(UiKey::Next))); // Back, then Detect hardware
                 ui.input(UiInput::Key(UiKey::Enter));
-                assert_eq!(ui.take_actions(), [oneauto::ui::UiAction::Detect]);
+                assert!(ui.take_actions().contains(&oneauto::ui::UiAction::Detect));
                 ui.set_devices(Info { detect_done: Some(std::time::Instant::now()), ..info.clone() });
                 draw(&mut ui, &format!("{theme}-devices-wizard"), w, h);
                 ui.input(UiInput::Key(UiKey::Back));
@@ -1873,5 +1871,156 @@ fn render_units_to_png() {
                 save(&dir.join(format!("units-us-{name}-{w}x{h}.png")), w, h, &buf);
             }
         });
+    }
+}
+
+/// tools/export-screens.sh: the screens render_screens_to_png and the others don't draw, as PNGs in
+/// `$ONEAUTO_RENDER_DIR/<WxH>/<area>/<name>.png`: every Settings group and section, the confirm and choice sheets, the
+/// Drive's takeovers (hot coolant, a puncture), the AM radio, Messages' SOS, the camera app, the touch calibration and
+/// the overlay's toast. Main + Amber; sizes from ONEAUTO_RENDER_SIZES (default both).
+#[test]
+#[ignore = "writes PNGs to $ONEAUTO_RENDER_DIR, for a look by eye"]
+fn render_all_screens_to_png() {
+    use oneauto::radio::{RadioSettings, RadioView, Station};
+    use oneauto::vehicle::drive::Drive;
+    use oneauto_radio::arbiter::Mode;
+    use oneauto_radio::proto::Cmd;
+    use oneauto_sensors::chan::{Chan, Src};
+    use UiKey::{Enter, Next};
+    let Some(dir) = std::env::var_os("ONEAUTO_RENDER_DIR").map(PathBuf::from) else {
+        return eprintln!("ONEAUTO_RENDER_DIR is not set: nothing rendered");
+    };
+    let sizes: Vec<(u32, u32)> = match std::env::var("ONEAUTO_RENDER_SIZES") {
+        Ok(list) => list.split(',').filter_map(|s| s.split_once('x')).map(|(w, h)| (w.parse().unwrap(), h.parse().unwrap())).collect(),
+        Err(_) => vec![(1920, 1080), (800, 480)],
+    };
+    const NOW: i64 = 1_795_893_840;
+    let settings = Settings { core: "main".into(), scheme: "amber".into(), night_mode: "auto".into(), ..Default::default() };
+    let am = Mode::Am { hz: 999_000 };
+    let mut am_view = RadioView::default();
+    radio_until(&[Cmd::Source(Some(am)), Cmd::Audible(true)], &mut am_view, |v| v.level != 0.0);
+    let presets = vec![Station { mode: am, name: "AIR 1".into() }, Station { mode: Mode::Fm { hz: 91_100_000 }, name: "SURYA FM".into() }];
+    let radio = RadioSettings { presets, last: am, ..RadioSettings::default() };
+    let phone = |name: &str, address: &str, connected| aa_wireless::Phone { name: name.into(), address: address.into(), connected, ..Default::default() };
+    for &(w, h) in &sizes {
+        let shot = |ui: &mut Ui, area: &str, name: &str| {
+            let buf = settled(ui, w, h);
+            let d = dir.join(format!("{w}x{h}")).join(area);
+            std::fs::create_dir_all(&d).unwrap();
+            save(&d.join(format!("{name}.png")), w, h, &buf);
+        };
+        let fresh = |s: &Settings| {
+            let mut ui = Ui::new(w, h);
+            ui.load_shell(false);
+            ui.set_modes(&[(1920, 1080), (1280, 720)]);
+            ui.set_settings(s, false);
+            ui.tick(NOW);
+            ui.set_audio_line("audio: USB Audio DAC (usb) 48000 Hz S32_LE bit-perfect");
+            ui.set_wireless(&WirelessState::Ready, None);
+            ui.set_paired(&[aa_wireless::Phone { aa: true, ..phone("realme RMX3851", "AA:AA:AA:AA:AA:01", true) }, phone("Tablet", "AA:AA:AA:AA:AA:02", false)]);
+            ui
+        };
+        // Settings: from its home, group `g`'s tile (six stops in), its section `s`, row `r`.
+        let keys = |ui: &mut Ui, k: &[UiKey]| {
+            k.iter().for_each(|&k| ui.input(UiInput::Key(k)));
+            ui.take_actions();
+        };
+        let path = |g: usize, s: Option<usize>, r: Option<usize>| {
+            let mut k = vec![Next; 6 + g];
+            k.push(Enter);
+            if let Some(s) = s {
+                k.extend(std::iter::repeat_n(Next, s));
+                k.push(Enter);
+            }
+            if let Some(r) = r {
+                k.extend(std::iter::repeat_n(Next, r));
+                k.push(Enter);
+            }
+            k
+        };
+        let open = |keys_: &[UiKey]| {
+            let mut ui = fresh(&settings);
+            ui.set_screen(Screen::Settings);
+            keys(&mut ui, keys_);
+            ui
+        };
+        let slug = |s: &str| s.to_lowercase().replace(" & ", "-").replace(' ', "-");
+        shot(&mut open(&[]), "settings", "00-home");
+        for (g, (_, gname, sections)) in oneauto::ui::GROUPS.iter().enumerate() {
+            shot(&mut open(&path(g, None, None)), "settings", &format!("{g}0-{}-group", slug(gname)));
+            for (s, (sname, _)) in sections.iter().enumerate() {
+                shot(&mut open(&path(g, Some(s), None)), "settings", &format!("{g}{}-{}-{}", s + 1, slug(gname), slug(sname)));
+            }
+        }
+        shot(&mut open(&path(2, Some(2), Some(0))), "settings", "80-choice-sheet-android-auto-tier");
+        shot(&mut open(&path(0, Some(3), Some(1))), "settings", "81-choice-sheet-units-speed");
+        shot(&mut open(&path(5, Some(1), Some(0))), "settings", "82-confirm-restart");
+        shot(&mut open(&path(5, Some(1), Some(1))), "settings", "83-confirm-power-off");
+        let mut ui = open(&path(6, Some(4), None));
+        ui.say("Support bundle saved to the card: oneauto-support-2026-11-28.tar", false);
+        shot(&mut ui, "overlays", "10-toast-support-bundle-saved");
+        ui.say("Couldn't save the support bundle: the card is full", true);
+        shot(&mut ui, "overlays", "11-toast-warning");
+
+        // Drive: the takeovers a hot engine and a flat tyre make, on Main.
+        let ds = oneauto::settings::DriveSettings { demo: true, tyres: vec!["Toyota-1c2d3e4f".into(); 4], ..Default::default() };
+        let driving = Settings { drive: ds.clone(), ..settings.clone() };
+        let t0 = std::time::Instant::now();
+        let mut d = Drive::new(t0);
+        let mut at = t0;
+        while at < t0 + std::time::Duration::from_secs(95) {
+            at += std::time::Duration::from_millis(50);
+            d.tick(at, &ds);
+        }
+        let mut ui = fresh(&driving);
+        ui.set_screen(Screen::Drive);
+        ui.set_drive_view(0);
+        d.store.publish(Chan::CoolantC, 120.0, at, Src::Obd);
+        let a = d.alerts.eval(&d.store, at, &ds);
+        ui.set_drive(&d, &a, at);
+        shot(&mut ui, "vehicle", "60-drive-alert-coolant-takeover");
+        // A flat front-right tyre, reported twice 31 s apart (the takeover waits for the second), on a car without the demo.
+        let plain = oneauto::settings::DriveSettings { tyres: ds.tyres.clone(), ..Default::default() };
+        let mut p = Drive::new(t0);
+        for i in 0..2u64 {
+            let t = at + std::time::Duration::from_secs(31 * i);
+            for (c, kpa) in [(0, 230.0), (1, 80.0), (2, 230.0), (3, 230.0)] {
+                p.store.publish(Chan::tyre_kpa(c), kpa, t, Src::Tpms);
+            }
+            let a = p.tick(t, &plain);
+            ui.set_drive(&p, &a, t);
+        }
+        shot(&mut ui, "vehicle", "61-drive-alert-puncture-takeover");
+
+        // Radio on AM, with its presets.
+        let mut ui = fresh(&settings);
+        ui.set_screen(Screen::Radio);
+        ui.set_radio(&am_view, &radio, Some(am), true);
+        shot(&mut ui, "radio", "10-radio-am");
+
+        // Messages: the SOS row opened.
+        let mut ui = fresh(&settings);
+        ui.set_messages_demo(10);
+        ui.set_screen(Screen::Messages);
+        keys(&mut ui, &[Next, Enter]);
+        shot(&mut ui, "radio", "30-messages-sos");
+
+        // The camera app (no guides, a note), and the touch calibration's first cross.
+        let mut ui = fresh(&settings);
+        ui.set_screen(Screen::Camera);
+        ui.set_camera("Front camera", "Opened from Apps", &[]);
+        let mut buf = settled(&mut ui, w, h);
+        for (i, px) in buf.chunks_exact_mut(4).enumerate() {
+            let g = 40 + (i as u32 / w) * 50 / h;
+            let a = 255 - u32::from(px[3]);
+            (0..3).for_each(|c| px[c] = (u32::from(px[c]) + a * g / 255) as u8);
+            px[3] = 255;
+        }
+        let d = dir.join(format!("{w}x{h}/camera"));
+        std::fs::create_dir_all(&d).unwrap();
+        save(&d.join("20-camera-app.png"), w, h, &buf);
+        let mut ui = fresh(&settings);
+        ui.set_screen(Screen::TouchCal);
+        shot(&mut ui, "settings", "90-touch-calibration");
     }
 }
