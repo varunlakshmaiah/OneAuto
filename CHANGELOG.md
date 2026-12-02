@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.15.0 — unreleased
+
+- **Drag runs** (Drive's eighth view): a standing-start timer for 0 to 100 km/h (0 to 60 mph with imperial speed
+  units) and the quarter mile (402 m), times to 0.01 s. Arm, stop, go. It uses the car's speed (OBD-II or CAN), else
+  the GNSS's; a rolling start, a lost signal or a simulated speed gives no time. Results (newest 50, bests kept) are
+  saved in `/var/lib/oneauto/drag-runs.toml` and listed on the page.
+
 ## v0.14.1 — 2 December 2026
 
 Source archives with every release, draggable sliders, and navigation that stays in place inside Android Auto.

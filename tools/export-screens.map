@@ -110,6 +110,7 @@ vehicle|drive-engine|drive-engine
 vehicle|drive-track-day|drive-track-day
 vehicle|drive-night|drive-night
 vehicle|drive-sensors|drive-sensors
+vehicle|drive-drag-runs|drive-drag-runs
 vehicle|drive-diagnostics|drive-diagnostics
 vehicle|drive-missing|drive-missing-data
 vehicle|drive-alert-caution|drive-alert-coolant-caution

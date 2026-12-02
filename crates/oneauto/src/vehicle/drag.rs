@@ -15,7 +15,7 @@ pub const STILL_KPH: f64 = 2.0;
 pub const HOLD: f64 = 1.0;
 /// The run's start: the first sample above this (the time is the last standing sample's).
 pub const LAUNCH_KPH: f64 = 3.0;
-/// A launch that has not reached `FALSE_KPH` after `FALSE_AFTER` s was a creep: the timer is ready again.
+/// A launch that has not reached `FALSE_KPH` after `FALSE_AFTER` s was a creep: the timer waits for a standstill again.
 pub const FALSE_KPH: f64 = 10.0;
 pub const FALSE_AFTER: f64 = 4.0;
 /// Longest gap between samples inside a run, and the run's longest duration.
@@ -108,7 +108,7 @@ pub struct Timer {
     target: f64,
     src: SpeedSrc,
     go: Option<Go>,
-    /// Creeps that left the timer ready again this arming.
+    /// Creeps that sent the timer back to waiting for a standstill this arming.
     pub false_starts: u32,
 }
 
@@ -213,7 +213,7 @@ impl Timer {
             self.void(Why::TooLong);
         } else if t - g.t0 > FALSE_AFTER && g.max < FALSE_KPH {
             self.false_starts += 1;
-            (self.phase, self.go) = (Phase::Armed { still_t: t }, None);
+            (self.phase, self.go) = (Phase::Arming { since: None }, None);
         } else if kph < STILL_KPH && g.max >= FALSE_KPH {
             self.void(Why::Stopped);
         } else {
@@ -343,14 +343,15 @@ mod tests {
     }
 
     #[test]
-    fn a_false_start_leaves_it_ready() {
+    fn a_false_start_waits_for_a_standstill() {
         let mut t = armed();
         let creep: Vec<_> = (1..=50).map(|i| (1.2 + f64::from(i) * 0.1, 6.0)).collect();
         feed(&mut t, &creep);
-        assert!(matches!(t.phase, Phase::Armed { .. }) && t.false_starts == 1, "{:?}", t.phase);
-        // A real launch afterwards still times.
-        feed(&mut t, &[(6.3, 0.0)]);
-        assert!(feed(&mut t, &launch(6.3, 20.0)).is_some());
+        assert!(matches!(t.phase, Phase::Arming { .. }) && t.false_starts == 1, "{:?}", t.phase);
+        // Still creeping does not re-arm; standing still does, and a real launch afterwards times.
+        feed(&mut t, &[(6.3, 6.0), (6.4, 0.0), (7.0, 0.0), (7.5, 0.0)]);
+        assert!(matches!(t.phase, Phase::Armed { .. }), "{:?}", t.phase);
+        assert!(feed(&mut t, &launch(7.5, 20.0)).is_some());
     }
 
     #[test]
@@ -358,7 +359,7 @@ mod tests {
         let mut t = armed();
         feed(&mut t, &launch(1.2, 3.0));
         assert_eq!(t.phase, Phase::Running);
-        assert!(t.feed(5.5, None).is_none());
+        assert!(t.feed(6.0, None).is_none());
         assert_eq!(t.phase, Phase::Invalid(Why::SourceLost));
         // A late sample after a gap voids it too, and nothing after that times.
         let mut t = armed();

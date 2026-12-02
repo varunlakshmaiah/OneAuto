@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // drive: the Drive displays (canvas "OneAuto Drive displays"), in the shell, opened from Vehicle and from Apps: Main,
-// Touring, Engine, Diagnostics, Track day, Night and Sensors, switched by a swipe or the strip's two keys. Flat fills
+// Touring, Engine, Diagnostics, Track day, Night, Sensors and Drag runs, switched by a swipe or the strip's two keys. Flat fills
 // and lines only (the software renderer, no GPU): the layout is fixed per view, so a new value redraws its own text
 // and bar, never the page. A theme changes the look (Theme's tokens), never this layout. Inside the data area amber
 // is caution only, always a fill with ▲ and a word; critical is a red fill with white text; values are never amber.
@@ -23,7 +23,7 @@ global Sem {
 export global DriveData {
     in property <int> view;
     in property <string> title: "Main";
-    in property <int> views: 7;
+    in property <int> views: 8;
     in property <bool> simulated;
     // Main, Touring and Night.
     in property <float> rpm-fill;
@@ -64,6 +64,14 @@ export global DriveData {
     in property <DriveTile> pos-speed;
     in property <string> level: "–";
     in property <string> track-hidden;
+    // Drag runs: the title, the big time, its note, the arm key, whether armed or running, the results.
+    in property <string> drag-title;
+    in property <string> drag-time: "–";
+    in property <string> drag-note;
+    in property <string> drag-arm: "Arm";
+    in property <bool> drag-armed;
+    in property <bool> drag-ok: true;
+    in property <[DriveFig]> drag-rows;
     // Night: two quiet bars, each with its figure.
     in property <float> night-a;
     in property <string> night-a-text;
@@ -1143,6 +1151,103 @@ export component DrivePage inherits Rectangle {
             font-size: Theme.t-xs;
             wrap: word-wrap;
             overflow: elide;
+        }
+    }
+
+    // --- 7 Drag runs: the standing-start timer (target speed and quarter mile) and its saved results. ---
+    if root.v == 7: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.body-h;
+        property <length> lw: self.width * 0.55;
+        Panel {
+            x: 0;
+            y: 0;
+            width: parent.lw;
+            height: parent.height;
+            property <length> p: 14px * Theme.u;
+            Label {
+                x: parent.p;
+                y: 8px * Theme.u;
+                width: parent.width - 2 * parent.p;
+                height: Theme.t-xs * 1.6;
+                text: DriveData.drag-title;
+            }
+            Figure {
+                x: parent.p;
+                y: 8px * Theme.u + Theme.t-xs * 1.6;
+                width: parent.width - 2 * parent.p;
+                height: parent.height - Theme.tap - 70px * Theme.u - self.y;
+                text: DriveData.drag-time;
+                color: DriveData.drag-ok ? Theme.text : Theme.dim;
+                font-size: self.height * 0.8;
+            }
+            Text {
+                x: parent.p;
+                y: parent.height - Theme.tap - 64px * Theme.u;
+                width: parent.width - 2 * parent.p;
+                height: 48px * Theme.u;
+                text: DriveData.drag-note;
+                color: Theme.dim;
+                font-size: Theme.t-xs;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Btn {
+                x: parent.p;
+                y: parent.height - Theme.tap - 8px * Theme.u;
+                width: parent.width - 2 * parent.p;
+                height: Theme.tap;
+                label: DriveData.drag-arm;
+                primary: DriveData.drag-armed;
+                focused: root.focused == ButtonId.drag-arm;
+                clicked => { root.clicked(ButtonId.drag-arm); }
+            }
+        }
+        Panel {
+            x: parent.lw + root.g;
+            y: 0;
+            width: parent.width - self.x;
+            height: parent.height;
+            property <length> p: 12px * Theme.u;
+            property <length> row-h: (self.height - 2 * self.p - Theme.t-xs * 1.6) / 7;
+            Label {
+                x: parent.p;
+                y: 8px * Theme.u;
+                width: parent.width - 2 * parent.p;
+                height: Theme.t-xs * 1.6;
+                text: "RESULTS · NEWEST FIRST";
+            }
+            for r[i] in DriveData.drag-rows: Rectangle {
+                x: parent.p;
+                y: 8px * Theme.u + Theme.t-xs * 1.6 + i * parent.row-h;
+                width: parent.width - 2 * parent.p;
+                height: parent.row-h;
+                Text {
+                    width: parent.width * 0.55;
+                    height: parent.height;
+                    text: r.label;
+                    color: Theme.dim;
+                    font-size: Theme.t-xs;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Text {
+                    x: parent.width * 0.55;
+                    width: parent.width * 0.45;
+                    height: parent.height;
+                    text: r.value;
+                    color: Theme.text;
+                    font-family: Theme.data-font;
+                    font-weight: 700;
+                    font-size: Theme.t-s;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
         }
     }
 
