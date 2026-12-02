@@ -184,7 +184,7 @@ fn shutdown_is_answered() {
 fn our_shutdown_request_and_its_answer() {
     let m = aa_session::session::shutdown_request();
     assert_eq!((m.channel, m.id()), (CH_CONTROL, Some(MSG_SHUTDOWN_REQUEST)));
-    assert_eq!(ShutdownRequest::decode(&m.payload()[..]).unwrap().reason, 1, "the user's selection");
+    assert_eq!(ShutdownRequest::decode(m.payload()).unwrap().reason, 1, "the user's selection");
     let (replies, events) = session().on_message(&req(CH_CONTROL, MSG_SHUTDOWN_RESPONSE, &ShutdownResponse {}));
     assert!(replies.is_empty());
     assert_eq!(events, vec![Event::Shutdown]);

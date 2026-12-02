@@ -156,6 +156,7 @@ mod linux {
             let mut la: CecLogAddrs = unsafe { std::mem::zeroed() };
             self.ioctl(CEC_ADAP_G_LOG_ADDRS, &mut la)?;
             let from = if la.num_log_addrs > 0 && la.log_addr[0] < 15 { la.log_addr[0] } else { 15 };
+            // SAFETY: all-zero is a valid value for this plain-integer struct, too.
             let mut m: CecMsg = unsafe { std::mem::zeroed() };
             m.len = 1 + payload.len() as u32;
             m.msg[0] = from << 4 | (dest & 15);

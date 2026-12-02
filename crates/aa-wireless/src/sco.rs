@@ -159,7 +159,8 @@ pub struct LibSbc {
     sbc: Box<lib::SbcT>,
 }
 
-// The sbc_t and its private state belong to this value alone, and are used from one thread at a time.
+// SAFETY: the sbc_t and its private state belong to this value alone (the Box is never shared or copied) and every call
+// that touches them takes `&mut self`, so they are used from one thread at a time; the library handle is `&'static`.
 unsafe impl Send for LibSbc {}
 
 impl LibSbc {
