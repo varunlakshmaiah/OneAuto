@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **HDMI display control (software only, not tried on a monitor):** Devices › HDMI display control detects whether the
+  HDMI monitor answers DDC/CI (brightness) and CEC (power). Added, Night mode sets the monitor's own brightness instead of
+  the software dim (changes only, at most once a second; any error puts the software dim back for 10 minutes), and a
+  switch under Settings › Display & Home › Advanced (off by default) turns the screen off with the ignition by CEC
+  standby or the DDC/CI power mode. A new root-started helper, `oneauto-hdmi`, opens the DDC bus and `/dev/cec0`, then
+  drops to its own uid with a system-call filter and limits. The kernel gains HDMI CEC (built into vc4; check-kernel
+  will confirm the symbols on the next image build); no module and nothing before the first frame.
+
 - **Units:** pick the unit of every value (Settings › Display & Home › Units): a Metric / UK / US preset with a live
   preview, and speed (km/h, mph), distance (km, mi, m, ft), temperature (°C, °F), pressure (bar, psi, kPa), fuel economy
   (L/100 km, km/L, MPG US, MPG UK), clock (12 or 24 hour), date order, altitude (m, ft) and coordinates (decimal or

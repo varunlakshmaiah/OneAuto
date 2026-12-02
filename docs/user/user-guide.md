@@ -164,7 +164,7 @@ Verified on hardware: no (the Drive displays against real sensors, OBD-II with a
 Settings › Vehicle › **Devices** (also from the Drive Sensors view). One row per kind of device: OBD-II adapter,
 Motion sensor, GNSS receiver, Temperature probes, Tyre sensors (RTL-SDR), Clock module, Ignition and power latch,
 Reverse and lights inputs, Sound devices, Control knob or keypad, Analogue inputs (ADS1115), Reverse camera, Display
-and touch, CAN interfaces, Sensor bus nodes, Canbox (steering keys, doors), Mesh radio (Meshtastic).
+and touch, CAN interfaces, Sensor bus nodes, Canbox (steering keys, doors), Mesh radio (Meshtastic), HDMI display control.
 
 - **Row states:** *Not fitted*; *Found, not added*; *Added, working*; *Added, no data*. The line under each row says why.
 - **Detect hardware** probes each device in turn, by reads only (nothing is sent to the car). **Add all found** adds
@@ -182,6 +182,16 @@ and touch, CAN interfaces, Sensor bus nodes, Canbox (steering keys, doors), Mesh
   example `can1`), on the card's boot partition from a computer; the screen can't do it (`docs/design/sensor-bus.md`). A sensor
   node's values reach the Drive tiles only once you pick their channel on its row.
 - **Display and touch:** a panel's mode, and touch calibration (four crosses) if touches land in the wrong place.
+- **HDMI display control:** for an HDMI monitor that takes commands over its cable. Detect asks the monitor and says
+  *Not supported*, *DDC/CI brightness*, *CEC power*, or both. Add it (it is never added by *Add all found*, because it
+  changes what the screen does) and Night mode then dims the monitor itself over DDC/CI, at the brightness you set,
+  instead of the black overlay. If the monitor stops answering or any command fails, OneAuto goes back to the software
+  dim and does not try the monitor again for 10 minutes. The monitor is sent a new brightness only when it changes, and
+  at most once a second. The switch **Turn the screen off with the ignition** (here, and in Settings › Display & Home ›
+  Advanced; off by default) sends CEC standby, or the DDC/CI power mode where CEC is missing, when the ignition has been
+  off for the whole grace period, just before OneAuto powers off or stays dimmed, and wakes the monitor again (CEC Image
+  View On and Active Source) when the ignition returns. Many small HDMI touch screens do not support either: see the
+  hardware guide. Not verified on a monitor: software only so far.
 
 Verified on hardware: no.
 

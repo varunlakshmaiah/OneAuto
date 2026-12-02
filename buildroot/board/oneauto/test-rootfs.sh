@@ -429,6 +429,8 @@ grep -qx 'maps 1012 maps 1012 \* - - - OneAuto map reader' $board/users.table ||
 grep -q 'usr/sbin/oneauto-maps' tools/build-br-app.sh || fail "the map reader is not installed"
 grep -qx 'btaudio 1013 btaudio 1013 \* - - - OneAuto Bluetooth music decoder' $board/users.table || fail "no btaudio user"
 grep -q 'usr/sbin/oneauto-btaudio' tools/build-br-app.sh || fail "the Bluetooth decoder is not installed"
+grep -qx 'hdmi 1014 hdmi 1014 \* - - - OneAuto HDMI display helper' $board/users.table || fail "no hdmi user"
+grep -q 'usr/sbin/oneauto-hdmi' tools/build-br-app.sh || fail "the HDMI display helper is not installed"
 # 0.12: the CAN process's and the mesh messenger's users and binaries.
 grep -qx 'can 1005 can 1005 \* - - - OneAuto CAN process' $board/users.table || fail "no can user"
 grep -q 'usr/sbin/oneauto-can' tools/build-br-app.sh || fail "the CAN process is not installed"

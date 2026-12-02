@@ -661,7 +661,7 @@ fn low_battery_cut_off_defaults_off_and_steps() {
 fn screen_round_trip_and_a_bad_calibration_is_none() {
     let p = dir("screen").join("settings.toml");
     let mut s = Settings::default();
-    s.screen = oneauto_screen::Settings { touch_cal: vec![-1.0, 0.0, 799.0, 0.0, 1.0, 10.0], night_by_clock: true, night_from_h: 20, night_to_h: 7 };
+    s.screen = oneauto_screen::Settings { touch_cal: vec![-1.0, 0.0, 799.0, 0.0, 1.0, 10.0], night_by_clock: true, night_from_h: 20, night_to_h: 7, hdmi_off_with_ignition: true };
     save(&p, &s).unwrap();
     assert_eq!(load(&p), s);
     std::fs::write(&p, "[screen]\ntouch_cal = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]\nnight_from_h = 30\n").unwrap();

@@ -285,6 +285,14 @@ grep -qF 'mkdir -m 0750 "$o" && chown btaudio:oneauto "$o"' "$script" || fail "i
 grep -qF 'GST_REGISTRY=/usr/lib/gstreamer-1.0/registry.bin GST_REGISTRY_UPDATE=no' "$script" || fail "its GStreamer registry could be rebuilt"
 echo "ok $t"
 
+t=request_h_starts_the_hdmi_display_helper # root starts it only to open the DDC bus and /dev/cec0; it drops itself to hdmi
+ask h
+await 'no display helper in this image'
+grep -qF '/usr/sbin/oneauto-hdmi "$o/sock"' "$script" || fail "the display helper is not started"
+grep -qF 'mkdir -m 0750 "$o" && chown hdmi:oneauto "$o"' "$script" || fail "its directory is not hdmi:oneauto 0750"
+! grep -E 'chpst -u hdmi' "$script" || fail "the helper must open its devices as root first, then drop itself"
+echo "ok $t"
+
 t=request_y_starts_the_map_reader # g-mapproc: as maps, in root's maps:oneauto 0750 directory; without the binary, said
 ask y
 await 'no map reader in this image'
@@ -409,7 +417,7 @@ t=start_functions_leave_helper_directories_alone # H1 (security review 0.12.0): 
 # a helper's directory: a link and a FIFO a compromised helper planted in its own directory stay as they are at its start
 mkdir -p "$tmp/sbin" "$tmp/h1"
 printf 'secret\n' >"$tmp/h1/f" && chmod 0600 "$tmp/h1/f"
-for h in obd sensors radio mesh btaudio maps; do
+for h in obd sensors radio mesh btaudio maps hdmi; do
   printf '#!/bin/sh\nexit 0\n' >"$tmp/sbin/oneauto-$h" && chmod +x "$tmp/sbin/oneauto-$h"
   mkdir -p "$tmp/run/oneauto-$h" && ln -sf "$tmp/h1/f" "$tmp/run/oneauto-$h/sock" && mkfifo "$tmp/run/oneauto-$h/fifo"
 done
@@ -420,9 +428,10 @@ ask f && await 'radio process started'
 ask n && await 'mesh messenger started'
 ask u && await 'Bluetooth decoder started'
 ask y && await 'map reader started'
+ask h && await 'display helper started'
 [ "$(cat "$tmp/h1/f")" = secret ] && [ "$(stat -c %a "$tmp/h1/f")" = 600 ] || fail "a planted link's target was changed"
-! grep -E "^(chown|chgrp|chmod) .*$tmp/run/oneauto-(obd|sensors|radio|mesh|btaudio|maps)" "$tmp/log" || fail "root changed something in a helper's directory"
-for h in obd sensors radio mesh btaudio maps; do
+! grep -E "^(chown|chgrp|chmod) .*$tmp/run/oneauto-(obd|sensors|radio|mesh|btaudio|maps|hdmi)" "$tmp/log" || fail "root changed something in a helper's directory"
+for h in obd sensors radio mesh btaudio maps hdmi; do
   [ -p "$tmp/run/oneauto-$h/fifo" ] && [ -L "$tmp/run/oneauto-$h/sock" ] || fail "$h's plants were touched"
 done
 rm -rf "${tmp:?}/sbin"

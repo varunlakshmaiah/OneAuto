@@ -1,12 +1,25 @@
 [package]
 name = "oneauto-screen"
-description = "OneAuto's in-dash display setup: touch calibration, the display mode's keep-or-revert, night by the clock"
+description = "OneAuto's in-dash display setup: touch calibration, the display mode's keep-or-revert, night by the clock, and the HDMI monitor's DDC/CI and CEC control"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-# Pure std and serde: the settings' `[screen]` table and the maths; OneAuto's input layer applies the calibration.
+# The settings' `[screen]` table and the maths (pure std and serde; OneAuto's input layer applies the calibration), and the
+# HDMI monitor's DDC/CI and CEC control (hdmi.rs: pure, over traits).
 [dependencies]
 serde = { version = "1", features = ["derive"] }
+log = "0.4"
+
+# The display helper (src/bin): root opens the monitor's DDC bus and /dev/cec0, then it drops to its own uid with the
+# system-call filter and limits on (oneauto-data's sandbox).
+[target.'cfg(target_os = "linux")'.dependencies]
+oneauto-data = { path = "../oneauto-data" }
+rustix = { version = "1", features = ["process"] }
+libc = "0.2"
+
+[[bin]]
+name = "oneauto-hdmi"
+path = "src/bin/oneauto-hdmi.rs"

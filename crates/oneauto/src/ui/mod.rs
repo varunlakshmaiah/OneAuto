@@ -659,7 +659,7 @@ pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
         ("Screen", &[ButtonId::Pinned, ButtonId::DisplayMode, ButtonId::TouchCal]),
         ("Units", &[ButtonId::UnitPreset, ButtonId::UnitSpeed, ButtonId::UnitDistance, ButtonId::UnitTemperature]),
         ("More units", &[ButtonId::UnitPressure, ButtonId::UnitEconomy, ButtonId::UnitAltitude, ButtonId::UnitCoords]),
-        ("Advanced", &[ButtonId::Backlight]),
+        ("Advanced", &[ButtonId::Backlight, ButtonId::HdmiOff]),
     ]),
     (ButtonId::CatSound, "Sound", &[
         ("Volume", &[ButtonId::Volume, ButtonId::VolStart, ButtonId::VolMax]),
@@ -741,7 +741,7 @@ pub enum Ctl {
 /// for the grace period, a sheet for a longer list, the theme's pickers; else a link to its page or an action.
 pub fn kind(b: ButtonId) -> Ctl {
     match b {
-        ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile => Ctl::Switch,
+        ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile | ButtonId::HdmiOff => Ctl::Switch,
         ButtonId::Night | ButtonId::AfterUnplug | ButtonId::Shutdown | ButtonId::MeshShare | ButtonId::UnitPreset => Ctl::Segmented,
         b if unit_field(b).is_some() => Ctl::Sheet,
         ButtonId::Volume | ButtonId::VolStart | ButtonId::VolMax | ButtonId::BrightDay | ButtonId::BrightNight | ButtonId::Loudness | ButtonId::AlertCoolant | ButtonId::AlertBattery | ButtonId::AlertTyre => Ctl::Slider,
@@ -891,6 +891,7 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
         ButtonId::Volume => SettingChange::VolumeStep(5 * by),
         ButtonId::Night => SettingChange::NightMode(next(&crate::settings::NIGHT_MODES, &s.night_mode)),
         ButtonId::Bench => SettingChange::Bench(!v.bench),
+        ButtonId::HdmiOff => SettingChange::Screen(oneauto_screen::Change::HdmiOffWithIgnition(!s.screen.hdmi_off_with_ignition)),
         ButtonId::Wireless => SettingChange::Wireless(!s.wireless),
         ButtonId::Country => SettingChange::Country(next(&COUNTRIES, &s.wifi_country)),
         ButtonId::NetSwitch => SettingChange::WifiInternet(!s.wifi_internet),
@@ -964,6 +965,7 @@ fn setting_row(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::Volume => row(format!("Volume: {}", s.volume), "", true),
         ButtonId::Night => row(format!("Night mode: {}", s.night_mode), "darker colours and the night brightness", false),
         ButtonId::Bench => row(format!("Bench mode: {}", on(v.bench)), "resets at boot", false),
+        ButtonId::HdmiOff => row(format!("Turn the screen off with the ignition: {}", on(s.screen.hdmi_off_with_ignition)), "an HDMI monitor with DDC/CI or CEC, added under Devices", false),
         // The cards are read only while its page is open: the card playing, else the choice.
         ButtonId::AudioOut => {
             let out = match (playing_card(v), s.audio_out.strip_prefix("card:")) {
@@ -1092,6 +1094,7 @@ fn control(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::Dsp => (name, s.dsp.on && dsp_off(v).is_none()),
         ButtonId::Bench => (name, v.bench),
         ButtonId::DriveDemo => (name, s.drive.demo),
+        ButtonId::HdmiOff => ("Screen off with the ignition".into(), s.screen.hdmi_off_with_ignition),
         ButtonId::OutProfile => ("External DSP profile".into(), s.audio_out.strip_prefix("card:").is_some_and(|id| s.external_dsp.iter().any(|c| c == id))),
         _ => (name, false),
     };
@@ -5103,7 +5106,7 @@ mod tests {
                 vec!["Pinned app: Vehicle | the rail's fifth key | false".into(), "Display: auto | applies when you leave this page | false".into(), "Touch calibration | four crosses to touch, for a screen that misreads | false | link".into()],
                 vec!["Units: Metric | 62 km/h · 24 °C · 2.2 bar · 12:54 PM | false".into(), "Speed: km/h |  | false".into(), "Distance: km |  | false".into(), "Temperature: °C |  | false".into()],
                 vec!["Pressure: bar |  | false".into(), "Fuel economy: L/100 km |  | false".into(), "Altitude: m |  | false".into(), "Coordinates: Decimal degrees |  | false".into()],
-                vec!["Backlight: software dim | PWM needs a backlight on GPIO 18 | false".into()],
+                vec!["Backlight: software dim | PWM needs a backlight on GPIO 18 | false".into(), "Turn the screen off with the ignition: off | an HDMI monitor with DDC/CI or CEC, added under Devices | false".into()],
                 vec!["Volume: 80 |  | true".into(), "Volume at start-up: 30 % | External DSP: set at each start, never above the highest | true".into(), "Highest volume: 70 % | External DSP: the volume stops here | true".into()],
                 vec!["Output: Automatic | No sound card found | false".into(), "Microphone: Automatic | No card can record: no microphone | false".into(), "Profile: This unit's DAC | Choose an output card above to set its profile | false".into()],
                 vec![
@@ -5140,7 +5143,7 @@ mod tests {
         assert_eq!(
             shown,
             ["Night mode: night", "Brightness by day: 100 %", "Brightness by night: 50 %", "Layout: Race", "Colours: Race", "Pinned app: Settings", "Display: 1280x720", "Touch calibration",
-             "Units: Metric", "Speed: km/h", "Distance: km", "Temperature: °C", "Pressure: bar", "Fuel economy: L/100 km", "Altitude: m", "Coordinates: Decimal degrees", "Backlight: PWM on GPIO 18",
+             "Units: Metric", "Speed: km/h", "Distance: km", "Temperature: °C", "Pressure: bar", "Fuel economy: L/100 km", "Altitude: m", "Coordinates: Decimal degrees", "Backlight: PWM on GPIO 18", "Turn the screen off with the ignition: off",
              "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources",
              "Pair phone", "Wireless: off", "After unplugging: reconnect wirelessly", "Video: 1080p", "DPI: 200", "Android Auto layout: strip",
              "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages",

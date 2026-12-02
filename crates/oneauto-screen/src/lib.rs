@@ -13,6 +13,8 @@
 
 use std::time::{Duration, Instant};
 
+pub mod hdmi;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -25,11 +27,14 @@ pub struct Settings {
     pub night_by_clock: bool,
     pub night_from_h: u32,
     pub night_to_h: u32,
+    /// An HDMI monitor with DDC/CI or CEC (hdmi.rs): turn the screen off when the ignition has been off for the grace
+    /// period, and back on with it. Off by default; the brightness over DDC/CI needs only the device added (Devices).
+    pub hdmi_off_with_ignition: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { touch_cal: Vec::new(), night_by_clock: false, night_from_h: 19, night_to_h: 6 }
+        Settings { touch_cal: Vec::new(), night_by_clock: false, night_from_h: 19, night_to_h: 6, hdmi_off_with_ignition: false }
     }
 }
 
@@ -41,6 +46,7 @@ pub enum Change {
     /// An hour step, wrapping (0 to 23).
     NightFromStep(i32),
     NightToStep(i32),
+    HdmiOffWithIgnition(bool),
 }
 
 impl Settings {
@@ -51,6 +57,7 @@ impl Settings {
             Change::NightByClock(on) => self.night_by_clock = on,
             Change::NightFromStep(by) => self.night_from_h = hour(self.night_from_h, by),
             Change::NightToStep(by) => self.night_to_h = hour(self.night_to_h, by),
+            Change::HdmiOffWithIgnition(on) => self.hdmi_off_with_ignition = on,
         }
     }
 

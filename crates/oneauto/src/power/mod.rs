@@ -354,6 +354,9 @@ pub struct PowerShared {
     stay: Arc<std::sync::atomic::AtomicU32>,
     /// f-install (L1): the maintainer confirmed the time shown, for the next tick.
     confirm_clock: Arc<std::sync::atomic::AtomicBool>,
+    /// The HDMI monitor: what it can do as the helper last said, and Detect asked for a new look (taken at the next tick).
+    hdmi: Arc<Mutex<Option<oneauto_screen::hdmi::Caps>>>,
+    hdmi_detect: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl PowerShared {
@@ -371,6 +374,15 @@ impl PowerShared {
             *cur = v;
             self.version.fetch_add(1, Relaxed);
         }
+    }
+
+    /// The Devices page: what the HDMI monitor can do (`None` before the first look), and a new look.
+    pub fn hdmi(&self) -> Option<oneauto_screen::hdmi::Caps> {
+        *self.hdmi.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn hdmi_detect(&self) {
+        self.hdmi_detect.store(true, Relaxed);
     }
 
     /// O-1: Settings › System's Restart or Power off, for the power thread's next tick (within a second): it shuts down
@@ -450,6 +462,9 @@ pub enum Request {
     StartMaps,
     /// g-mapproc: OneAuto's newest GPX track (the data partition's tracks/) copied to the first USB drive.
     CopyTrack,
+    /// The HDMI display helper (oneauto-hdmi: the monitor's DDC/CI and CEC), started as root and dropping itself to its
+    /// own uid, if none runs.
+    StartHdmi,
 }
 
 /// Asks root's oneauto-power for `r`: one byte into its FIFO, opened without blocking, so with no helper reading
@@ -481,6 +496,7 @@ fn byte(r: Request) -> u8 {
         Request::StartCan => b'c',
         Request::StartMaps => b'y',
         Request::CopyTrack => b'x',
+        Request::StartHdmi => b'h',
     }
 }
 
@@ -505,6 +521,8 @@ pub struct Paths {
     pub update: PathBuf,
     /// M4: root's base, the last trusted time (`oneauto_net::CLOCK_BASE`).
     pub base: PathBuf,
+    /// The HDMI display helper's socket (oneauto_screen::hdmi::SOCKET).
+    pub hdmi: PathBuf,
 }
 
 impl Default for Paths {
@@ -521,9 +539,13 @@ impl Default for Paths {
             wired: Default::default(),
             update: crate::update::STATUS.into(),
             base: oneauto_net::CLOCK_BASE.into(),
+            hdmi: oneauto_screen::hdmi::SOCKET.into(),
         }
     }
 }
+
+/// The HDMI helper is given this long to start before it is first asked.
+const HDMI_START: Duration = Duration::from_secs(3);
 
 /// The power thread's state; `tick` is one pass.
 struct Power {
@@ -543,11 +565,14 @@ struct Power {
     base: Option<(i64, Instant)>,
     /// When the shutdown was last asked of root; `None` before the first time.
     asked: Option<Instant>,
+    /// The HDMI monitor (oneauto_screen::hdmi): its helper asked for at, OneAuto's side of the logic, and the link.
+    hdmi: (Option<Instant>, oneauto_screen::hdmi::Control, Box<dyn oneauto_screen::hdmi::Link + Send>),
 }
 
 impl Power {
     fn new(paths: Paths, shared: PowerShared, now: Instant) -> Power {
         // An empty setting: the first tick opens the setting's own output.
+        let hdmi_socket = paths.hdmi.clone();
         Power {
             saved: clock::read_saved(&paths.saved),
             ignition: Box::new(ignition::Wired { sim: ignition::Sim(paths.sim.clone()), wired: paths.wired.clone() }),
@@ -561,7 +586,44 @@ impl Power {
             save_failed: false,
             base: None,
             asked: None,
+            hdmi: (None, Default::default(), Box::new(oneauto_screen::hdmi::UnixLink(hdmi_socket))),
         }
+    }
+
+    /// The HDMI monitor, when added (Devices) or being detected: starts the helper once, then lets the monitor hold the
+    /// brightness (true) where it can, and turns the screen off and on with the ignition when that is chosen. Any error
+    /// is the Control's: the software dim, and no retry for ten minutes.
+    fn hdmi_tick(&mut self, now: Instant, s: &Settings, level: u8, phase: Phase, cfg: &Config) -> bool {
+        let wanted = s.drive.has("hdmi");
+        if !wanted && !self.shared.hdmi_detect.load(Relaxed) {
+            return false;
+        }
+        let started = *self.hdmi.0.get_or_insert_with(|| {
+            let _ = request(&self.paths.request, Request::StartHdmi);
+            now
+        });
+        if now.saturating_duration_since(started) < HDMI_START {
+            return false;
+        }
+        let (_, control, link) = &mut self.hdmi;
+        if self.shared.hdmi_detect.swap(false, Relaxed) {
+            control.probe(link.as_mut(), now);
+        }
+        if !wanted {
+            *self.shared.hdmi.lock().unwrap_or_else(PoisonError::into_inner) = control.caps();
+            return false;
+        }
+        let took = s.backlight == "software" && control.brightness(link.as_mut(), now, level);
+        if s.screen.hdmi_off_with_ignition {
+            let off = match phase {
+                Phase::Running => false,
+                Phase::Grace { since } => now >= since + cfg.grace,
+                Phase::ShuttingDown(_) => true,
+            };
+            control.screen(link.as_mut(), now, !off);
+        }
+        *self.shared.hdmi.lock().unwrap_or_else(PoisonError::into_inner) = control.caps();
+        took
     }
 
     /// One pass, about once a second, with the kernel's time `kernel` (Unix seconds). Returns the reason when the
@@ -593,11 +655,14 @@ impl Power {
         if std::mem::discriminant(&before) != std::mem::discriminant(&phase) {
             log::info!("power: {before:?} -> {phase:?} (ignition {on:?}, under-voltage {low})");
         }
-        let level = backlight::level(s, self.machine.dimmed());
+        let monitor = backlight::level(s, self.machine.dimmed());
+        // The monitor's own brightness, when it holds it: the software dim then draws nothing.
+        let took = self.hdmi_tick(now, s, monitor, phase, &cfg);
+        let level = if took { 100 } else { monitor };
         if self.level != Some(level) {
             if let Err(e) = self.backlight.1.set(level) {
                 log::warn!("power: backlight {}: {e}; using the software dim", s.backlight);
-                self.backlight.1 = backlight::open("software", &p.pwm);
+                self.backlight.1 = backlight::open("software", &self.paths.pwm);
                 let _ = self.backlight.1.set(level);
             }
             self.level = Some(level);
@@ -613,10 +678,11 @@ impl Power {
         let words = |on: Option<bool>| on.map_or("unknown", |on| if on { "on" } else { "off" });
         let (src, verified) = (self.clock.source.word(), self.clock.verified());
         let line = format!(
-            "power: ignition {} (sim), {state}{}; backlight {} {level}%\nclock: {hhmm} {}, {}",
+            "power: ignition {} (sim), {state}{}; backlight {} {monitor}%{}\nclock: {hhmm} {}, {}",
             words(on),
             if self.machine.low_voltage() { ", low voltage" } else { "" },
             s.backlight,
+            if took { " (the monitor's own, over DDC/CI)" } else { "" },
             s.time_zone,
             if verified { format!("from the {src}") } else { format!("unverified ({src})") },
         );
@@ -1015,6 +1081,7 @@ mod tests {
     #[test]
     fn the_amplifier_requests_are_their_bytes() {
         assert_eq!((byte(Request::AmpOn), byte(Request::AmpOff)), (b'a', b'm'));
+        assert_eq!(byte(Request::StartHdmi), b'h');
     }
 
     struct Dir(PathBuf);
@@ -1040,6 +1107,7 @@ mod tests {
             base: d.join("clock-base"),
             wired: Default::default(),
             update: d.join("update-status"),
+            hdmi: d.join("hdmi-sock"),
         };
         (Dir(d), p)
     }
@@ -1203,6 +1271,50 @@ mod tests {
         let mut pw = Power::new(p, shared.clone(), t);
         pw.tick(t, T0, &Settings { backlight: "pwm".into(), ..settings() });
         assert_eq!(shared.get().dim, 20, "no PWM line: the overlay does it");
+    }
+
+    /// The HDMI monitor: with the device added and DDC/CI answering, the monitor holds the brightness and the software dim
+    /// draws nothing; an error puts the dim back for ten minutes; the screen goes off with the ignition only when chosen.
+    #[test]
+    fn the_monitor_holds_the_brightness_and_an_error_falls_back_to_the_software_dim() {
+        use oneauto_screen::hdmi::{Caps, Link};
+        use std::sync::Arc;
+        struct Fake(Arc<Mutex<(Vec<String>, bool)>>);
+        impl Link for Fake {
+            fn ask(&mut self, line: &str) -> std::io::Result<String> {
+                let mut g = self.0.lock().unwrap();
+                g.0.push(line.into());
+                if g.1 { Err(std::io::Error::other("gone")) } else if line == "caps" { Ok(Caps { ddc: true, cec: true }.line()) } else { Ok("ok".into()) }
+            }
+        }
+        let (_d, p) = paths("hdmi");
+        let shared = PowerShared::default();
+        let t = Instant::now();
+        let mut pw = Power::new(p, shared.clone(), t);
+        let log = Arc::new(Mutex::new((Vec::new(), false)));
+        pw.hdmi.2 = Box::new(Fake(log.clone()));
+        let s = Settings { drive: crate::settings::DriveSettings { added: vec!["hdmi".into()], ..Default::default() }, screen: oneauto_screen::Settings { hdmi_off_with_ignition: true, ..Default::default() }, ..settings() };
+        // Not added: nothing is asked, the software dim as before.
+        pw.tick(t, T0, &settings());
+        assert!(log.lock().unwrap().0.is_empty());
+        assert_eq!(shared.get().dim, 20);
+        // Added: the helper is given its three seconds, then the monitor holds 80 % and no dim is drawn.
+        let t1 = t + Duration::from_secs(1);
+        pw.tick(t1, T0, &s);
+        assert!(log.lock().unwrap().0.is_empty(), "the helper is still starting");
+        let t2 = t + Duration::from_secs(5);
+        pw.tick(t2, T0, &s);
+        assert_eq!(log.lock().unwrap().0, ["caps", "brightness 80"]);
+        assert_eq!((shared.get().dim, shared.hdmi()), (0, Some(Caps { ddc: true, cec: true })));
+        // An error: the software dim is back at once, and nothing more is asked for ten minutes.
+        log.lock().unwrap().1 = true;
+        let s_night = Settings { brightness_day: 60, ..s.clone() };
+        pw.tick(t2 + Duration::from_secs(2), T0, &s_night);
+        assert_eq!(shared.get().dim, 40, "the software dim");
+        let asked = log.lock().unwrap().0.len();
+        pw.tick(t2 + Duration::from_secs(400), T0, &s_night);
+        assert_eq!(log.lock().unwrap().0.len(), asked, "no retry");
+        assert_eq!(shared.get().dim, 40);
     }
 
     /// Tier 2: nothing is read, written or shown before the first frame.

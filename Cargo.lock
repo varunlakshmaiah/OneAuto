@@ -3698,6 +3698,10 @@ dependencies = [
 name = "oneauto-screen"
 version = "0.13.0"
 dependencies = [
+ "libc",
+ "log",
+ "oneauto-data",
+ "rustix 1.1.6",
  "serde",
 ]
 
