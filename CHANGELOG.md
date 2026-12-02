@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.15.0 — unreleased
+
+- **Night mode by the sun:** Settings › Devices › Display and touch: Off, By hours or By sun (sunset to sunrise at the last GPS position; the hours without one).
+
 ## v0.14.1 — 2 December 2026
 
 Source archives with every release, draggable sliders, and navigation that stays in place inside Android Auto.

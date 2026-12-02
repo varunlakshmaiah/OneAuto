@@ -182,6 +182,10 @@ and touch, CAN interfaces, Sensor bus nodes, Canbox (steering keys, doors), Mesh
   example `can1`), on the card's boot partition from a computer; the screen can't do it (`docs/design/sensor-bus.md`). A sensor
   node's values reach the Drive tiles only once you pick their channel on its row.
 - **Display and touch:** a panel's mode, and touch calibration (four crosses) if touches land in the wrong place.
+  **Night brightness** there is Off, By hours (night from one hour to another) or By sun (sunset to sunrise at the last position
+  the GPS gave, kept across restarts, with today's two times shown in your 12 or 24 hour clock). Without a position, or
+  where the sun does not set or rise that day, the hours are used. A file from before 0.15.0 with the old clock switch on
+  becomes By hours.
 - **HDMI display control:** for an HDMI monitor that takes commands over its cable. Detect asks the monitor and says
   *Not supported*, *DDC/CI brightness*, *CEC power*, or both. Add it (it is never added by *Add all found*, because it
   changes what the screen does) and Night mode then dims the monitor itself over DDC/CI, at the brightness you set,

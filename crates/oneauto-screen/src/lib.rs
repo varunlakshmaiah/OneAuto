@@ -7,7 +7,8 @@
 //!   every touch.
 //! - [`Calibrating`]: the four-target page's progress.
 //! - [`ModeTrial`]: a new display mode on trial: kept by a tap within `KEEP_FOR`, else the old one back.
-//! - [`night_by_clock`]: night by the local time, for the day and night brightness when there is no lights input.
+//! - [`night_by_clock`], [`night_by_sun`]: night by the local time or by the sun, for the day and night brightness when
+//!   there is no lights input.
 //!
 //! The shell's scale needs nothing here: it is the screen's height over 480 lines (`ui::shell::metrics`), so 800×480,
 //! 1024×600, 1280×720 and 1920×1080 each get their own (1, 1.25, 1.5, 2.25) with every touch target at least 64 px.
@@ -23,9 +24,12 @@ use serde::{Deserialize, Serialize};
 pub struct Settings {
     /// The touch calibration's six numbers (`Cal`), empty for none.
     pub touch_cal: Vec<f64>,
-    /// Night (the night brightness) between these local hours, when on; the lights input, when added and set, also
+    /// Night (the night brightness) by the fixed hours or by the sun; the lights input, when added and set, also
     /// switches it (settings' `drive.lights_night`).
-    pub night_by_clock: bool,
+    pub night_by: NightBy,
+    /// Before 0.15.0 the choice was this switch: read from an old file, moved into `night_by` by `sanitize`, never written.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub night_by_clock: Option<bool>,
     pub night_from_h: u32,
     pub night_to_h: u32,
     /// An HDMI monitor with DDC/CI or CEC (hdmi.rs): turn the screen off when the ignition has been off for the grace
@@ -35,7 +39,37 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { touch_cal: Vec::new(), night_by_clock: false, night_from_h: 19, night_to_h: 6, hdmi_off_with_ignition: false }
+        Settings { touch_cal: Vec::new(), night_by: NightBy::Off, night_by_clock: None, night_from_h: 19, night_to_h: 6, hdmi_off_with_ignition: false }
+    }
+}
+
+/// What switches night by itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NightBy {
+    #[default]
+    Off,
+    /// Between `night_from_h` and `night_to_h`.
+    Hours,
+    /// From sunset to sunrise at the last known position; the hours where there is none (no fix yet, or a polar day or night).
+    Sun,
+}
+
+impl NightBy {
+    pub fn words(self) -> &'static str {
+        match self {
+            NightBy::Off => "off",
+            NightBy::Hours => "by hours",
+            NightBy::Sun => "by sun",
+        }
+    }
+
+    pub fn next(self) -> NightBy {
+        match self {
+            NightBy::Off => NightBy::Hours,
+            NightBy::Hours => NightBy::Sun,
+            NightBy::Sun => NightBy::Off,
+        }
     }
 }
 
@@ -43,7 +77,8 @@ impl Default for Settings {
 pub enum Change {
     /// A fitted calibration's numbers, or none (`Vec::new()`: the panel as its controller reports it).
     TouchCal(Vec<f64>),
-    NightByClock(bool),
+    /// The next choice: Off, By hours, By sun.
+    NightByNext,
     /// An hour step, wrapping (0 to 23).
     NightFromStep(i32),
     NightToStep(i32),
@@ -55,7 +90,7 @@ impl Settings {
         let hour = |h: u32, by: i32| (h as i32 + by).rem_euclid(24) as u32;
         match c {
             Change::TouchCal(v) => self.touch_cal = if Cal::from_vec(&v).is_some() { v } else { Vec::new() },
-            Change::NightByClock(on) => self.night_by_clock = on,
+            Change::NightByNext => self.night_by = self.night_by.next(),
             Change::NightFromStep(by) => self.night_from_h = hour(self.night_from_h, by),
             Change::NightToStep(by) => self.night_to_h = hour(self.night_to_h, by),
             Change::HdmiOffWithIgnition(on) => self.hdmi_off_with_ignition = on,
@@ -69,6 +104,9 @@ impl Settings {
             self.touch_cal.clear();
         }
         (self.night_from_h, self.night_to_h) = (self.night_from_h % 24, self.night_to_h % 24);
+        if self.night_by_clock.take() == Some(true) && self.night_by == NightBy::Off {
+            self.night_by = NightBy::Hours;
+        }
         *self != before
     }
 }
@@ -81,6 +119,58 @@ pub fn night_by_clock(local_minute_of_day: u32, from: u32, to: u32) -> bool {
         std::cmp::Ordering::Greater => h >= from || h < to,
         std::cmp::Ordering::Equal => false,
     }
+}
+
+/// Sunrise and sunset at (`lat`, `lon`) in degrees (east positive) on the calendar day `day` (days since 1970-01-01), as
+/// minutes after that day's 00:00 UTC (they may fall outside 0..1440: a zone far from Greenwich). The NOAA / Meeus
+/// "sunrise equation" (solar mean anomaly, equation of the centre, the sun's declination), the sun's upper limb at the
+/// horizon with refraction (-0.833°): within a minute or two between 60°S and 60°N. `None` when the sun does not rise or
+/// set that day (polar day or night), or the position is not on Earth.
+pub fn sun_minutes(lat: f64, lon: f64, day: i64) -> Option<(f64, f64)> {
+    if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+        return None;
+    }
+    let (r, sin) = (std::f64::consts::PI / 180.0, |d: f64| (d * std::f64::consts::PI / 180.0).sin());
+    let n = day as f64 - 10_957.0 + 0.0008; // days since J2000, at noon of `day`
+    let jstar = n - lon / 360.0;
+    let m = (357.5291 + 0.985_600_28 * jstar).rem_euclid(360.0);
+    let c = 1.9148 * sin(m) + 0.02 * sin(2.0 * m) + 0.0003 * sin(3.0 * m);
+    let lambda = (m + c + 180.0 + 102.9372).rem_euclid(360.0);
+    let transit = jstar + 0.0053 * sin(m) - 0.0069 * sin(2.0 * lambda); // days since J2000 (noon)
+    let sin_dec = sin(lambda) * sin(23.4397);
+    let cos_dec = (1.0 - sin_dec * sin_dec).sqrt();
+    let cos_h = (sin(-0.833) - sin(lat) * sin_dec) / ((lat * r).cos() * cos_dec);
+    if !(-1.0..=1.0).contains(&cos_h) {
+        return None;
+    }
+    let half = cos_h.acos() / r / 360.0; // days
+    // `transit` counts from J2000 noon of `day`: its minute after 00:00 UTC of `day` is 720 + (transit - n) * 1440.
+    let at = |d: f64| 720.0 + (d - n) * 1440.0;
+    Some((at(transit - half), at(transit + half)))
+}
+
+/// Sunrise and sunset as minutes of the local day `local_day` (days since 1970-01-01, in the zone), `offset_s` seconds
+/// east of UTC; `None` as `sun_minutes`.
+pub fn sun_local(lat: f64, lon: f64, local_day: i64, offset_s: i32) -> Option<(u32, u32)> {
+    let (rise, set) = sun_minutes(lat, lon, local_day)?;
+    let local = |m: f64| (m + f64::from(offset_s) / 60.0).round().rem_euclid(1440.0) as u32;
+    Some((local(rise), local(set)))
+}
+
+/// Night by the sun: from sunset to sunrise at the position, at `t` (Unix seconds) in a zone `offset_s` east of UTC.
+/// `None` where the sun does not set or rise: the caller falls back to the fixed hours.
+pub fn night_by_sun(t: i64, offset_s: i32, lat: f64, lon: f64) -> Option<bool> {
+    let local = t + i64::from(offset_s);
+    let (rise, set) = sun_local(lat, lon, local.div_euclid(86_400), offset_s)?;
+    let m = (local.rem_euclid(86_400) / 60) as u32;
+    Some(if rise <= set { !(rise..set).contains(&m) } else { m >= set && m < rise })
+}
+
+/// The last known position as saved: "12.9716 77.5946\n". `None` for anything else (a planted or damaged file).
+pub fn parse_fix(text: &str) -> Option<(f64, f64)> {
+    let mut w = text.split_whitespace();
+    let (lat, lon) = (w.next()?.parse::<f64>().ok()?, w.next()?.parse::<f64>().ok()?);
+    (w.next().is_none() && (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)).then_some((lat, lon))
 }
 
 /// The touch calibration: screen = (a·x + b·y + c, d·x + e·y + f), from the position as the controller's range
@@ -283,6 +373,86 @@ mod tests {
         s.apply(Change::NightFromStep(5));
         s.apply(Change::NightToStep(-7));
         assert_eq!((s.night_from_h, s.night_to_h), (0, 23));
+    }
+
+    /// Minutes of the day as "h:mm" for a readable failure.
+    fn hm(m: u32) -> String {
+        format!("{}:{:02}", m / 60, m % 60)
+    }
+
+    /// Days since 1970-01-01 of a civil date.
+    fn day(y: i64, m: i64, d: i64) -> i64 {
+        let (y, mp) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
+        let era = y.div_euclid(400);
+        let yoe = y - era * 400;
+        let doy = (153 * mp + 2) / 5 + d - 1;
+        era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
+    }
+
+    #[test]
+    fn sunrise_and_sunset_in_known_cities() {
+        assert_eq!(day(1970, 1, 1), 0);
+        assert_eq!(day(2000, 1, 1), 10_957, "J2000 is the day number the formula starts from");
+        let ist = 19_800;
+        // Bengaluru 12.97 N 77.59 E. 21 Dec 2026, timeanddate.com: 06:36 / 17:58, day 11 h 22 min, and the June solstice's day
+        // 1 h 32 min longer (12 h 54 min); by hand for 21 Jun (noon 12:21 IST: 19.6 min for 4.9° west of the zone's 82.5 E,
+        // 1.8 min for the equation of time; half a day 6 h 26.6 min at declination 23.44°, refraction included): 05:55 / 18:48.
+        for ((y, m, d), want) in [((2026, 6, 21), (5 * 60 + 55, 18 * 60 + 48)), ((2026, 12, 21), (6 * 60 + 36, 17 * 60 + 58))] {
+            let (rise, set) = sun_local(12.97, 77.59, day(y, m, d), ist).unwrap();
+            assert!(rise.abs_diff(want.0) <= 2 && set.abs_diff(want.1) <= 2, "{y}-{m}-{d}: {} {}", hm(rise), hm(set));
+        }
+        // London 51.5 N 0.13 W, 21 Jun (BST, +1 h): 04:43 / 21:21.
+        let (r, s) = sun_local(51.5, -0.13, day(2025, 6, 21), 3600).unwrap();
+        assert!(r.abs_diff(4 * 60 + 43) <= 2 && s.abs_diff(21 * 60 + 21) <= 2, "{} {}", hm(r), hm(s));
+        // Sydney 33.87 S 151.21 E, 21 Dec (AEDT, +11 h): 05:41 / 20:05: the local day is the one asked for, far east too.
+        let (r, s) = sun_local(-33.87, 151.21, day(2025, 12, 21), 39_600).unwrap();
+        assert!(r.abs_diff(5 * 60 + 41) <= 2 && s.abs_diff(20 * 60 + 5) <= 2, "{} {}", hm(r), hm(s));
+    }
+
+    #[test]
+    fn no_sunrise_in_the_polar_day_or_night() {
+        // Tromsø 69.65 N 18.96 E: midnight sun on 21 Jun, polar night on 21 Dec; and the sun rises there in March.
+        assert_eq!(sun_minutes(69.65, 18.96, day(2025, 6, 21)), None);
+        assert_eq!(sun_minutes(69.65, 18.96, day(2025, 12, 21)), None);
+        assert!(sun_minutes(69.65, 18.96, day(2025, 3, 20)).is_some());
+        assert_eq!(night_by_sun(1_750_500_000, 7200, 69.65, 18.96), None, "the caller falls back to the hours");
+        assert_eq!(sun_minutes(91.0, 0.0, 20_000), None);
+        assert_eq!(sun_minutes(f64::NAN, 0.0, 20_000), None);
+    }
+
+    #[test]
+    fn night_by_the_sun_in_bengaluru() {
+        let ist = 19_800;
+        let base = day(2025, 6, 21) * 86_400 - i64::from(ist); // 00:00 IST
+        let at = |h: i64, m: i64| base + h * 3600 + m * 60;
+        let n = |t| night_by_sun(t, ist, 12.97, 77.59).unwrap();
+        assert!(n(at(3, 0)) && n(at(5, 40)) && !n(at(6, 5)) && !n(at(12, 0)) && !n(at(18, 40)) && n(at(19, 5)) && n(at(23, 59)));
+    }
+
+    #[test]
+    fn fix_text() {
+        assert_eq!(parse_fix("12.9716 77.5946\n"), Some((12.9716, 77.5946)));
+        for bad in ["", "12.9", "12.9 77.5 1", "91 0", "0 181", "a b", "NaN 0"] {
+            assert_eq!(parse_fix(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn an_old_file_moves_to_the_new_choice() {
+        let load = |t: &str| {
+            let mut s: Settings = toml::from_str(t).unwrap();
+            s.sanitize();
+            s
+        };
+        assert_eq!(load("night_by_clock = true\nnight_from_h = 20\n").night_by, NightBy::Hours);
+        assert_eq!(load("night_by_clock = false\n").night_by, NightBy::Off);
+        assert_eq!(load("").night_by, NightBy::Off);
+        assert_eq!(load("night_by = \"sun\"\nnight_by_clock = true\n").night_by, NightBy::Sun, "the new key wins");
+        let text = toml::to_string(&load("night_by_clock = true\n")).unwrap();
+        assert!(text.contains("night_by = \"hours\"") && !text.contains("night_by_clock"), "{text}");
+        let mut s = Settings::default();
+        let seen: Vec<_> = (0..3).map(|_| { s.apply(Change::NightByNext); s.night_by }).collect();
+        assert_eq!(seen, [NightBy::Hours, NightBy::Sun, NightBy::Off]);
     }
 
     #[test]
