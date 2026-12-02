@@ -470,7 +470,7 @@ struct View {
     forget_armed: Option<usize>,
     shell: ShellState,
     /// The last minute drawn on the clock, the theme it was drawn in, and the audio line it came from.
-    minute: Option<(i64, bool)>,
+    minute: Option<(i64, crate::units::Units)>,
     audio: (String, String),
     /// The icons by name, once the shell is loaded.
     icons: std::collections::HashMap<&'static str, slint::Image>,
@@ -656,8 +656,9 @@ pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
     (ButtonId::CatDisplay, "Display & Home", &[
         ("Brightness & night", &[ButtonId::Night, ButtonId::BrightDay, ButtonId::BrightNight]),
         ("Theme", &[ButtonId::Theme, ButtonId::Scheme]),
-        ("Home screen", &[ButtonId::Pinned]),
-        ("Display & touch", &[ButtonId::DisplayMode, ButtonId::TouchCal]),
+        ("Screen", &[ButtonId::Pinned, ButtonId::DisplayMode, ButtonId::TouchCal]),
+        ("Units", &[ButtonId::UnitPreset, ButtonId::UnitSpeed, ButtonId::UnitDistance, ButtonId::UnitTemperature]),
+        ("More units", &[ButtonId::UnitPressure, ButtonId::UnitEconomy, ButtonId::UnitAltitude, ButtonId::UnitCoords]),
         ("Advanced", &[ButtonId::Backlight]),
     ]),
     (ButtonId::CatSound, "Sound", &[
@@ -689,14 +690,32 @@ pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
     ]),
     (ButtonId::CatSystem, "System", &[
         ("Software update", &[ButtonId::SoftwareUpdate]),
-        ("Date and time", &[ButtonId::TimeZone]),
+        ("Date and time", &[ButtonId::TimeZone, ButtonId::UnitTime, ButtonId::UnitDate]),
         ("Diagnostics", &[ButtonId::Diagnostics]),
         ("About", &[ButtonId::About, ButtonId::SupportBundle]),
     ]),
 ];
 
-/// A group's sections' stops, the first five.
-const SECTS: [ButtonId; 5] = [ButtonId::Sect0, ButtonId::Sect1, ButtonId::Sect2, ButtonId::Sect3, ButtonId::Sect4];
+/// A group's sections' stops, the first six.
+const SECTS: [ButtonId; 6] = [ButtonId::Sect0, ButtonId::Sect1, ButtonId::Sect2, ButtonId::Sect3, ButtonId::Sect4, ButtonId::Sect5];
+
+/// Settings › Display & Home › Units: each unit's row and its field in `units::FIELDS`, and the row's name.
+const UNIT_ROWS: [(ButtonId, &str); 9] = [
+    (ButtonId::UnitSpeed, "Speed"),
+    (ButtonId::UnitDistance, "Distance"),
+    (ButtonId::UnitTemperature, "Temperature"),
+    (ButtonId::UnitPressure, "Pressure"),
+    (ButtonId::UnitEconomy, "Fuel economy"),
+    (ButtonId::UnitTime, "Clock"),
+    (ButtonId::UnitDate, "Date"),
+    (ButtonId::UnitAltitude, "Altitude"),
+    (ButtonId::UnitCoords, "Coordinates"),
+];
+
+/// The index in `units::FIELDS` of a Units row.
+fn unit_field(b: ButtonId) -> Option<usize> {
+    UNIT_ROWS.iter().position(|r| r.0 == b)
+}
 
 /// Settings' home: its quick toggles.
 const QUICK: [ButtonId; 5] = [ButtonId::Night, ButtonId::Wireless, ButtonId::NetSwitch, ButtonId::Dsp, ButtonId::Bench];
@@ -723,7 +742,8 @@ pub enum Ctl {
 pub fn kind(b: ButtonId) -> Ctl {
     match b {
         ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile => Ctl::Switch,
-        ButtonId::Night | ButtonId::AfterUnplug | ButtonId::Shutdown | ButtonId::MeshShare => Ctl::Segmented,
+        ButtonId::Night | ButtonId::AfterUnplug | ButtonId::Shutdown | ButtonId::MeshShare | ButtonId::UnitPreset => Ctl::Segmented,
+        b if unit_field(b).is_some() => Ctl::Sheet,
         ButtonId::Volume | ButtonId::VolStart | ButtonId::VolMax | ButtonId::BrightDay | ButtonId::BrightNight | ButtonId::Loudness | ButtonId::AlertCoolant | ButtonId::AlertBattery | ButtonId::AlertTyre => Ctl::Slider,
         ButtonId::Grace => Ctl::Chips,
         ButtonId::DisplayMode | ButtonId::Tier | ButtonId::Dpi | ButtonId::AaLayout | ButtonId::TimeZone | ButtonId::OutCard | ButtonId::MicCard | ButtonId::Pinned | ButtonId::Backlight | ButtonId::Hotspot | ButtonId::Country => Ctl::Sheet,
@@ -825,6 +845,14 @@ fn choices(v: &View, b: ButtonId) -> Option<(Vec<(String, String)>, Option<usize
         ButtonId::AfterUnplug => of(&crate::settings::AFTER_UNPLUG, &s.after_unplug, &named(&[("wait", "Wait for Connect", ""), ("reconnect", "Reconnect wirelessly", "")])),
         ButtonId::Shutdown => of(&SHUTDOWNS, &s.shutdown, &named(&[("poweroff", "Power off", ""), ("stay", "Stay on, dimmed", "")])),
         ButtonId::MeshShare => of(&crate::settings::MESH_SHARE, &s.mesh_share, &named(&[("off", "Off", ""), ("request", "When asked", ""), ("periodic", "Every few minutes", "")])),
+        ButtonId::UnitPreset => of(&crate::units::PRESET_KEYS, &s.units.preset, &|k| (crate::units::label("preset", k).0.to_string(), String::new())),
+        b if let Some(i) = unit_field(b) => {
+            let (field, keys) = crate::units::FIELDS[i];
+            of(keys, s.units().keys()[i], &|k| {
+                let (name, note) = crate::units::label(field, k);
+                (name.to_string(), note.to_string())
+            })
+        }
         ButtonId::Grace => (GRACES.iter().map(|g| (format!("{}:{:02}", g / 60, g % 60), String::new())).collect(), GRACES.iter().position(|&g| g == s.grace_s)),
         ButtonId::Theme => (theme::CORES.iter().map(|c| (c.0.to_string(), c.1.to_string())).collect(), crate::settings::CORES.iter().position(|&c| c == s.core)),
         ButtonId::Scheme => (theme::SCHEMES.iter().map(|c| (c.name.to_string(), if c.light { "light, for sun" } else { "dark" }.to_string())).collect(), crate::settings::SCHEMES.iter().position(|&c| c == s.scheme)),
@@ -869,6 +897,8 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
         ButtonId::Theme => SettingChange::Core(next(&crate::settings::CORES, &s.core)),
         ButtonId::Scheme => SettingChange::Scheme(next(&crate::settings::SCHEMES, &s.scheme)),
         ButtonId::MeshShare => SettingChange::MeshShare(next(&crate::settings::MESH_SHARE, &s.mesh_share)),
+        ButtonId::UnitPreset => SettingChange::UnitPreset(next(&crate::units::PRESET_KEYS, &s.units.preset)),
+        b if let Some(i) = unit_field(b) => SettingChange::Unit(crate::units::FIELDS[i].0, next(crate::units::FIELDS[i].1, s.units().keys()[i])),
         ButtonId::BrightDay => SettingChange::BrightnessStep { night: false, by: 5 * by },
         ButtonId::BrightNight => SettingChange::BrightnessStep { night: true, by: 5 * by },
         ButtonId::Backlight => SettingChange::Backlight(next(&crate::power::backlight::OUTPUTS, &s.backlight)),
@@ -879,9 +909,9 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
         ButtonId::TimeZone => SettingChange::TimeZone(next(&crate::clock::ZONES.map(|z| z.0), &s.time_zone)),
         ButtonId::ConnectAtStart => SettingChange::VehicleConnectAtStart(!s.vehicle_connect_at_start),
         ButtonId::DriveDemo => SettingChange::Drive(DriveChange::Demo(!s.drive.demo)),
-        ButtonId::AlertCoolant => SettingChange::Drive(DriveChange::CoolantStep(by)),
+        ButtonId::AlertCoolant => SettingChange::Drive(DriveChange::CoolantStep(s.units().temp_step(s.drive.coolant_c as i32, by))),
         ButtonId::AlertBattery => SettingChange::Drive(DriveChange::BatteryStep(by)),
-        ButtonId::AlertTyre => SettingChange::Drive(DriveChange::TyreStep(5 * by)),
+        ButtonId::AlertTyre => SettingChange::Drive(DriveChange::TyreStep(s.units().press_step(s.drive.tyre_low_kpa as i32, by))),
         ButtonId::AaLayout => {
             let i = LayoutMode::ALL.iter().position(|&m| m == s.aa_layout).unwrap_or(0) as i32;
             SettingChange::AaLayout(LayoutMode::ALL[(i + by).rem_euclid(LayoutMode::ALL.len() as i32) as usize])
@@ -1026,9 +1056,11 @@ fn setting_row(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::DriveDisplays => link("Drive displays", "demo drive, alerts, sensors and tyres"),
         ButtonId::Devices => link("Devices", "detect and add the OBD adapter, sensors, clock, inputs and knob"),
         ButtonId::DriveDemo => row(format!("Demo drive: {}", on(s.drive.demo)), "a synthetic drive in place of the car and the sensors", false),
-        ButtonId::AlertCoolant => row(format!("Coolant alert: {} °C", s.drive.coolant_c), "the takeover from 7 °C more", true),
+        ButtonId::UnitPreset => row(format!("Units: {}", crate::units::label("preset", &s.units.preset).0), &s.units().preview(), false),
+        b if let Some(i) = unit_field(b) => row(format!("{}: {}", UNIT_ROWS[i].1, crate::units::label(crate::units::FIELDS[i].0, s.units().keys()[i]).0), "", false),
+        ButtonId::AlertCoolant => row(format!("Coolant alert: {}", s.units().fmt_temp(s.drive.coolant_c as f64)), &format!("the takeover from {} more", s.units().fmt_temp_delta(7.0)), true),
         ButtonId::AlertBattery => row(format!("Battery alert: below {:.1} V", s.drive.battery_low_dv as f64 / 10.0), "", true),
-        ButtonId::AlertTyre => row(format!("Tyre alert: below {:.2} bar", s.drive.tyre_low_kpa as f64 / 100.0), "a puncture below 70 % of it", true),
+        ButtonId::AlertTyre => row(format!("Tyre alert: below {}", s.units().fmt_press(s.drive.tyre_low_kpa as f64)), "a puncture below 70 % of it", true),
         ButtonId::TestAlert => link("Test alert", "the strip, the block and the takeover, once"),
         ButtonId::DriveSensors => link("Sensors and tyres", "IMU calibration, tyre sensors, each sensor's state"),
         ButtonId::About => link("About", "version, hardware, licence and updates"),
@@ -1129,7 +1161,7 @@ fn sync_settings(app: &app::App, v: &View) {
         format!("Volume {} · {}\nProcessing {}", s.volume, audio_out_label(&v.audio.0, &s.audio_out), on(s.dsp.on)),
         format!("{phone}\nWireless {} · video {}", on(s.wireless), s.video_tier),
         format!("Wi-Fi internet {}\nMesh radio: sharing {}", on(s.wifi_internet), s.mesh_share),
-        format!("Demo drive {}\nCoolant alert at {} °C", on(s.drive.demo), s.drive.coolant_c),
+        format!("Demo drive {}\nCoolant alert at {}", on(s.drive.demo), s.units().fmt_temp(s.drive.coolant_c as f64)),
         format!("Grace period {}:{:02}, then {}\nBench mode {}", s.grace_s / 60, s.grace_s % 60, if s.shutdown == "stay" { "stay on" } else { "power off" }, on(v.bench)),
         format!("OneAuto {}\nTime zone: {}", env!("CARGO_PKG_VERSION"), s.time_zone),
     ];
@@ -2621,6 +2653,8 @@ impl Ui {
             v.minute = None; // the clock again, in the new zone
         }
         (v.settings, v.bench) = (s.clone(), bench);
+        crate::units::set(s.units());
+        self.app.global::<app::DriveData>().set_speed_unit(s.units().speed_unit().into());
         drop(v);
         if let Some(p) = self.msgs.as_mut() {
             (p.share, p.roles) = (messages::share_of(&s.mesh_share), s.drive.serial.clone());
@@ -2720,17 +2754,17 @@ impl Ui {
     }
 
     /// The clock, from the seconds since 1970, in the `time_zone` setting's zone: redrawn when the minute (or the
-    /// theme's 12 or 24 hours, or the zone) changes.
+    /// units' 12 or 24 hours, or the zone) changes.
     pub fn tick(&mut self, epoch_secs: i64) {
-        let h24 = self.app.global::<Theme>().get_race();
         let mut v = self.view.borrow_mut();
-        let minute = (epoch_secs.div_euclid(60), h24);
+        let units = v.settings.units();
+        let minute = (epoch_secs.div_euclid(60), units);
         if v.minute == Some(minute) {
             return;
         }
         v.minute = Some(minute);
         let offset = crate::clock::zone(&v.settings.time_zone).map_or(0, |z| crate::clock::offset(&z, epoch_secs));
-        let (clock, date, greeting) = clock_text(wall_clock(epoch_secs, offset), h24);
+        let (clock, date, greeting) = clock_text(wall_clock(epoch_secs, offset), units);
         let live = self.app.global::<Live>();
         live.set_clock(clock.into());
         live.set_date(date.into());
@@ -3444,9 +3478,9 @@ impl Ui {
         let take = alerts.0.is_some();
         let (new, changed) = (take && !v.take_on, take != v.take_on);
         v.take_on = take;
-        let (view, settings) = (v.drive_view, v.settings.drive.clone());
+        let (view, settings, units) = (v.drive_view, v.settings.drive.clone(), v.settings.units());
         drop(v);
-        drive::show(&self.app, d, &settings, view, alerts, now);
+        drive::show(&self.app, d, &settings, units, view, alerts, now);
         if new && matches!(self.view.borrow().screen, Screen::Projection | Screen::Video) {
             self.actions.borrow_mut().push(UiAction::OpenDrive);
         }
@@ -5066,8 +5100,9 @@ mod tests {
             [
                 vec!["Night mode: day | darker colours and the night brightness | false".to_string(), "Brightness by day: 100 % |  | true".into(), "Brightness by night: 50 % |  | true".into()],
                 vec!["Layout: Main | the shape of every screen | false".into(), "Colours: Amber | any colour scheme works with any layout | false".into()],
-                vec!["Pinned app: Vehicle | the rail's fifth key | false".into()],
-                vec!["Display: auto | applies when you leave this page | false".into(), "Touch calibration | four crosses to touch, for a screen that misreads | false | link".into()],
+                vec!["Pinned app: Vehicle | the rail's fifth key | false".into(), "Display: auto | applies when you leave this page | false".into(), "Touch calibration | four crosses to touch, for a screen that misreads | false | link".into()],
+                vec!["Units: Metric | 62 km/h · 24 °C · 2.2 bar · 12:54 PM | false".into(), "Speed: km/h |  | false".into(), "Distance: km |  | false".into(), "Temperature: °C |  | false".into()],
+                vec!["Pressure: bar |  | false".into(), "Fuel economy: L/100 km |  | false".into(), "Altitude: m |  | false".into(), "Coordinates: Decimal degrees |  | false".into()],
                 vec!["Backlight: software dim | PWM needs a backlight on GPIO 18 | false".into()],
                 vec!["Volume: 80 |  | true".into(), "Volume at start-up: 30 % | External DSP: set at each start, never above the highest | true".into(), "Highest volume: 70 % | External DSP: the volume stops here | true".into()],
                 vec!["Output: Automatic | No sound card found | false".into(), "Microphone: Automatic | No card can record: no microphone | false".into(), "Profile: This unit's DAC | Choose an output card above to set its profile | false".into()],
@@ -5092,7 +5127,7 @@ mod tests {
                 vec!["Grace period: 5:00 | from ignition off to the end | true".into(), "At its end: power off | low voltage always powers off | false".into(), "Bench mode: off | resets at boot | false".into()],
                 vec!["Restart | the Pi starts again; Android Auto reconnects | false | link".into(), "Power off | a clean shutdown; the Pi waits for power again | false | link".into()],
                 vec!["Software update | check for and install a new version | false | link".into()],
-                vec!["Time zone: Asia/Kolkata |  | false".into()],
+                vec!["Time zone: Asia/Kolkata |  | false".into(), "Clock: 12 hour |  | false".into(), "Date: Day, month |  | false".into()],
                 vec!["Diagnostics | health, logs and versions | false | link".into()],
                 vec!["About | version, hardware, licence and updates | false | link".into(), "Save a support bundle | logs and versions to the card, for a bug report | false | link".into()],
             ]
@@ -5104,12 +5139,13 @@ mod tests {
         let shown: Vec<String> = text(&s, true).concat().iter().map(|t| t.split(" | ").next().unwrap().to_string()).collect();
         assert_eq!(
             shown,
-            ["Night mode: night", "Brightness by day: 100 %", "Brightness by night: 50 %", "Layout: Race", "Colours: Race", "Pinned app: Settings", "Display: 1280x720", "Touch calibration", "Backlight: PWM on GPIO 18",
+            ["Night mode: night", "Brightness by day: 100 %", "Brightness by night: 50 %", "Layout: Race", "Colours: Race", "Pinned app: Settings", "Display: 1280x720", "Touch calibration",
+             "Units: Metric", "Speed: km/h", "Distance: km", "Temperature: °C", "Pressure: bar", "Fuel economy: L/100 km", "Altitude: m", "Coordinates: Decimal degrees", "Backlight: PWM on GPIO 18",
              "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources",
              "Pair phone", "Wireless: off", "After unplugging: reconnect wirelessly", "Video: 1080p", "DPI: 200", "Android Auto layout: strip",
              "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages",
              "Devices", "Sensors and tyres", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera",
-             "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Restart", "Power off", "Software update", "Time zone: UTC", "Diagnostics", "About", "Save a support bundle"]
+             "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Restart", "Power off", "Software update", "Time zone: UTC", "Clock: 24 hour", "Date: Day, month", "Diagnostics", "About", "Save a support bundle"]
         );
     }
 
@@ -5206,6 +5242,30 @@ mod tests {
                 assert!(h <= 412.0 - 72.0, "{name}: {h} px");
             }
         }
+    }
+
+    /// Units: the preset and every unit pick their change; a row shows the unit in force (the clock the layout's until
+    /// chosen); the alerts show, and step, in the unit chosen while they are stored metric.
+    #[test]
+    fn units_rows_pick_show_and_step() {
+        let mut v = View::default();
+        assert_eq!(pick(&v, ButtonId::UnitPreset, 2), Some(SettingChange::UnitPreset("us".into())));
+        assert_eq!(pick(&v, ButtonId::UnitSpeed, 1), Some(SettingChange::Unit("speed", "mph".into())));
+        assert_eq!(pick(&v, ButtonId::UnitCoords, 1), Some(SettingChange::Unit("coordinates", "dms".into())));
+        assert_eq!(change(&v, ButtonId::UnitDate, 1), Some(SettingChange::Unit("date", "mdy".into())));
+        assert_eq!(setting_row(&v, ButtonId::UnitTime).text, "Clock: 12 hour");
+        v.settings.core = "race".into();
+        assert_eq!(setting_row(&v, ButtonId::UnitTime).text, "Clock: 24 hour", "the layout's clock until one is chosen");
+        v.settings.units.set_preset("us");
+        assert_eq!(setting_row(&v, ButtonId::UnitPreset).text, "Units: US");
+        assert_eq!(setting_row(&v, ButtonId::UnitPreset).note, "39 mph · 75 °F · 32 psi · 12:54 PM", "the live preview");
+        assert_eq!((setting_row(&v, ButtonId::AlertCoolant).text.as_str(), setting_row(&v, ButtonId::AlertCoolant).note.as_str()), ("Coolant alert: 221 °F", "the takeover from 13 °F more"));
+        assert_eq!(setting_row(&v, ButtonId::AlertTyre).text, "Tyre alert: below 27.6 psi");
+        assert_eq!(v.settings.drive.coolant_c, 105, "stored metric");
+        assert_eq!(change(&v, ButtonId::AlertCoolant, 1), Some(SettingChange::Drive(DriveChange::CoolantStep(1))));
+        assert_eq!(change(&v, ButtonId::AlertTyre, 1), Some(SettingChange::Drive(DriveChange::TyreStep(3))), "a psi step is 3 kPa from 190");
+        let row = control(&v, ButtonId::UnitSpeed);
+        assert_eq!((row.text.as_str(), row.value.as_str(), row.kind), ("Speed", "mph", Ctl::Sheet as i32));
     }
 
     /// Settings' controls: each choice picked is the change that gets there; a sheet's row shows its choice now.
@@ -5402,7 +5462,7 @@ mod tests {
         ui.set_metadata(&NavUpdate { status: Some(1), state: Some(state), position: Some(position), ..Default::default() }, &MediaUpdate::default());
         let live = ui.app.global::<Live>();
         let shown = (live.get_nav_active(), live.get_nav_distance(), live.get_nav_road(), live.get_nav_destination(), live.get_nav_eta());
-        assert_eq!(shown, (true, "300 m".into(), "MG Road".into(), "Home".into(), "10:42".into()));
+        assert_eq!(shown, (true, "320 m".into(), "MG Road".into(), "Home".into(), "10:42".into()));
         assert!(live.get_nav_icon().size().width > 0, "the turn's icon");
         // Round 2 (F): then, the lanes and what remains.
         let state = RouteState { maneuver: Some(8), road: Some("MG Road".into()), then_maneuver: Some(39), then_road: Some("Home".into()), lanes: vec![aa_channels::Lane { shapes: vec![1], highlighted: true }; 3], ..Default::default() };

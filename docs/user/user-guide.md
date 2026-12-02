@@ -303,13 +303,13 @@ Software update. Tap a tile for its group: its sections down the left, one secti
 
 | Group | Sections and their controls |
 |---|---|
-| Display & Home | **Brightness & night**: Night mode (Auto, Day, Night), brightness by day and by night · **Theme**: layout and colour scheme (see Themes) · **Home screen**: pinned app · **Display & touch**: display mode (asks "Keep this display mode?" for 10 s), touch calibration · **Advanced**: backlight (software dim or PWM on GPIO 18) |
+| Display & Home | **Brightness & night**: Night mode (Auto, Day, Night), brightness by day and by night · **Theme**: layout and colour scheme (see Themes) · **Screen**: pinned app, display mode (asks "Keep this display mode?" for 10 s), touch calibration · **Units** and **More units**: see Units below · **Advanced**: backlight (software dim or PWM on GPIO 18) |
 | Sound | **Volume**: volume, the External DSP's start-up and highest volume · **Output and microphone**: output card, microphone card, External DSP profile · **Sound processing**: on or off, Equaliser, Speakers, Loudness · **Music sources** |
 | Phone & Android Auto | **Phones**: Pair phone, and a card for each paired phone (Connect or Open, Music on or off, Forget) · **Wireless**: wireless Android Auto, after unplugging · **Android Auto display**: video quality, text size (DPI), layout |
 | Connections | **Wi-Fi internet**: on or off, Network, Wi-Fi country · **Hotspot**: when its password changes · **Mesh radio**: share my position, Messages |
 | Vehicle | **Devices and sensors**: Devices, sensors and tyres · **Controls** · **Drive displays**: demo drive, test alert · **Drive alerts**: coolant, battery and tyre levels · **Reverse camera** |
 | Power | **After the ignition**: grace period (0:30, 1:00, 2:00, 5:00 or 15:00), then power off or stay on dimmed (low voltage always powers off), bench mode (resets at boot) · **Restart or power off** |
-| System | **Software update** · **Date and time**: time zone · **Diagnostics** · **About**: About, save a support bundle |
+| System | **Software update** · **Date and time**: time zone, clock (12 or 24 hour), date order · **Diagnostics** · **About**: About, save a support bundle |
 
 The controls: a **switch** for on or off; **segments** for two or three choices; a **slider** with − and + for a number
 (tap either side of the knob for a step); **chips** for the grace period; and for a longer list (video quality, layout,
@@ -326,6 +326,39 @@ Back closes a sheet, then goes up a level, then out of Settings.
 The status bar's time shows "?" until a phone, the network, an RTC or you have set the clock. **Diagnostics** shows boot
 times, temperature, throttling, links and the log's tail. **About** shows version, build, image kind and slot, kernel,
 board, storage, uptime, **Check for update** and **Save a support bundle**.
+
+### Units
+
+Settings › Display & Home › **Units** chooses the unit of every value OneAuto shows. A segmented **Metric / UK / US**
+preset sets them all at once, with a live preview line under it ("62 km/h · 24 °C · 2.2 bar · 12:54 PM"); under it
+(and in **More units**) each unit has its own row and sheet. Picking one unit yourself makes the preset **Custom**.
+
+| Setting | Choices |
+|---|---|
+| Speed | km/h, mph |
+| Distance | km, mi (short distances in m, or ft) |
+| Temperature | °C, °F |
+| Pressure | bar, psi, kPa |
+| Fuel economy | L/100 km, km/L, MPG (US), MPG (UK) |
+| Clock (Date and time) | 12 hour, 24 hour |
+| Date (Date and time) | day then month, month then day |
+| Altitude | m, ft |
+| Coordinates | decimal degrees, degrees-minutes-seconds |
+
+The presets: **Metric** is km/h, km, °C, bar, L/100 km, m, day-month, and the clock the layout has always had (24 hour
+in Race, else 12 hour). **UK** is mph, mi, °C, psi, MPG (UK), 12 hour, day-month. **US** is mph, mi, °F, psi, MPG (US),
+12 hour, month-day, ft.
+
+What changes: the Drive pages and their gauges, the Vehicle page, the Devices pages, the Map (speed, scale bar, altitude,
+coordinates, and the distance to a place or a radio target), the next turn from the phone when it sends metres, the
+status bar's clock and date, the mesh nodes' distances, the alerts' texts, the Diagnostics temperature, and the Drive
+alert levels in Settings, which you step in the unit shown. **What stays**: battery volts, percentages, radio
+frequencies, g-force, angles, lap times and storage sizes. The levels, the saved settings, the logs and the CAN and OBD
+data are always stored in metric, so changing units never changes what an alert means. **Android Auto's own picture** (its
+map, its speed and distances) uses the phone's units, set in Android Auto on the phone, not here.
+
+An earlier tyre-pressure choice (Devices › Tyre sensors) is now this Pressure setting, and the clock still follows the
+layout until you choose 12 or 24 hour, so nothing changes on a car until you choose.
 
 Verified on hardware: yes (the earlier Settings by category). This Settings, its groups and controls: no.
 

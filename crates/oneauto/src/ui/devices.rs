@@ -369,6 +369,7 @@ fn level(i: &Info, c: Chan, high: bool) -> String {
 fn panel(k: usize, i: &Info, s: &Settings) -> (Vec<Row>, String, &'static str) {
     let (id, name, _) = KINDS[k];
     let d = &s.drive;
+    let u = s.units();
     let (st, why) = state(i, s, id);
     let note = format!("{name}: {}. {why}", st.words());
     let mut rows = Vec::new();
@@ -393,7 +394,7 @@ fn panel(k: usize, i: &Info, s: &Settings) -> (Vec<Row>, String, &'static str) {
             if let Some(f) = v(Chan::FuelPct) {
                 rows.push(info(format!("Fuel level (from the car): {f:.0} %"), ""));
             }
-            rows.push(info(format!("Fuel left: {}", v(Chan::FuelLeftL).map_or("press Fill-up at the next full tank".into(), |l| format!("{l:.0} L (estimate)"))), ""));
+            rows.push(info(format!("Fuel left: {}", v(Chan::FuelLeftL).map_or("press Fill-up at the next full tank".into(), |l| format!("{} (estimate)", u.fmt_fuel(l)))), ""));
             rows.push(row(format!("Tank: {} L", d.tank_l), "Change", Go::Set(SettingChange::Drive(DriveChange::TankStep(1)))));
             rows.push(row("Fill-up: the tank is full now", "", Go::Set(SettingChange::Drive(DriveChange::FillUp(i.trip_fuel_l)))));
             rows.extend(super::vehnet::gear_rows(i, s)); // vehnet 7
@@ -417,7 +418,7 @@ fn panel(k: usize, i: &Info, s: &Settings) -> (Vec<Row>, String, &'static str) {
             };
             rows.push(info(format!("Sky: {fix}, {} satellites in use", v(Chan::Sats).map_or("no".into(), |n| format!("{n:.0}"))), ""));
             if let (Some(la), Some(lo)) = (v(Chan::Lat), v(Chan::Lon)) {
-                rows.push(info(format!("Position {la:.5}, {lo:.5}; {} km/h", v(Chan::PosSpeed).map_or("–".into(), |x| format!("{x:.0}"))), ""));
+                rows.push(info(format!("Position {}; {}", u.fmt_coords(la, lo), v(Chan::PosSpeed).map_or("– ".to_string() + u.speed_unit(), |x| u.fmt_speed(x))), ""));
             }
             rows.push(info(format!("Clock: set from {}", if i.clock.is_empty() { "nothing yet" } else { &i.clock }), "GNSS sets it from the first good fix"));
             rows.push(info("A USB receiver works in any port; a module on UART5 (pins 32, 33) is turned on when added", ""));
@@ -430,7 +431,7 @@ fn panel(k: usize, i: &Info, s: &Settings) -> (Vec<Row>, String, &'static str) {
                     Some("outside") => "cabin",
                     _ => "",
                 };
-                rows.push(row(format!("{pid}: {c:.1} °C"), named, Go::Set(SettingChange::Drive(DriveChange::Probe(pid.clone(), next.into())))));
+                rows.push(row(format!("{pid}: {:.1} {}", u.temp(*c), u.temp_unit()), named, Go::Set(SettingChange::Drive(DriveChange::Probe(pid.clone(), next.into())))));
             }
             if i.probes.is_empty() {
                 rows.push(info("No probe heard yet", ""));
@@ -446,8 +447,8 @@ fn panel(k: usize, i: &Info, s: &Settings) -> (Vec<Row>, String, &'static str) {
                     Some(n) => DriveChange::Tyre(n + 1, tid.clone()),
                     None => DriveChange::Tyre(0, tid.clone()),
                 };
-                let temp = c.map_or(String::new(), |c| format!(", {c:.0} °C"));
-                rows.push(row(format!("{proto} {short}: {}{temp}, {ago} s ago", pressure(*kpa, &d.tyre_unit)), at.map_or("Tap: a corner", |n| CORNERS[n]), Go::Set(SettingChange::Drive(go))));
+                let temp = c.map_or(String::new(), |c| format!(", {}", u.fmt_temp(c)));
+                rows.push(row(format!("{proto} {short}: {}{temp}, {ago} s ago", u.fmt_press(*kpa)), at.map_or("Tap: a corner", |n| CORNERS[n]), Go::Set(SettingChange::Drive(go))));
             }
             if i.heard.is_empty() {
                 rows.push(info("No tyre sensor heard yet: they send when the wheels turn, or every few minutes", ""));
@@ -466,10 +467,11 @@ fn panel(k: usize, i: &Info, s: &Settings) -> (Vec<Row>, String, &'static str) {
             ));
             rows.push(row(format!("Radio simulator: {}", if i.radio_sim { "on" } else { "off" }), "Change", Go::Ui(Box::new(super::UiAction::Radio(crate::radio::RadioCmd::Sim(!i.radio_sim))))));
             rows.push(row("Radio spectrum and calibration", "Open", Go::Ui(Box::new(super::UiAction::OpenRadioTools(98_300_000)))));
-            rows.push(row(format!("Units: {}", d.tyre_unit), "Change", Go::Set(SettingChange::Drive(DriveChange::TyreUnit(1)))));
+            let next = crate::units::Press::KEYS[(crate::units::Press::KEYS.iter().position(|&k| k == u.press.key()).unwrap_or(0) + 1) % crate::units::Press::KEYS.len()];
+            rows.push(row(format!("Units: {}", u.press_unit()), "Change (every pressure)", Go::Set(SettingChange::Unit("pressure", next.into()))));
             rows.push(row(format!("Band: {}", if d.tpms_315 { "315 MHz" } else { "433.92 MHz" }), "Change", Go::Set(SettingChange::Drive(DriveChange::Tpms315(!d.tpms_315)))));
             let up = if d.tyre_low_kpa >= crate::settings::TYRE_LOW_KPA.1 { -((crate::settings::TYRE_LOW_KPA.1 - crate::settings::TYRE_LOW_KPA.0) as i32) } else { 10 };
-            rows.push(row(format!("Warn below: {}", pressure(f64::from(d.tyre_low_kpa), &d.tyre_unit)), "Puncture below 70 %", Go::Set(SettingChange::Drive(DriveChange::TyreStep(up)))));
+            rows.push(row(format!("Warn below: {}", u.fmt_press(f64::from(d.tyre_low_kpa))), "Puncture below 70 %", Go::Set(SettingChange::Drive(DriveChange::TyreStep(up)))));
         }
         "rtc" => {
             rows.push(info(format!("The clock was set from: {}", if i.clock.is_empty() { "nothing yet" } else { &i.clock }), ""));
@@ -506,7 +508,7 @@ fn panel(k: usize, i: &Info, s: &Settings) -> (Vec<Row>, String, &'static str) {
         "camera" => rows.extend(camera_rows(s, d)),
         "adc" => {
             for (n, a) in d.analog.iter().enumerate().take(4) {
-                rows.extend(analog_rows(n, a, i.volts[n]));
+                rows.extend(analog_rows(n, a, i.volts[n], u));
             }
         }
         "can" | "sensorbus" | "canbox" => rows.extend(super::vehnet::panel(id, i, s)),
@@ -592,9 +594,12 @@ fn camera_rows(s: &Settings, d: &crate::settings::DriveSettings) -> Vec<Row> {
     rows
 }
 
-fn analog_rows(n: usize, a: &Analog, volts: Option<f64>) -> Vec<Row> {
+fn analog_rows(n: usize, a: &Analog, volts: Option<f64>, u: crate::units::Units) -> Vec<Row> {
     let set = |c| Go::Set(SettingChange::Drive(c));
-    let now = volts.map_or("no reading".into(), |v| format!("{v:.3} V = {:.2} {}", a.value(v), a.unit));
+    let now = volts.map_or("no reading".into(), |v| {
+        let (shown, unit, _) = u.localise(&a.unit, a.value(v), 2);
+        format!("{v:.3} V = {shown:.2} {unit}")
+    });
     let mut rows = vec![
         info(format!("A{n}: {now}"), if a.name.is_empty() { "Not shown" } else { "On the Drive tiles" }),
         row(format!("A{n} name: {}", if a.name.is_empty() { "none" } else { &a.name }), "Change", set(DriveChange::AnalogName(n, 1))),
@@ -605,15 +610,6 @@ fn analog_rows(n: usize, a: &Analog, volts: Option<f64>) -> Vec<Row> {
         rows.push(row(format!("A{n}: make this reading zero (offset {:.3} V)", a.zero_v), "", set(DriveChange::AnalogZero(n, v))));
     }
     rows
-}
-
-/// A pressure in the maintainer's unit.
-pub fn pressure(kpa: f64, unit: &str) -> String {
-    match unit {
-        "psi" => format!("{:.1} psi", kpa / 6.894_757),
-        "bar" => format!("{:.2} bar", kpa / 100.0),
-        _ => format!("{kpa:.0} kPa"),
-    }
 }
 
 #[cfg(test)]

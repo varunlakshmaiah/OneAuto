@@ -382,7 +382,7 @@ pub fn snapshot(src: &DiagSources) -> Diag {
         mode: format!("display: {}", or_na(&video.mode)),
         audio: Some(crate::audio::out::status_line()).filter(|l| !l.is_empty()).unwrap_or_else(|| "audio: n/a".into()),
         g2: format!("G2: {}", or_na(&video.last_minute)),
-        temp: health.temp_c.map_or("temp: n/a".into(), |t| format!("temp: {t:.1} C")),
+        temp: health.temp_c.map_or("temp: n/a".into(), |t| { let u = crate::units::cur(); format!("temp: {:.1} {}", u.temp(f64::from(t)), u.temp_unit().trim_start_matches('°')) }),
         throttled: health.throttled.clone(),
         health: health.lines(),
         power: src.power.get().line,
