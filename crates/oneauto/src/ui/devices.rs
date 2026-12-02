@@ -562,11 +562,15 @@ fn screen_rows(s: &Settings, i: &Info) -> Vec<Row> {
         rows.push(row("Remove the touch calibration", "The panel as it reports itself", set(Change::TouchCal(Vec::new()))));
     }
     use oneauto_screen::NightBy;
-    rows.push(row(format!("Night brightness: {}", c.night_by.words()), "Off, by hours or by sun", set(Change::NightByNext)));
+    // The three modes as choices, the one in use marked (as the camera's list does): Devices rows have no segments.
+    for (by, name) in [(NightBy::Off, "Off"), (NightBy::Hours, "By hours"), (NightBy::Sun, "By sun")] {
+        rows.push(row(format!("Night brightness: {name}"), if c.night_by == by { "In use" } else { "" }, set(Change::NightBy(by))));
+    }
     if c.night_by != NightBy::Off {
-        let note = if c.night_by == NightBy::Sun { "Tap: an hour later (used where the sun is not known)" } else { "Tap: an hour later" };
-        rows.push(row(format!("Night from {:02}:00", c.night_from_h), note, set(Change::NightFromStep(1))));
-        rows.push(row(format!("Day from {:02}:00", c.night_to_h), note, set(Change::NightToStep(1))));
+        let sun = c.night_by == NightBy::Sun;
+        let (night, day, note) = if sun { ("Fallback night", "Fallback day", "Tap: an hour later (used where the sun is not known)") } else { ("Night", "Day", "Tap: an hour later") };
+        rows.push(row(format!("{night} from {:02}:00", c.night_from_h), note, set(Change::NightFromStep(1))));
+        rows.push(row(format!("{day} from {:02}:00", c.night_to_h), note, set(Change::NightToStep(1))));
     }
     if c.night_by == NightBy::Sun {
         let u = s.units();
@@ -643,6 +647,21 @@ mod tests {
 
     fn found(i: &mut Info, s: &str, f: bool, t: &str) {
         i.found.push((s.into(), f, t.into()));
+    }
+
+    #[test]
+    fn night_modes_are_three_choices_and_the_hours_are_fallbacks_by_sun() {
+        let mut s = Settings::default();
+        let texts = |s: &Settings| screen_rows(s, &Info::default()).into_iter().map(|r| (r.text, r.note)).collect::<Vec<_>>();
+        let has = |t: &[(String, String)], text: &str| t.iter().any(|r| r.0.starts_with(text));
+        let t = texts(&s);
+        assert!(t.contains(&("Night brightness: Off".into(), "In use".into())) && has(&t, "Night brightness: By sun") && !has(&t, "Night from"));
+        s.screen.night_by = oneauto_screen::NightBy::Sun;
+        let t = texts(&s);
+        assert!(t.contains(&("Night brightness: By sun".into(), "In use".into())));
+        assert!(has(&t, "Fallback night from") && has(&t, "Fallback day from") && !has(&t, "Night from"));
+        s.screen.night_by = oneauto_screen::NightBy::Hours;
+        assert!(has(&texts(&s), "Night from"));
     }
 
     #[test]

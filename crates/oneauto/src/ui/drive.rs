@@ -25,7 +25,7 @@ pub fn controls(view: usize) -> Vec<ButtonId> {
     let own: &[ButtonId] = match view {
         3 => &[ButtonId::ReadCodes, ButtonId::ClearCodes],
         4 => &[ButtonId::LapMark],
-        7 => &[ButtonId::DragArm],
+        7 => &[ButtonId::DragArm, ButtonId::DragClear],
         6 => &[ButtonId::ImuCal, ButtonId::ImuAxis, ButtonId::Devices, ButtonId::TyreFl, ButtonId::TyreFr, ButtonId::TyreRl, ButtonId::TyreRr],
         _ => &[],
     };
@@ -528,7 +528,7 @@ mod tests {
         let heard = vec!["a".to_string(), "b".to_string()];
         assert_eq!((next_tyre("", &heard), next_tyre("a", &heard), next_tyre("b", &heard), next_tyre("x", &[])), ("a".into(), "b".into(), String::new(), String::new()));
         assert_eq!(controls(4), [ButtonId::LapMark, ButtonId::DrivePrev, ButtonId::DriveNext]);
-        assert_eq!(controls(7), [ButtonId::DragArm, ButtonId::DrivePrev, ButtonId::DriveNext]);
+        assert_eq!(controls(7), [ButtonId::DragArm, ButtonId::DragClear, ButtonId::DrivePrev, ButtonId::DriveNext]);
     }
 
     #[test]

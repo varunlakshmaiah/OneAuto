@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.16.0 — unreleased
+
+- **Boot, software only:** `oneauto-dev-perms` sets the device owners with one `chgrp` and one `chmod` instead of a pair per node (about 50 fewer process starts before the first frame; saving is an estimate until the image is timed). The other levers looked at are in `docs/dev/boot-times.md`.
+- **Drag runs:** a **Clear results** button under the list, with a second press to confirm.
+- **Night brightness:** Settings › Devices › Display and touch lists Off, By hours and By sun as three choices; with By sun the hour rows are labelled as fallbacks.
+
 ## v0.15.0 — 2 December 2026
 
 Aircraft and ship decoders in the image, drag runs, and night mode by the sun.

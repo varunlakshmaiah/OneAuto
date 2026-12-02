@@ -1212,7 +1212,7 @@ export component DrivePage inherits Rectangle {
             width: parent.width - self.x;
             height: parent.height;
             property <length> p: 12px * Theme.u;
-            property <length> row-h: (self.height - 2 * self.p - Theme.t-xs * 1.6) / 7;
+            property <length> row-h: (self.height - 2 * self.p - Theme.t-xs * 1.6 - Theme.tap) / 7;
             Label {
                 x: parent.p;
                 y: 8px * Theme.u;
@@ -1247,6 +1247,17 @@ export component DrivePage inherits Rectangle {
                     vertical-alignment: center;
                     overflow: elide;
                 }
+            }
+            // Two presses, as Clear codes: the first asks, the second (after the guard) clears.
+            Btn {
+                x: parent.p;
+                y: parent.height - Theme.tap - 8px * Theme.u;
+                width: parent.width - 2 * parent.p;
+                height: Theme.tap;
+                label: root.clear-armed ? "Press again to clear" : "Clear results";
+                primary: root.clear-armed;
+                focused: root.focused == ButtonId.drag-clear;
+                clicked => { root.clicked(ButtonId.drag-clear); }
             }
         }
     }

@@ -151,7 +151,8 @@ the four tyres, the trip), **Touring**, **Engine** (only what this diesel report
   speed (OBD-II or CAN), else the GNSS's. A rolling start is not timed, a creep under 10 km/h re-arms it, and a lost or
   switched speed signal, a stop mid-run or a simulated speed (demo, simulated adapter) voids the run. Times show to
   0.01 s with the speed at the line; the last 50 runs are kept (the best times are never dropped) and the newest seven
-  are listed. They are on Internal storage and are not exported.
+  are listed. They are on Internal storage and are not exported. **Clear results** (under the list) forgets them all:
+  press it twice, as with Clear codes (the second press within five seconds clears; the button says "Press again to clear").
 - **What a tile shows:** a value that is current is bright. A value older than its own timeout is **dimmed** with its
   age (stale). A value never seen, or five timeouts old, is **absent**: its tile collapses or a substitute takes its
   place with the reason. An absent signal is never shown as zero.
@@ -188,9 +189,9 @@ and touch, CAN interfaces, Sensor bus nodes, Canbox (steering keys, doors), Mesh
   example `can1`), on the card's boot partition from a computer; the screen can't do it (`docs/design/sensor-bus.md`). A sensor
   node's values reach the Drive tiles only once you pick their channel on its row.
 - **Display and touch:** a panel's mode, and touch calibration (four crosses) if touches land in the wrong place.
-  **Night brightness** there is Off, By hours (night from one hour to another) or By sun (sunset to sunrise at the last position
+  **Night brightness** there is a list of three choices, Off, By hours (night from one hour to another) or By sun (sunset to sunrise at the last position
   the GPS gave, kept across restarts, with today's two times shown in your 12 or 24 hour clock). Without a position, or
-  where the sun does not set or rise that day, the hours are used. A file from before 0.15.0 with the old clock switch on
+  where the sun does not set or rise that day, the hours are used (with By sun they are labelled Fallback night from and Fallback day from). A file from before 0.15.0 with the old clock switch on
   becomes By hours.
 - **HDMI display control:** for an HDMI monitor that takes commands over its cable. Detect asks the monitor and says
   *Not supported*, *DDC/CI brightness*, *CEC power*, or both. Add it (it is never added by *Add all found*, because it

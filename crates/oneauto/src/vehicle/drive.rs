@@ -80,6 +80,8 @@ pub enum DriveCmd {
     MarkLap,
     /// Track day's standing-start timer: arm it, or cancel what is armed or running.
     DragArm,
+    /// Drag runs: forget every saved result (the UI asks twice first).
+    DragClear,
     /// The takeover's Acknowledge.
     Ack,
     /// Settings' "Test alert": the tier 2 block, then the takeover, then (acknowledged) the strip.
@@ -659,6 +661,12 @@ impl Drive {
             }
             DriveCmd::DragArm if self.drag.active() => self.drag.cancel(),
             DriveCmd::DragArm => self.drag.arm(super::drag::target_kph(crate::units::cur().speed == crate::units::Speed::Mph)),
+            DriveCmd::DragClear => {
+                self.drag_log.run.clear();
+                if let Some(p) = &self.drag_path {
+                    let _ = self.drag_log.save(p);
+                }
+            }
             DriveCmd::Ack => self.alerts.ack(now),
             DriveCmd::TestAlert => self.alerts.test(now),
             DriveCmd::Calibrate => self.cal = Cal::Level { since: now, sum: [0.0; 3], n: 0 },
@@ -1087,5 +1095,14 @@ mod drag_tests {
         d.cmd(DriveCmd::DragArm, t0, &DriveSettings::default());
         d.cmd(DriveCmd::DragArm, t0, &DriveSettings::default());
         assert_eq!(d.drag.phase, Phase::Idle);
+        // Clear results forgets the saved runs, in memory and in the file.
+        let dir = std::env::temp_dir().join(format!("oneauto-drag-clear-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let p = dir.join("drag-runs.toml");
+        d.drag_path = Some(p.clone());
+        d.cmd(DriveCmd::DragClear, t0, &DriveSettings::default());
+        assert!(d.drag_log.run.is_empty());
+        assert!(crate::vehicle::drag::Log::load(&p).run.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
