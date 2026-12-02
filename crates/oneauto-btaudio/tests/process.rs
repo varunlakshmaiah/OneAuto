@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! M5 (security review 0.12.0): the real `oneauto-btaudio` process. OneAuto's side hands it a transport socket (a
 //! SEQPACKET pair standing in for BlueZ's L2CAP one) with the header; the phone's side sends SBC in RTP as a phone does;
 //! PCM comes back on the connection. Killed with SIGKILL, the connection ends: OneAuto's stream sees the end.

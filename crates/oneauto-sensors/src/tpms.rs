@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Tyre pressure from aftermarket 433 MHz TPMS sensors, heard by an RTL-SDR (the maintainer's RTL-SDR Blog V4) through
 //! `rtl_433 -F json`. Its output is untrusted (anyone can transmit on 433 MHz): a line is at most `MAX` bytes, only
 //! TPMS records with an id and a pressure pass, and values outside a tyre's range are dropped. Which id is which

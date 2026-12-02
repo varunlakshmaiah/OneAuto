@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! S-H2: the OBD broker. The adapter (a USB serial port or a Bluetooth RFCOMM link) is held by `oneauto-obd`, a small
 //! process of its own uid (`obd`), which alone owns the ttyUSB and ttyACM nodes; OneAuto reaches the car only through
 //! it, over one Unix socket, with a closed set of requests:

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The display's pure parts: mode choice, video placement and touch mapping, and the values the
 //! display thread shares.
 

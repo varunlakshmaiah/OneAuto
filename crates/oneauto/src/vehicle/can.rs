@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! vehnet: OneAuto's side of the vehicle networks (load tier 3: nothing here runs before ui-up, and only once a CAN
 //! interface, the canbox or the simulator is added). The devices are `oneauto-can`'s (its own uid, which root starts
 //! on request `c`, after bringing each interface up from OneAuto's `can` file: a car's listen-only); here, only its

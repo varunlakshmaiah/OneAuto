@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Screen brightness (tier 2): the day and night levels, dimmed in the grace period, to one output behind a trait.
 //! The software dim always works: a black overlay with alpha over everything on the UI plane, which the HVS blends
 //! over the video plane, so it dims Android Auto's video too. PWM on GPIO 18 drives a backlight input through the

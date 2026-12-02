@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Task 23, the pure parts (R156): tags through lofty, the per-volume index on the data partition and the incremental scan.
 
 use std::ffi::OsStr;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The narrow line protocol between `oneauto-can` and OneAuto, one line each way at a time, at most `LINE` bytes.
 //! The car's frames never cross it raw: only decoded channels, the interfaces' counters, the sensor bus's nodes and
 //! values, the canbox's keys, and (only while the sniffer is open) one summary row an identifier.

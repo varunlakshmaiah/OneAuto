@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! OneAuto's audio DSP, a stage between the mixer and the device: a 10-band parametric EQ with presets, per-channel
 //! gain, delay (time alignment) and LR4 crossovers, loudness tied to the volume, and a limiter. It works on the
 //! mixer's own format, interleaved i32 at 32-bit scale, in f64.

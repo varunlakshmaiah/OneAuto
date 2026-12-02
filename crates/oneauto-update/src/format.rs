@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The update file (docs/design/ota-design.md §5): a signed text manifest, then the files it lists, back to back.
 //!
 //! | bytes | field |

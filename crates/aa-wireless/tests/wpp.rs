@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! WPP on the RFCOMM link (docs/protocol/wireless.md section 4, R117).
 use std::sync::{Mutex, Once};
 use std::time::{Duration, Instant};

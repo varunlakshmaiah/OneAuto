@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! OneAuto's own protobuf definitions, written from `docs/protocol/transport-and-session.md`, `docs/protocol/input-audio-and-focus.md` and `docs/protocol/sensors-navigation-and-media.md`.
 
 pub mod pb {

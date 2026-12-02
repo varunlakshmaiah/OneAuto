@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The Pi's hardware watchdog (bcm2835-wdt, `/dev/watchdog`), fed by OneAuto itself, and only while its session,
 //! display and audio loops come round. Tier 2: opened after the first frame.
 //!

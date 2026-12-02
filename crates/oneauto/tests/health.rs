@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The crash-loop guard end to end, in a test binary of its own, since it puts the whole process in safe mode.
 
 use std::path::Path;

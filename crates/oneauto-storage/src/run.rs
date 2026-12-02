@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The helper's two commands over the Disk and Sys seams, so the tests run them on files.
 //! `internal` (R146): the card's p4, once per boot. `hotplug` (R147): mdev's USB `sd*` events.
 use std::collections::HashMap;

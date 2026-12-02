@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Session selection (R123): USB first each round, a TCP phone otherwise; a phone on the cable
 //! ends a TCP session; one TCP phone at a time; the listener only on the address it is given.
 

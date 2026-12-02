@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The real dongle: an RTL2832U stick (0bda:2838, the RTL-SDR Blog V4 and V4L among them) found on USB through sysfs,
 //! and the worker programs started as children with their stdout piped to us. The children inherit this process's
 //! uid, its no-new-privileges and its system-call filter (no network socket).

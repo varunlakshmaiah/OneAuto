@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Runs every shell suite, then shellcheck on every script, in the Trixie image (ruling R11).
 # Usage: tools/ci-shell.sh
 set -euo pipefail

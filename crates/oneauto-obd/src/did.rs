@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! vehnet 6: manufacturer values by identifier (UDS service 0x22, ReadDataByIdentifier), from a table the maintainer fills:
 //! one line a value, `<DID> | <name> | <formula> | <unit> | <channel>`, for example
 //! `F40C | Engine speed | (A*256+B)/4 | rpm | engine.rpm`. The formula is arithmetic (+ - * / and brackets) over the

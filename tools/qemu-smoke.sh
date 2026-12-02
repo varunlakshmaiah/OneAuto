@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The QEMU raspi4b smoke test of the Buildroot image (plan Task 5, research §6.1–6.3). It boots copies of
 # OUT/images/sdcard.img, never the image itself, with the kernel, DTB and cmdline.txt from the copy's p1. Each boot:
 # "Run /sbin/init", "oneauto started" within 120 s, the no-display line, one start in the 30 s after it

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The phone's album art (round 2): PNG or JPEG from Android Auto's media metadata, decoded on demand (tier 3: nothing
 //! before the first art arrives), off the session and UI threads, with bounded input, size and memory.
 

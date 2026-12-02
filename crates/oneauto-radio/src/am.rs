@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The narrow receiver: AM broadcast (medium and short wave) from 240 kS/s of 8-bit I/Q, in process, f32, its buffers
 //! made once: 48 kHz audio out (the same on both channels).
 //!

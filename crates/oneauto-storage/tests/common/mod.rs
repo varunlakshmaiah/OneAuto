@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Fixtures shared by the storage tests.
 #![allow(dead_code)]
 

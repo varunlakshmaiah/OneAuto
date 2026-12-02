@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Linux SocketCAN raw sockets through libc: an interface by name, its frames and its error frames.
 //!
 //! The car's buses are listen-only twice over. Root brings a car interface up with `listen-only on` (the controller

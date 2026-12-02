@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The fake `org.bluez` on a private dbus-daemon, and the rig the BlueZ tests drive OneAuto through.
 #![allow(dead_code, unused_imports)] // each test binary uses its own part
 

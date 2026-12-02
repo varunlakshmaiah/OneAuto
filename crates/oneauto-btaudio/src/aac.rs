@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! AAC for Bluetooth music (O-3, RB15): the phone's MPEG-4 LATM frames (A2DP 1.3 4.5.4: one `AudioMuxElement` with
 //! its configuration in band, per packet) through GStreamer's FFmpeg AAC decoder, `avdec_aac_latm`, which the image
 //! already has for local music (gst-libav, FFmpeg's LGPL `aac_latm` decoder). Each element goes in with a LOAS header

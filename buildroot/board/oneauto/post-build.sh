@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Buildroot post-build script ($1 = target dir; $2 = "dev" in the dev image, BR2_ROOTFS_POST_SCRIPT_ARGS) (R73).
 set -eu
 board=$(dirname "$0")

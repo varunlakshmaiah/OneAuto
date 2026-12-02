@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Bluetooth music in OneAuto (O-3): the A2DP stream's feed goes to the mixer, which plays it as music, and the media
 //! thread's view of it (`BtSource`): the wireless side's, or the simulated phone's (`SimMusic`, `ONEAUTO_BT_SIM=1`).
 //! Tier 3: nothing here runs until a phone streams (or the simulator is asked for).

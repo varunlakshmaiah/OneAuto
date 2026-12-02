@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! TcpLink over loopback (R122): the same read-timeout semantics as UsbLink.
 
 use std::io::{Read, Write};

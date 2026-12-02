@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! O-14: Settings › Vehicle › Controls: keys learnt per device for any action, and what a long press of Select does.
 //! Saved on the data partition through the safe-file helper (`data::write_atomic`), read at the first key or the first
 //! look at the page (tier 1, after the first frame: the input threads wait for it). A device is known by its name, so

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The wall clock on a Pi with no clock chip (tier 2: nothing here runs before the first frame; docs/design/power-clock.md).
 //!
 //! Root owns the kernel clock: after ui-up, `oneauto-power` sets it from the data partition's saved time (forward only), then from an

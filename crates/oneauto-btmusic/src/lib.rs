@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Bluetooth music (the maintainer's O-3: a phone or tablet without Android Auto plays as a Bluetooth audio device).
 //!
 //! - [`sbc`]: A2DP's mandatory codec, decoded in safe Rust (A2DP 1.3, appendix B): no C library parses the phone's bytes.

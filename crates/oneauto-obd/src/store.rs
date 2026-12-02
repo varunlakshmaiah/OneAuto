@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! What is kept on disk: the trip (written atomically: a power cut keeps the old one or the new one), and the CSV
 //! log, only while the user has it on, in a bounded space. Both are on the data partition, whose root is oneauto's, so both go through
 //! oneauto-data: nothing an earlier boot planted there (a FIFO, a link, a directory) blocks, is followed or stops a save.

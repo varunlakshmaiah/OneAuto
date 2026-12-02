@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The UI screens, drawn by Slint's software renderer into premultiplied ARGB8888 (no display needed).
 
 use std::path::{Path, PathBuf};

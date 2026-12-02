@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Task 6: sources from mountinfo and sysfs (R144), and the bounded folder browser (R148).
 
 use std::cmp::Ordering;

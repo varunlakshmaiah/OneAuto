@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Tests tools/soak.sh with stubs (f-install): a stand-in ssh that answers like the dev Pi (reboot, true, the first-frame
 # grep, one sample with two OneAuto threads whose CPU grows each sample) and a sleep that only logs. Checks the boots
 # CSV, the samples CSV (memory, temperature in °C, the throttling flags, per-thread CPU deltas) and the summary.

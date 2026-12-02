@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Which display mode to use: the connector's preferred one, at exactly 60 Hz (spec 7.2).
 
 #[derive(Debug, Clone, Copy, PartialEq)]

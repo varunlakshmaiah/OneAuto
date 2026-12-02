@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 use aa_transport::{aoap::*, error::*};
 use std::io::{Error, ErrorKind};
 

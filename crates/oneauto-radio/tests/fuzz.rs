@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The radio's inputs are untrusted (OneAuto's commands as the process reads them, the process's lines as OneAuto
 //! reads them, anyone transmitting): random bytes never panic a parser.
 

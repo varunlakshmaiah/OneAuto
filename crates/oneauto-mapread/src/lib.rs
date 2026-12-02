@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! OneAuto's map reader (tier 3: started when the Map page first finds a map file). The process `oneauto-maps`
 //! (src/bin) is the only one that opens, parses or decodes the offline map's files: PMTiles from any USB drive are
 //! untrusted input (security review M5's pattern, L1), and OneAuto holds the screen, the audio and the phone. It runs

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The HFP hands-free side: the service-level connection (docs/protocol/wireless.md section 2.4) and, from M5b, calls,
 //! codecs, volume and recents (docs/design/bluetooth-calls-and-music.md section 3).
 use std::time::{Duration, Instant};

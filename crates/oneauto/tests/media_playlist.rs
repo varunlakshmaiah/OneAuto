@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Task 30, the pure parts (R161): M3U, M3U8 and PLS from a drive, every entry resolved inside its own source.
 
 use std::fs;

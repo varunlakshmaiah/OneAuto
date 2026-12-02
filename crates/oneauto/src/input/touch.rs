@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! An evdev multi-touch (protocol B) screen's events as gestures (docs/protocol/input-audio-and-focus.md 5.3).
 
 use aa_channels::PointerAction::{self, *};

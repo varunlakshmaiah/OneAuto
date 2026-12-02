@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The map reader's protocol: OneAuto and its map reader (`oneauto-maps`, crates/oneauto-mapread, its own restricted
 //! process) over a Unix stream socket. OneAuto sends a line; the reader answers each with one frame: an 8-byte head
 //! (its kind, three zero bytes, the payload's length, little-endian), then the payload. Nothing here reads a map file:

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The map's layers of moving things: aircraft and vessels (the radio's target cache, f-radio: ADS-B, AIS) and the
 //! mesh messenger's nodes (f-mesh). The contract between them and the map is this file's `Target` and `Layer`: a
 //! source keeps its targets in a `Shared` list (any thread writes it) and the map reads it each frame; `Sim` is a

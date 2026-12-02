@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! f-install: the support bundle (Settings › System › About › "Save a support bundle"): what a problem in the car needs
 //! to be diagnosed without SSH, in one text file: the versions, the health and diagnostics page's text, the devices'
 //! states, the boot times, the settings and the log's tail. Everything goes through `redact` first: no network name,

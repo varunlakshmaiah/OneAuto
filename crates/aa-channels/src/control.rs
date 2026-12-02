@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Control-channel messages the head unit sends unasked.
 
 use aa_proto::ids::MSG_AUDIO_FOCUS_RESPONSE;

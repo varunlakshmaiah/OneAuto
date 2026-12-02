@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! PMTiles v3, read only (github.com/protomaps/PMTiles, spec/v3/spec.md): the 127-byte header, the directories (the
 //! root, then leaves), a tile's bytes. One file, no SQLite. The file is untrusted input (a USB drive): every offset and
 //! length is checked against the file and the section it points into, every size is capped (a directory stored and

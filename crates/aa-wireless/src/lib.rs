@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Wireless Android Auto (docs/protocol/wireless.md): the WPP link that hands the phone the access point,
 //! the HFP link the phone needs before it starts wireless AA and that carries its calls, the calls' SCO audio, and
 //! BlueZ over D-Bus, and Bluetooth music (A2DP sink, AVRCP).

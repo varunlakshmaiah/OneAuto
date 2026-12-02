@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Second-order sections from Robert Bristow-Johnson's Audio EQ Cookbook, the formulas CamillaDSP's biquads use too,
 //! run in transposed direct form II on f64.
 

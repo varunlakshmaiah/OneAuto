@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Exports OneAuto's UI as screenshots for a redesign: Main core, Amber scheme, 1920x1080 and 800x480, drawn by the
 # software renderer in the build image (no hardware), with the render tests' demo data (tests/render.rs, map.rs, camera_ui.rs).
 # 1. Runs the render_* tests, among them render_all_screens_to_png (every Settings group and section and the other

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Decoder checks that run anywhere GStreamer is installed (the Docker image); the hardware ones are in decode_pi.rs.
 
 use gstreamer as gst;

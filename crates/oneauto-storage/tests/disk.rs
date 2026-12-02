@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The helper's I/O (R146, R147) on file-backed disks: the real BlockDisk on a file, and a Sys
 //! stand-in that records each call and runs the real mkfs.exfat (Docker: exfatprogs, dosfstools and
 //! e2fsprogs). Linux only: BlockDisk needs O_DSYNC and fadvise, and the tools are Linux's.

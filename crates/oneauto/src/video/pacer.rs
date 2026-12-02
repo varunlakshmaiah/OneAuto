@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Picks which decoded frame goes on screen at each vblank: a FIFO jitter buffer with depth
 //! control. Frames play in order, one per vblank (held longer for slower content, re-checked at
 //! every vblank so a late frame does not cut the hold short); the buffer starts at `START_DEPTH`

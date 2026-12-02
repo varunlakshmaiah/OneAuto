@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! OneAuto M1: show the splash, wait for a phone, run the Android Auto session over TLS and put
 //! its video on the screen, its audio on the speakers, and the car's mic, touchscreen and mouse to the phone.
 

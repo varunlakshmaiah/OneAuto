@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The helper's state machine: what it has (the radios, the hotspot, wpa_supplicant's events, the lease, the time
 //! check, OneAuto's commands) in, the steps to take out (`Action`), and the status OneAuto shows. Pure: the helper
 //! (src/bin) carries the actions out and feeds the results back, and tests/machine.rs drives it with a fake

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # R103: the dev image's live loop, run on the Mac. Builds OneAuto (or the kernel) in the Buildroot container and puts
 # it on a running dev image over SSH as root, with no re-flash (docs/user/install.md §7). A pushed OneAuto lives in
 # /run/oneauto-dev, a tmpfs, so a reboot goes back to the image's own. A boot file's old copy goes to the Mac

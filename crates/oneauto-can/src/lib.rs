@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! OneAuto's vehicle networks (load tier 3: nothing here runs before ui-up, and only once a CAN interface, the sensor
 //! bus, the canbox or the simulator is added on the Devices page).
 //!

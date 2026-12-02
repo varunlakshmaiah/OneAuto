@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! O-3 sub-feature 2: AAC Bluetooth music through GStreamer (gst-libav's avdec_aac_latm, as in the image). The fixture
 //! (oneauto-btmusic's tests/fixtures/make.sh) is FFmpeg's LOAS/LATM of a 1 kHz tone; each element goes in RTP as a
 //! phone sends it, through the receiver and the restricted helper's decoder into a feed, which must hold the tone.

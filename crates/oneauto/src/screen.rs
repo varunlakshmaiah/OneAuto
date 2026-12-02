@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Small values shared between threads: the display's size, the session's projection, the
 //! mouse cursor and the first commit.
 

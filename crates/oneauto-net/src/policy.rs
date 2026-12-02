@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The radio policy (docs/design/network-design.md §1, N1–N6): which interface the client uses, and whether a network may be
 //! joined now. Wireless Android Auto has priority on the built-in radio, which runs the client and the hotspot on one
 //! channel only: a network the hotspot can't share is not joined while the hotspot is up, a running session's channel

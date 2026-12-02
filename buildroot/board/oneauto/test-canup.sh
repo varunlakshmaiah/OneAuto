@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Tests oneauto-canup (root's CAN bring-up, oneauto-power's c) with stubs: ip, mount and umount (the boot partition is
 # a directory copied in), timeout and setpriv (run the rest), chown, chmod, pidof and mountpoint log their arguments.
 # The script's paths line is rewritten to stand-ins.

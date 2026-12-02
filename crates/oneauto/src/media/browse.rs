@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The folder browser (R148): a source's folders and media files, listed and walked with caps, never
 //! through a link or into a special file, with names made safe to show.
 

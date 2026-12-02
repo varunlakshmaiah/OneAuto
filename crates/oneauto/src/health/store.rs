@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The crash and restart counts on the data partition (`/var/lib/oneauto/health.toml`), written atomically (data::write_atomic: a
 //! power cut leaves the old file or the new one), and the crash-loop guard. Tier 2: read and written only by the
 //! health thread, after the first frame.

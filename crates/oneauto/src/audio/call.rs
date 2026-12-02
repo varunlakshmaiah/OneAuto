@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A Bluetooth call's audio in OneAuto (docs/design/bluetooth-calls-and-music.md 4.4, RB8): the bridge's 16 kHz downlink goes to the
 //! mixer's `Call` stream, and the call takes the mic thread's tap. Tier 3: nothing here runs until a call's SCO link.
 

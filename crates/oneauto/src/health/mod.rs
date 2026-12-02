@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! OneAuto's reliability layer. Tier 2: it starts after the first frame (or `SPLASH_WAIT` without a display), from
 //! the ui-up thread, before the radios. Before that, the only part that runs is the loops' heartbeats (one relaxed
 //! atomic add a pass) and the event counters below (one more, on an error path).

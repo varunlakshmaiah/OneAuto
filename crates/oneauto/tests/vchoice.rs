@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! M6 Task 16: R152's decoder choice, and the SAND128 modifier the HEVC block's frames need on vc4 (R153). Pure.
 
 use oneauto::media::vchoice::{StreamInfo, VideoPath, video_path};

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Dev image only (post-build.sh installs it as /usr/sbin/oneauto-ap-test and hooks it into the dev copy of
 # oneauto-logcopy's one look at p1; the car image has none of it). The timed AP test window, for a Pi reachable only
 # over its Wi-Fi client: a file oneauto-ap-test on the boot partition (p1), holding minutes (1 to 15, else 3), makes this

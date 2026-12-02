@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! f-install: the amplifier's remote-on output, sequenced with the audio device so neither end pops: on `SETTLE` after
 //! the device has opened (the DAC's own open click is over, the first silence is playing), and off `OFF_WAIT` before
 //! the device closes for the shutdown (the amplifier is muted before the DAC's close click). Root's oneauto-power

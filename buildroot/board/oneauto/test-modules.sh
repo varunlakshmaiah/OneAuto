@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Tests oneauto-modules (R142, the one late-module loader and late starter) with stand-ins on PATH: modprobe, mount,
 # umount, ionice, setpriv and sleep log their arguments (modprobe and ionice also whether module loading is locked or
 # modules-ready made yet); sleep makes OneAuto's ui-up after the third poll; setpriv runs its command (the container

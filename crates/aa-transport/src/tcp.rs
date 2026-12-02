@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! TCP link to a phone running wireless Android Auto (port 5277, R122). The session sees the same
 //! `Link` as over USB: a 10 ms idle read is `TimedOut`, a closed socket is `Disconnected`.
 

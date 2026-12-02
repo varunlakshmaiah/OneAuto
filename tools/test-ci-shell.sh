@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Host-side check of tools/ci-shell.sh: it must run the shell suites and shellcheck in the container and pass.
 # Not run by ci-shell itself (it would recurse); run it directly: bash tools/test-ci-shell.sh
 set -euo pipefail

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Album art (Task 24, R156). Tier 3: nothing here runs until a screen first asks for a picture (`Loader::want`),
 //! and then on a thread of its own at nice 19 and the idle I/O class, so a scroll through albums never stalls the UI
 //! or the audio.

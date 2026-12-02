@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! OneAuto's offline map (tier 3: nothing here runs until the Map page is first opened). Raster tiles from PMTiles
 //! files in a `maps` folder on Internal storage or a USB drive; no network, ever. A moving map with layers: turn-by-turn
 //! navigation stays Android Auto's.

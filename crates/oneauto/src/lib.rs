@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! OneAuto head unit library: boot timing, the session loop, the M1 session with its video sink and
 //! outbox, the display, touch, mouse and keyboard input, local media, the values it shares with other threads, the UI,
 //! what a thread's panic does, the reliability layer (watchdog, crash counts, safe mode), and the vehicle's OBD-II

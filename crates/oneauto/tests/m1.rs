@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `run_m1` against a fake phone: a rustls server that demands the head unit's client
 //! certificate, and a scripted reaction to each message the head unit sends.
 use std::io::{Read, Write};

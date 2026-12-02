@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! OneAuto's cheap sensors (load tier 3: nothing here runs before ui-up, and only when a Drive view, the demo or a
 //! sensor asks).
 //!

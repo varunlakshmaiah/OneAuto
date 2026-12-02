@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The audio thread on ALSA's built-in null PCM (Docker has no sound card), and `AudioSink`'s bounds.
 
 use std::sync::{Mutex, Once};

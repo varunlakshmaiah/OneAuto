@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! f-install: the Camera screen (ui/camera.slint): the guide marks oneauto_camera draws in screen fractions, its
 //! header ("Reverse" or "Camera") and a problem line. The picture is the video plane's (display::run).
 

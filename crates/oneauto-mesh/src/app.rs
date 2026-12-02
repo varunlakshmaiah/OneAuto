@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! OneAuto's side of the messenger: the state the Messages page shows, kept on the data partition within bounds, and the
 //! calls to the `oneauto-mesh` process through a [`Backend`] (a socket on the Pi, the in-process simulator elsewhere).
 //! No UI types here: the page reads [`Mesh`] and calls its methods.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! C1 (security review 0.12.0): which interface may ever send (the maintainer's own sensor bus) is root's word, never
 //! OneAuto's. Root's `oneauto-canup` reads the maintainer's `oneauto-canbus.txt` on the card's boot partition (edited on a
 //! computer, deliberately not from the UI) and writes that name, or nothing, to `MARK`, root's file in root's /run. The

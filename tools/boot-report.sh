@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Prints one docs/dev/boot-times.md row for the current boot. Run on the Pi as user dev.
 # Columns: | date | git rev | kernel s | userspace s | oneauto started s | power-on -> first commit s (est.) | kernel -> first commit s | notes |
 set -euo pipefail

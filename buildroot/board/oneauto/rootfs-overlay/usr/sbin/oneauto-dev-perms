@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # m4c I1: gives the nodes OneAuto opens mdev.conf's owner (root:oneauto 660) before init starts OneAuto, so the first
 # frame doesn't wait for mdev -d's scan of all of /sys/dev; inittab runs that scan after. devtmpfs has made the nodes
 # (root:root 600). Hubs stay root's, as mdev.conf's TYPE=^9/ rule keeps them. $1: a root to work under, for the test.

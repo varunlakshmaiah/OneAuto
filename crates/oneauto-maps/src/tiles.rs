@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The tile store, OneAuto's side: the map files found in the `maps` folders, a thread that asks the map reader for
 //! their tiles (never the UI thread), and the decoded tiles in memory within a byte budget, the least recently drawn
 //! going first. The reader (`oneauto-maps`, crates/oneauto-mapread) is its own restricted process: it alone opens,

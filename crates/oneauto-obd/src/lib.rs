@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! OneAuto's vehicle telemetry over OBD-II, through an ELM327 adapter or the simulator.
 //!
 //! **Load tier 3.** Nothing here runs by itself: the oneauto crate's `vehicle` module starts [`run::run`] on a

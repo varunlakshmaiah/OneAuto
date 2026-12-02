@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # R142: the one late-module loader, and the late starter. init starts it once, as root, beside OneAuto (inittab
 # null::once:). After OneAuto's first frame (its ui-up, R112) it loads every late module: the filesystems (exFAT, and
 # NTFS read-only, R164) first, then USB storage, so a disk never appears before its filesystem driver (R143); the power

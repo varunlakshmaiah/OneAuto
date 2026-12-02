@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Cross-builds oneauto and M6's storage helper (R145) against a Buildroot output (R74, research §5.4): rustup's Rust
 # (Buildroot 2025.02's is 1.82, below Slint's MSRV), Buildroot's gcc as the linker and its pkg-config wrapper, which
 # points at staging. Checks that each binary needs only the target's libraries, then installs them, stripped, into

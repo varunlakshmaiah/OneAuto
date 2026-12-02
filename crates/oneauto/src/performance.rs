@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Settings › System › Performance: "dedicated core" keeps the last core for the video decode and pacing threads and the
 //! audio mixer's, and the rest of OneAuto's threads on the other cores, with `sched_setaffinity`, at run time and with no
 //! reboot (no `isolcpus`, nothing in the image's command line). Threads are told apart by name; a thread started later

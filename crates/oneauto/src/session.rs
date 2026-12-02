@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The connect-and-session round, its errors, and M0's session: send the version request, then
 //! hand every frame from the phone to `on_frame`.
 

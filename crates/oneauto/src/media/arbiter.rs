@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! One music source at a time (R149): local music, the phone's over Android Auto, or Bluetooth music (O-3). Pure: the session's events and the player's in,
 //! what to do about them out; the media thread carries them out.
 

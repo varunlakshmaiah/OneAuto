@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 use aa_session::{frame::encode, version::version_request};
 use aa_transport::{error::TransportError, usb::Link};
 use oneauto::session::*;

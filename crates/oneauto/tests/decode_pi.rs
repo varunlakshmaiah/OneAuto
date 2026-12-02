@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The hardware decoder on the Pi (v4l2h264dec). All ignored; run on the Pi with
 //! `cargo test -p oneauto --test decode_pi -- --ignored` (the hardware test plan).
 

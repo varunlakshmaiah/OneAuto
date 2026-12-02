@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! GNSS over NMEA 0183 (a u-blox NEO-M8N/M9N on a UART, or a USB receiver): GGA and RMC from any talker (GP, GN,
 //! GL, GA, BD), checksum required. The receiver is untrusted input: a sentence is at most `MAX` bytes and anything
 //! malformed is skipped, never a panic (tests/fuzz.rs).

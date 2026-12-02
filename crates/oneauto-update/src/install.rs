@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Writing the inactive slot, arming its trial, and the commit (docs/design/ota-design.md §4). Two rules make every power cut safe:
 //! only the inactive slot is ever written, and config.txt and tryboot.txt each name a whole slot at every moment.
 //! The boot path sees one kind of write only: a whole 512-byte sector, rewritten in place.

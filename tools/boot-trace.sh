@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # M4c boot trace: where the time goes from power-on to OneAuto's first frame (plan 2026-11-28-oneauto-m4c, Task 1).
 # Usage:
 #   tools/boot-trace.sh HOST [SYSTEM_MAP]  # on the Mac, after a cold boot of the dev image: prints the report and keeps

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! SNTP (RFC 4330), once the client link has an address (N16): one 48-byte request to a server, one reply. The reply
 //! is believed only if it answers this request (its origin timestamp is the random one sent), comes from a
 //! synchronised server (stratum 1–15, leap indicator not "unsynchronised", mode "server"), and gives a time between

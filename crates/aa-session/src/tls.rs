@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! TLS client (head unit side). Deals only in raw TLS record bytes; framing lives elsewhere.
 
 use std::io::{Read, Write};

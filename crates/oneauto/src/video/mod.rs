@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Where the phone's video goes: decoded, paced and shown by the display thread, or captured to a file.
 
 pub mod clock_pacer;

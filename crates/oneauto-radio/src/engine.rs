@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The radio engine: the arbiter (crate::arbiter) carried out. One thread owns it; everything reaches it as an `In`
 //! (OneAuto's commands, the worker's samples or lines), and everything leaves as an `Out` (protocol lines, audio).
 //!

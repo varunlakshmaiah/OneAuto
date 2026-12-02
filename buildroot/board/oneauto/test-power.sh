@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Tests oneauto-power (power requests and the clock, as root; docs/design/power-clock.md) with stubs: date keeps a stand-in
 # kernel clock in $tmp/now (and the image's build time in $tmp/floor), hwclock reads $tmp/rtc, setpriv checks it drops
 # to oneauto and runs the rest, sleep logs (and makes the RTC's node after its third call with RTC_LATE), and chgrp,

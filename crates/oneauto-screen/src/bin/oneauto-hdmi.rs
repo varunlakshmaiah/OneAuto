@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `oneauto-hdmi`: the HDMI display helper (docs/user/user-guide.md, Devices › HDMI display control). Root's
 //! oneauto-power starts it after the first frame, still as root, only to open what is root's: the connector's DDC bus
 //! (`/dev/i2c-N`, found through the DRM connector's `ddc` link) and `/dev/cec0`, and to bind its socket in root's

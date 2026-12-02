@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! An interface's health: frames, errors, bus-offs, the controller's state and the bus load, from its frames and
 //! error frames (`sock::Rx`), one `proto::Iface` line a second.
 

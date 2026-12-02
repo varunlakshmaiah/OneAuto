@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The Software update page's model: what it says and offers in each state, the helper's state over OneAuto's own,
 //! the result after a restart (a rollback in plain words), the driving gate, and the Home line.
 

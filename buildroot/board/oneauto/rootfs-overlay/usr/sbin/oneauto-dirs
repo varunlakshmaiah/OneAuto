@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Init's sysinit step for the directories root and OneAuto share (R112, R129, R138, R142a), run after mount -a and
 # before anything runs as oneauto: OneAuto starts after every sysinit line, so nothing here can change under it.
 # - /run/oneauto: OneAuto's runtime files (its ui-up), root:oneauto 0775.

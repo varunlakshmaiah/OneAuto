@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Slots A and B (docs/design/ota-design.md §3). A slot is a directory on p1 (a/ or b/: kernel, DTB, overlays, cmdline.txt;
 //! the VideoCore firmware is shared at p1's top level, D2) and a root partition (p6 or p3, R116). p1's config.txt names the default slot and tryboot.txt the one a
 //! `reboot "0 tryboot"` boots once. Each is exactly one 512-byte sector, rewritten in place, so switching slots is a

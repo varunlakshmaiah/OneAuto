@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Tasks 23, 25 and 30 and O-11 on screen, inside the shell: Media home's sources, a source's page and its ways in,
 //! the lists, search with the on-screen keyboard, album art in the rows and on Now Playing, and saving the queue.
 

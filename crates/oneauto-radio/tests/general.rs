@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The general-coverage receiver against the generator: narrow FM's tone, the upper sideband's 1 kHz tone (and none
 //! on the wrong side), and the squelch shut on noise, open on a carrier.
 

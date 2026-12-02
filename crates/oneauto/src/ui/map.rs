@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! f-maps: the Map page (tier 3: the tile thread started the first time it shows; it has the map reader, a process of
 //! its own, open the map files: OneAuto never opens, parses or decodes one, g-mapproc). The picture is made from the
 //! tiles in Rust (oneauto_maps::view: one pass, heading-up turned there, as the software

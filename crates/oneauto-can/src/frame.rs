@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A classic CAN frame, the candump log format (`candump -L`: what SavvyCAN, cantools and can-utils read and write),
 //! and the recorded-log player, the simulator's car. Everything read here is untrusted: bounded, never a panic.
 

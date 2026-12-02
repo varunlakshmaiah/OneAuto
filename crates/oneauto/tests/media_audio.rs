@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! M6 Task 8: the audio pipeline on the CI fixtures (tools/make-media-fixtures.sh, which tools/ci.sh runs into
 //! ONEAUTO_MEDIA_FIXTURES). GStreamer's own FLAC, MP3, AC-3 and DTS decoders are ranked out, so these run on
 //! gst-libav's, as the image does (R140, Task 9). The QEMU `--media-check` runs prove the image's own versions.

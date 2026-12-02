@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # S-M2: OneAuto's raw USB access, narrowed. mdev.conf gives every non-hub USB device's node root:root 600 and runs this,
 # as root, once the node is made (@); an Android accessory (18d1:2d00 to 2d05) is OneAuto's by mdev.conf's own rule.
 # OneAuto opens a device raw only to ask it for Android Auto (AOAP: control transfers on endpoint 0), so a device

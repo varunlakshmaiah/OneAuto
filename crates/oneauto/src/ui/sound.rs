@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! w1-dsp: the model behind Settings › Sound's DSP pages, the Equaliser (the 10 bands' gains and the presets) and
 //! Speakers (each channel's level, distance, high-pass and low-pass), and the "bit-perfect" or "DSP" the status bar
 //! and Now Playing show. Built on `oneauto_dsp::settings` (w2-dsp's seam(ui-shell)). Tier 2, with the shell: these are

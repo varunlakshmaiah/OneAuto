@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Bluetooth music (the maintainer's O-3; docs/design/bluetooth-calls-and-music.md section 9, RB14–RB16): OneAuto is an A2DP sink. It registers a
 //! `MediaEndpoint1` per codec with BlueZ's `Media1`, BlueZ hands it each stream's `MediaTransport1`, and when the phone
 //! starts playing (the transport goes `pending`) the wireless thread acquires the transport's socket and a reader

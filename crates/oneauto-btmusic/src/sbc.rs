@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! SBC, A2DP's mandatory codec, decoded in safe Rust from the A2DP 1.3 specification's appendix B (12.6 frame syntax,
 //! 12.6.3 bit allocation, 12.6.4 reconstruction, 12.8 synthesis): floating point, no tables beyond the prototype filter.
 //!

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Power behaviour (tier 2: the thread starts after the first frame; docs/design/power-clock.md). A pure state machine,
 //! driven by an abstract ignition input and the firmware's under-voltage flag: running; ignition off starts a grace
 //! period (the screen dims, Android Auto stays connected for a short stop); at its end, a clean shutdown (audio

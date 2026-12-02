@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Superblock sniffing (R143, R146). The head of a partition is untrusted: every read is bounds
 //! checked, and a volume id is made only from numeric fields, so no label byte reaches a path.
 

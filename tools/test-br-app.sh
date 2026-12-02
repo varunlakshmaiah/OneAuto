@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Tests tools/build-br-app.sh (R74) with a stub cargo and a stand-in Buildroot output: the cross-build environment,
 # the target, the binary_needs_only_target_libs check and the install into the overlay. No Buildroot needed
 # (tools/ci-shell.sh). tools/br.sh build runs the real thing.

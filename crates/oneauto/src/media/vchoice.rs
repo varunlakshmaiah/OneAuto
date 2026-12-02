@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! R152: which decoder a video stream gets (pure). H.264 and 8-bit HEVC go to the Pi's hardware blocks when they fit
 //! them, everything else to a software decoder, and software is refused above 1920×1088 (either way round: a phone's
 //! portrait 1080×1920 is the same number of macroblocks). Tier 3: used only once a video is opened.

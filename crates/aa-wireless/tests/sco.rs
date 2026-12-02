@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Call audio (docs/design/bluetooth-calls-and-music.md section 4): the CVSD and mSBC codecs at 16 kHz on OneAuto's side, and the bridge
 //! between an SCO link, the mixer and the mic. The kernel socket itself is a hardware item (B-1, B-2).
 use std::collections::VecDeque;

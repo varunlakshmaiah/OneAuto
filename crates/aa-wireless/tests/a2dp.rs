@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Bluetooth music against the fake BlueZ (O-3): the sink endpoints, a stream's configuration, acquire, decode and
 //! release, a projecting phone kept off A2DP, and two phones at once.
 mod common;

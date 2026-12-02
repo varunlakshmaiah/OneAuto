@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Aircraft and vessels heard (docs/design/radio-design.md §4 and §6): the external decoders' output parsed, bounded, into
 //! a target cache with ages, each target dropped 5 minutes after it was last heard.
 //!

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 use aa_proto::ids::*;
 use aa_proto::pb::*;
 use aa_session::message::Message;

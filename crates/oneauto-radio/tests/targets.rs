@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Aircraft and vessels: readsb's JSON and AIS sentences made by hand (tests/fixtures/ais.py, its own encoder), into
 //! the cache; random bytes never panic the parsers.
 

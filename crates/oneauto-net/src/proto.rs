@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! What OneAuto and the helper say to each other (N10). OneAuto → helper: one command line per connection on
 //! `/run/oneauto-net/sock`, answered `ok` or `no <why>`; names travel as hex, a passphrase as hex too (so no byte of it
 //! can end or split a line). Helper → OneAuto: the status file, `/run/oneauto-net/status`, of fixed words, numbers and

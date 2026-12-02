@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The HFP hands-free side (docs/protocol/wireless.md section 2.4, docs/design/bluetooth-calls-and-music.md section 3, RB3–RB5). No I/O.
 //!
 //! The service-level connection (`AT+BRSF`, `AT+BAC` with mSBC, `AT+CIND`, `AT+CMER`), then calls: indicators,

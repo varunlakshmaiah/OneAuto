@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The broker's adapters (S-H2): a USB serial ELM327 (FTDI, CH340 and CP210x chips appear as /dev/ttyUSB*, CDC-ACM ones
 //! as /dev/ttyACM*), which mdev gives to the obd group alone (etc/mdev.conf), and a Bluetooth one over RFCOMM, which
 //! the broker connects itself so it alone holds the link. Their drivers are late modules, loaded after ui-up

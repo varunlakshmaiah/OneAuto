@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Tests oneauto-ap-test, the dev image's timed AP test window, with stand-ins on PATH as test-wifi.sh does: mount,
 # sync, reboot, sleep, iw, nft, netstat, lsmod, dmesg, dbus-send, pidof and setpriv log their arguments (dmesg prints
 # a line holding the passphrase, which the outcome must drop). The script's paths line points at stand-ins.

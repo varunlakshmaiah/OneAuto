@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The jitter buffer between the phone and the sound card. The phone sends at its own clock, in bursts; the card plays
 //! at OneAuto's. The buffer starts playing once it holds `TARGET_MS`, and is read through a cubic resampler whose ratio
 //! is the two nominal rates' times a small correction steered by how full it is: fuller than the target, it reads a

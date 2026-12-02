@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The in-process receiver: what the engine does with raw I/Q in an in-process mode. FM (crate::fm) plays and says
 //! what RDS sends; AM (crate::am) plays medium and short wave; the other
 //! in-process modes report the signal level until their receivers are built.

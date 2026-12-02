@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The radio process's line protocol, on the pattern of oneauto-sensors' (one connection, one line a message).
 //!
 //! OneAuto to the radio (`Cmd`, at most `CMD_MAX` bytes): what it wants (§5's inputs), the settings, and the

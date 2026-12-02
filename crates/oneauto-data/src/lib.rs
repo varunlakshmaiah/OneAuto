@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Files on the data partition (p5), for every crate of OneAuto's that has one (`oneauto::the data partition` is this crate). Its root
 //! is oneauto's own, so a OneAuto compromised once could leave a FIFO, a link or a directory where a file should be,
 //! for every boot after (security review R-I2, P-I3). Here no open waits (O_NONBLOCK: a FIFO with no writer fails at

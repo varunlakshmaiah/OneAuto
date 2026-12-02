@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The synthetic drive (tier 3): laps of a small oval, through every channel, tyres, G-forces and a GNSS lap included.
 //! It is OneAuto's demo mode (Settings › Vehicle › Drive displays) and the sensors' simulator: the same numbers a
 //! real car, IMU, GNSS receiver, probe and TPMS would publish, so every Drive view can be seen with no sensor.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The play queue: items in folder order, a play order (shuffled or not), the position in it, and the repeat mode.
 
 use std::os::unix::ffi::{OsStrExt, OsStringExt};

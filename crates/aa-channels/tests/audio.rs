@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Audio sinks (4, 5, 6) and the microphone (9). Values from docs/protocol/input-audio-and-focus.md §2, §4, §7, §8.
 use aa_channels::*;
 use aa_proto::{ids::*, pb::*};

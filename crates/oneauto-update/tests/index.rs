@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The signed index: signature first, then every field's rules; random bytes never panic.
 
 mod common;

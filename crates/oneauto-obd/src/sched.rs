@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Which request goes next: earliest deadline first over each channel's period, so the fast channels (engine and
 //! road, every 250 ms) get most of a slow adapter's time and the slow ones still come round. A PID the car lists but
 //! never answers is dropped after a few NO DATAs.

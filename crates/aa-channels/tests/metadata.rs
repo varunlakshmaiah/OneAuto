@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Navigation status (12) and media playback status (13), docs/protocol/sensors-navigation-and-media.md sections 3, 4 and 6:
 //! the byte-exact offers, every message turned into an update, and never a reply (3.4, 4.3).
 use aa_channels::*;

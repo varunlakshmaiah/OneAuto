@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Tests tools/hw-check.sh with a stub ssh, as tools/test-dev-push.sh does: the stub plays a dev Pi from a state
 # directory (its boot number, whether the last stop was a reboot, a freeze or a hang reset, the crashes since the last
 # deliberate one), and answers each of hw-check's commands by the name it begins with. No Docker or Pi.

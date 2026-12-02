@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! M1 session: version exchange, TLS inside `SslHandshake` messages, `AuthComplete`, then the
 //! encrypted session (docs/protocol/transport-and-session.md section 4). Video events go to a `VideoSink`, audio to an
 //! `AudioSink`, the phone's mic open and close to the `Mic`; other threads' messages (the mic's

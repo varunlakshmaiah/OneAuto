@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The process's core, pure so the tests drive it: frames and error frames in, protocol lines out. The process
 //! (src/bin) only moves frames between the sockets, the simulator and this.
 

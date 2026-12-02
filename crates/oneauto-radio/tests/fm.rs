@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The FM receiver against the generator: stereo separation, the mono fallback and blend, de-emphasis, the output
 //! rate, and its CPU per second of audio (`cost`, ignored: run in release with --ignored --nocapture).
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The AM receiver against the generator: the programme's tone comes out, a weak and a strong station play alike
 //! (the automatic gain), a tuning error is pulled in (the synchronous detector), and nothing is quiet.
 

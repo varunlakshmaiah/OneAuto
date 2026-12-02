@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The UI (spec 7.5): `ui/app.slint`, drawn by Slint's software renderer straight into the
 //! display's UI buffer, the overlay plane above the video (ruling R13).
 //!

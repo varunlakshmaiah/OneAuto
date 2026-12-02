@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The signal database: a bounded parser for the part of the DBC format OneAuto needs (`BO_` messages and their `SG_`
 //! signals: start bit, length, byte order, sign, scale, offset, unit, and simple multiplexing), the decoding of a
 //! frame's signals, and the mapping file that binds DBC signals to OneAuto's normalised channels.

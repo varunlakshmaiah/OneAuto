@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The capture: a GStreamer pipeline from [`crate::pipeline`] into an appsink. The display thread takes the newest
 //! frame at each vblank, never blocking; opening runs on a thread of its own ([`Camera::open_async`]), so the display
 //! thread never waits on a device.

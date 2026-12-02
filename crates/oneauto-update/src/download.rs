@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The check and the download (docs/design/ota-design.md §4 steps 1-2), in OneAuto, unprivileged. Tier 3: only when the
 //! owner checks, or once a boot with `update_check = "notify"` once the internet is reachable.
 //!

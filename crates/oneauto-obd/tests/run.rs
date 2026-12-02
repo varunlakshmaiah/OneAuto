@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The polling loop against fake adapters: the source order, hot-plug both ways, a port that is not an ELM327, a car
 //! with the ignition off, the screen's commands, only standard requests on the bus, the trip file and the CSV log.
 

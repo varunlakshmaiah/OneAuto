@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The live CAN sniffer and decoding aid (the reference design's "Live CAN sniffer"): every identifier seen on one
 //! interface with its rate, length and bytes, the bytes that changed in the last two seconds, and "mark an event":
 //! pressed while the maintainer presses a car button, it ranks the identifiers whose bytes changed around the mark more

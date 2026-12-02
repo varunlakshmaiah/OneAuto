@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Vehicle telemetry over OBD-II (load tier 3): oneauto-obd's polling loop on its own low-priority thread. Nothing runs,
 //! opens or reads a file until the Vehicle screen is first opened, or ui-up comes with "connect at start" on, and
 //! never before ui-up. Then: a USB adapter, else a bonded Bluetooth one, else the simulator, with hot-plug.

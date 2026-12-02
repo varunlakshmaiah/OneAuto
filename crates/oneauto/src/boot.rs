@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Time since the kernel booted, for the G1 boot-time measurements, and the clocks the phone's
 //! mic and input timestamps count on.
 

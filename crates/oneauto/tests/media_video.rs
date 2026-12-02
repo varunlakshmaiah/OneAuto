@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! M6 Tasks 16, 18 and 19: the video pipeline on the CI fixtures (tools/make-media-fixtures.sh, which tools/ci.sh runs
 //! into ONEAUTO_MEDIA_FIXTURES). CI has no V4L2 decoder, so H.264 and HEVC take the software path, as everything does
 //! here; the hardware paths are hardware items (M6-16, M6-18).

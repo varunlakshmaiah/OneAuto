@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! S-M6: the system-call filter, in a child process of its own (the test binary run again, for one test), since a
 //! filter can't be taken off once on.
 #![cfg(target_os = "linux")]

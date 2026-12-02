@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The app registry (R114): each feature registers here once, with an id, a name, an icon, the button that opens its
 //! page, and optionally a Home card. The Apps page, Home's cards, the rail's pinned slot and the "Pinned app" setting
 //! all read this one list. An app is listed only when its feature is in this build and usable now: never a dead tile.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! OneAuto's reverse camera (load tier 3: nothing here exists until reverse is first selected, the Camera tile is
 //! opened, or a camera is added on Settings › Vehicle › Devices).
 //!

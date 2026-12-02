@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! S-H2: the OBD broker. Its request filter (everything outside the closed set refused), a compromised client (raw
 //! bytes, an oversized line, a flood), the clear's interlocks, and the dialogue and the polling loop through it, on
 //! the simulator.

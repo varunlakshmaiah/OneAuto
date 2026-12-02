@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Video sinks: the receiving end of the session's video events.
 
 use std::fs::File;

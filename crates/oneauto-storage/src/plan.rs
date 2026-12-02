@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! What the helper does with the card's p4 (R146, R116), from sector 0, the card's size and the first MiB at
 //! P4_START. The rules that matter: only a pending entry this helper wrote is ever formatted, and it writes one only
 //! over an area that is provably empty (B-H5), or when the maintainer says so.

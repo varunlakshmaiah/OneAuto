@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Finding an update file on a drive: the top directory only, signed files only, the newest one newer than now.
 
 use std::fs;

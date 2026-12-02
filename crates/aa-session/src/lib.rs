@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Android Auto wire framing and session messages.
 
 pub mod frame;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Where the video goes on screen, and which content pixel a screen pixel is. The Android Auto
 //! layout (`ProjectionLayout`) puts it in a region of the screen; load tier 1, with the projection.
 

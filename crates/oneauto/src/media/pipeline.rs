@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The media pipeline (R140): `filesrc ! parsebin`, then per stream:
 //! - the chosen audio stream: `decodebin ! audioconvert ! audioresample ! capsfilter ! appsink`, delivering S32LE
 //!   interleaved stereo at the rate R150 picks, chosen when the decoder's raw pad appears, from its native rate;

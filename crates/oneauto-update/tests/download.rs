@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The download (docs/design/ota-design.md §4 step 2) against a local HTTP server that cuts connections, redirects, ignores
 //! ranges and refuses, through the `Fetch` seam: resume, free space, backoff, definite refusals, the final hash; and
 //! the index check. The test client below is plain HTTP; the unit's is the `net` branch's HTTPS fetch (seam(net)).

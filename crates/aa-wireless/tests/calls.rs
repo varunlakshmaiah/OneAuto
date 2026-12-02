@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! M5b over the fake BlueZ (docs/design/bluetooth-calls-and-music.md sections 3, 4 and 6): call state and commands on the HFP link, the
 //! SCO listener opened lazily, SCO accepted only from the trusted phone whose HFP link is up, and the codec choice.
 //! Linux only, as tests/bluez.rs.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 use std::time::Instant;
 
 use oneauto_mesh::proto::{self, Event, Framer, build};

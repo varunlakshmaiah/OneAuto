@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `oneauto-btaudio`: Bluetooth music's decoder (security review 0.12.0, M5). Root starts it on OneAuto's first stream
 //! (oneauto-power's `u`) as uid and gid `btaudio`, no new privileges, in root's `/run/oneauto-btaudio`
 //! (`btaudio:oneauto 0750`), with GStreamer's prebuilt registry. It binds its socket, then limits itself before reading

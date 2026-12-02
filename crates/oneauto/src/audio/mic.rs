@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The mic thread: while the phone has the mic open, 16 kHz mono S16_LE from ALSA, one message per
 //! 10 ms period stamped with CLOCK_MONOTONIC µs (or wall-clock µs with `ONEAUTO_MIC_CLOCK=wall`),
 //! through the outbox (docs/protocol/input-audio-and-focus.md 4.4). While a Bluetooth call holds the tap (M5b, RB8), the periods go to

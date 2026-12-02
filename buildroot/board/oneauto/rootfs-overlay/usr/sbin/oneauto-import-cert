@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # R84, R84a: moves the head-unit certificate and key the maintainer copied onto the boot partition (p1, FAT) to the data
 # partition (p3 before R116, p5 now), where oneauto-run's ONEAUTO_CERT and ONEAUTO_KEY point (R77), then deletes them
 # from p1. init runs it once, as root, beside OneAuto, which loads the files again at each phone connection. Its one

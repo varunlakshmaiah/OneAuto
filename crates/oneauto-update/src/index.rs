@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The signed index (docs/design/ota-design.md §6): one small text file at a fixed HTTPS URL that names the newest release,
 //! its bundle's size, SHA-256 and URL, and what's new. Signed by the same keys as the bundle; the signature is checked
 //! before anything else is read. OneAuto parses it (unprivileged); the root helper never sees it.

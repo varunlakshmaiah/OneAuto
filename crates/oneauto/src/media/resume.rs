@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Resume (R157) and the bad-file list with its crash marker (R148). Both files sit on the data partition and are written atomically
 //! (G6); both are read as untrusted: anything that does not parse or fit is dropped, never a panic.
 

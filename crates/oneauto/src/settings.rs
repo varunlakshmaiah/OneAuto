@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! User settings (spec 7.11, R37, R38): one TOML file, read at start-up and written atomically.
 //! Bench mode is deliberately not a setting: it lives in the hub's memory and is off at every boot (spec 7.8b).
 

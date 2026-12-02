@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The sensor process's inputs are untrusted (the I2C bus, a receiver on a UART or USB, 1-Wire sysfs, anyone on 433
 //! MHz, and the process's own lines as OneAuto reads them): random bytes never panic any parser.
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The radio arbiter (docs/design/radio-design.md §3 to §5): the one owner of the RTL-SDR. Moved here from oneauto-sensors
 //! (where it had the modes `Off` and `Tyres`) when FM arrived; its teardown is unchanged. It runs exactly one worker
 //! program at a time, and every change of worker follows the same sequence: "switching", SIGTERM, up to 500 ms for

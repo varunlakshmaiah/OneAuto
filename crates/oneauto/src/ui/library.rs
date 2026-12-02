@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The library screens (Task 23) and search (Task 25): what each lists, made from `media::library::Library` a row at
 //! a time. Slint's ListView asks only for the rows in view, so the Songs list of a 50,000-song library makes about a
 //! screenful of rows, never 50,000 (`LibRows`). Artist, album, song and video rows show their art, fetched by `Arts`

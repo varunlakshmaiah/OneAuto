@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! f-radio: the Radio page (Media › Radio): its controls in the knob's order, its list (the presets, or the stations
 //! the last scan of this band found), what a tap does, and what RadioData shows. The radio itself is
 //! crate::radio's; this is only the page.

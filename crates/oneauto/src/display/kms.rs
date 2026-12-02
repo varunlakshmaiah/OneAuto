@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Direct KMS on one connector (spec 7.2): an exact 60 Hz mode, the video under the UI, and one
 //! atomic commit per vblank.
 //!

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The Software update page's model (docs/design/ota-design.md §4): what OneAuto shows and offers, from its own check or
 //! download (`Step`) and the root helper's status, which comes first: it is root's view of the card. Pure; OneAuto's
 //! update thread fills it and the UI draws `page()`. The About screen's "Check for update" opens this page.

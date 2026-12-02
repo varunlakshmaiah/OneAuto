@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The synthetic transmitters (the tests' and the demo's): each makes one station's complex baseband at its offset
 //! from the dongle's centre, amplitude 1, at the dongle's rate. crate::sim sums them over a noise floor and quantises
 //! to the dongle's 8 bits.

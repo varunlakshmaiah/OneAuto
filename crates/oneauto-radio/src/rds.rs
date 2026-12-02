@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! RDS (IEC 62106 / EN 50067): the block code, the groups OneAuto uses, and their encoder (the generator's).
 //!
 //! A group is four 26-bit blocks: 16 information bits, then a 10-bit checkword: the remainder of m(x)·x^10 by

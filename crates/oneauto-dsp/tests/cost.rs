@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The DSP's CPU cost per stereo stream, at 48 kHz and 192 kHz, with every part on: 10 bands, loudness, an LR4
 //! high- and low-pass and a delay on each channel, and the limiter. CI runs it in release on its x86_64 server
 //! (tools/ci.sh); on the Pi: `cargo test --release -p oneauto-dsp --test cost -- --ignored --nocapture`.

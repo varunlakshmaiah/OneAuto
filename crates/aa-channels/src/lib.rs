@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Channel handlers for the video, sensor, input, audio, microphone, navigation status, media
 //! status and Bluetooth services, and the control messages the head unit sends unasked.
 

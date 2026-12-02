@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Parallel branches: ONEAUTO_BR_VOLUME names another volume (default oneauto-br), and MAKEFLAGS="BR2_JOBS=3" caps the jobs.
 # Drives Buildroot (R69) in the oneauto-buildroot container. Its tree and outputs live in the oneauto-br named volume,
 # and the repo's buildroot/ external tree is mounted read-only. Outputs: /build/out-car and /build/out-dev (R71).

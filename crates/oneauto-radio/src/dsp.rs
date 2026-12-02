@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The receivers' building blocks, f32 and allocation-free once made: FIR design (windowed sinc), decimating FIR
 //! filters for real and complex samples, a rational polyphase resampler, and de-emphasis. Each `process` takes and
 //! fills slices the caller owns.

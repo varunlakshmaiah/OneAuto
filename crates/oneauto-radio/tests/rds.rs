@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! RDS: the group decoder on a bit stream made by hand (tests/fixtures/rds-groups.txt, by its own Python script, not
 //! by crate::rds), with a random start, burst errors and a slipped bit; and the whole chain on the generator's FM.
 

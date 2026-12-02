@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The map reader as root starts it: the real `oneauto-maps` process, its limits and filters on, read through the
 //! protocol and through OneAuto's tile store: a map file read back; crafted files (random bytes, cut short, bytes
 //! flipped, decompression bombs) each ending in a reason, the process alive and its memory bounded; killed

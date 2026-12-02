@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The broadcast bands, India's rasters: FM 87.5 to 108 MHz in 100 kHz steps; medium wave 531 to 1602 kHz in 9 kHz
 //! steps; the shortwave broadcast bands in 5 kHz steps. A scan or a seek sweeps a band in spectrum windows.
 

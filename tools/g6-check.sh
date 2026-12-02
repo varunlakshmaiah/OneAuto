@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # G6 check: run over SSH after each power pull. One line per check; exits 1 if any failed.
 # Usage: tools/g6-check.sh   (on the Pi; G6_* variables are test overrides)
 # Run it right after boot: p3 can read "not clean" after later writes, which is not a power-pull fault.

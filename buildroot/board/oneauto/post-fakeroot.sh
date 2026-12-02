@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Buildroot post-fakeroot script ($1 = the target copy being packed, as fake root): R89's baked head-unit certificate
 # is root:oneauto (users.table's fixed gid 1001) 0640, so only OneAuto can read the key.
 set -eu

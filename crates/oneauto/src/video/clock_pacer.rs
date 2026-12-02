@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Local video's pacer (R151): at each vblank, the newest decoded frame whose pts is due by the media clock (the
 //! audio's, or a wall clock for a video without sound) goes on screen. Older due frames are dropped, nothing new is a
 //! hold, and with no clock (nothing playing yet) it holds. Unlike Android Auto's `Pacer`, which smooths a live stream's

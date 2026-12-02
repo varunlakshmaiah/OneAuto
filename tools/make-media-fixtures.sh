@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The CI audio and video fixtures for M6 (plan, "Sample media for CI"): synthetic, from FFmpeg's lavfi sources, licence-clean,
 # made at test time and never committed. tools/ci.sh runs it into /target/media-fixtures when this script changes.
 # The lossless files are made from one PCM source per rate, also written as raw S32LE (src-<rate>.s32) for the

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The general-coverage receiver (docs/design/radio-design.md §12, the emergency and off-grid receiving): any frequency the
 //! dongle reaches, tuned by hand, with narrow FM, single sideband (upper or lower) or AM (crate::am's), and a squelch.
 //! From 240 kS/s of 8-bit I/Q to 48 kHz audio, f32, its buffers made once.

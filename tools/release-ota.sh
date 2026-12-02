@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # N-2 (docs/design/ota-design.md §8): an update bundle and its signed index from a build's images/, on the maintainer's Mac, where
 # the signing key lives. Publishes nothing: it prints the gh commands.
 # Usage: tools/release-ota.sh IMAGES_DIR NOTES_FILE

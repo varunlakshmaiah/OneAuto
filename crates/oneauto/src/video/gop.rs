@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! What a restarted decoder needs to show a picture at once: the latest codec config and every
 //! access unit since the last IDR (spec 7.3). Every byte comes from the phone, so nothing here
 //! trusts the stream's structure.

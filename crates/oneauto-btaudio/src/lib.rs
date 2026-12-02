@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! M5 (security review 0.12.0): Bluetooth music's decoding, out of OneAuto's process. `oneauto-btaudio` runs as its own
 //! uid (`btaudio`), with no network (a Unix-socket-only system-call filter), started by root on OneAuto's first stream
 //! (oneauto-power's `u`). For each stream OneAuto connects to its socket and sends, in one message, a header line

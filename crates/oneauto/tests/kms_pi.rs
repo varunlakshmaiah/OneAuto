@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The display on the Pi. Ignored; run on the Pi with oneauto.service stopped, since each test
 //! needs DRM master, one at a time: `cargo test -p oneauto --test kms_pi -- --ignored --nocapture
 //! --test-threads=1` (the hardware test plan items 3 and 9).

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The media sources (R144): what `oneauto-storage` mounted under `/run/media`, found in
 //! `/proc/self/mountinfo` and named from sysfs, and the helper's notes on drives it would not mount.
 

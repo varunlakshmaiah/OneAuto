@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Web Mercator (the tiles' projection, EPSG:3857) in world pixels: at zoom z the world is 256·2^z pixels square, x
 //! east from 180° W, y south from 85.05° N. Distances and bearings on the sphere ("as the crow flies"), the scale bar,
 //! and coordinates as an owner reads them out in an emergency.

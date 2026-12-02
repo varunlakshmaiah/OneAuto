@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The UI without the Pi, for design work: every screen of crates/oneauto/ui/app.slint drawn by the software renderer
 # the Pi uses, with the same fonts and tests/render.rs's sample data, as PNGs in target-renders/ (800x480 and
 # 1920x1080; the README's gallery among them: *-shot-*, radio-*, map, emergency, camera), then opened on the Mac.

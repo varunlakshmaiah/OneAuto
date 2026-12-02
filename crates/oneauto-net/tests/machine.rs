@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The helper's state machine against a fake wpa_supplicant and a fake world of networks: scan, join, a wrong
 //! passphrase, a drop and the rejoin's backoff, the hotspot-priority policy in each band and channel case, a USB
 //! adapter coming and going, wpa_supplicant dying, Forget and Off. The fake carries the machine's actions out as the
