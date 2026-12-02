@@ -44,3 +44,27 @@ ST_CLO, the marker's clock):
 
 So the config.txt keys tried here don't matter; the kernel's size does (86 ms per MB raw, about 75 ms per MB of
 `Image` as `Image.gz`), and 4.08 s is the bootloader's, which only the EEPROM settings or a newer bootloader change.
+
+## Software-only pass before the first frame (0.16.0, nothing measured on a Pi or in the smoke yet)
+
+The goal is to move "oneauto started" in the QEMU smoke (about 8.7 s, 8.4 s without the log copier) toward 7 s with no EEPROM
+change. Most of that is the kernel and the firmware, which this pass doesn't touch. Every saving below is an estimate from
+fork counts; the unified build's QEMU smoke prints the `oneauto started` time to compare against the 8.7 s.
+
+Applied:
+
+| change | est. saving | why it's safe |
+|---|---|---|
+| `oneauto-dev-perms`: one `chgrp` and one `chmod` for all the nodes, not a pair per node | 40-60 fewer fork+execs before OneAuto starts, about 0.03-0.1 s on the Pi and more under TCG (est.) | Same nodes, same owner and mode. BusyBox's `chgrp`/`chmod` are programs, so each node cost two. A failed `chgrp` still skips the `chmod` (the nodes stay root's 600). `test-rootfs.sh` checks the same node list and order |
+
+Looked at and left alone, with the reason:
+
+| lever | verdict |
+|---|---|
+| `initial_turbo` in config.txt | The firmware's default is 60 s already (`docs/research/boot-time-levers.md` F9). Adding it would only cost bytes in the 512-byte boot sector (the dev image's is at 511) |
+| `boot_delay`, `disable_splash`, `avoid_warnings` | `boot_delay=0` and `disable_splash=1` are set; `avoid_warnings` is a legacy firmware-framebuffer key that does nothing with KMS and `max_framebuffers=0` |
+| `quiet loglevel=0`, `rootwait` | Already set. `rootwait` polls with no fixed delay; `rootdelay` would add one |
+| sysinit order (`mount -a`, dirs, dev-perms, logcopy check) | Each is needed before OneAuto (data partition, `/run/oneauto`, device owners, the debug switch). Starting `oneauto-logcopy check` in the background would overlap it with dirs and dev-perms (at most the 54-217 ms of its own run, `docs/dev/buildroot.md`) but needs oneauto-run to wait for a marker, and four tests pin the order. Not worth it for the gain; do it only if the smoke shows the check is the biggest piece left |
+| `driver_async_probe=brcm-pcie` on cmdline.txt (K2) | est. 0-0.2 s, and only on the Pi; the smoke can't show it. Try it with `tools/dev-push.sh --ab-config` before it goes in |
+| udev/mdev coldplug scope | `mdev -d` already runs as a `::once` line beside OneAuto (m4c I1); nothing waits for it |
+| module loading | None before the first frame: `oneauto-modules` waits for `ui-up`, and hotplug has no modalias rule |
