@@ -80,7 +80,7 @@ pub struct Want {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DlError {
-    #[error("not enough room on the card's data partition: {} MB needed, {} MB free", need >> 20, free >> 20)]
+    #[error("not enough room on the card's data partition: {} MB needed, {} MB free. The card's music partition and a USB stick have room: copy the .oaupd file there from a computer and tap Check again", need >> 20, free >> 20)]
     NoRoom { need: u64, free: u64 },
     #[error("the update server refused: {0}")]
     Refused(String),

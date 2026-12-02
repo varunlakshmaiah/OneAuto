@@ -159,7 +159,8 @@ fn each_failure_has_a_title_and_one_thing_to_do() {
     };
     let (title, hint, status) = card(DlError::NoRoom { need: 40 << 20, free: 12 << 20 }.to_string());
     assert_eq!(title, "Not enough space");
-    assert!(hint.contains("USB stick") && status.starts_with("Not enough room on the card's data partition: 40 MB needed"), "{hint} | {status}");
+    assert!(hint.contains("USB stick") && hint.contains("music partition"), "both routes in the hint: {hint}");
+    assert!(status.starts_with("Not enough room on the card's data partition: 40 MB needed, 12 MB free.") && status.contains("music partition") && status.contains("USB stick"), "{status}");
     for (why, want) in [
         (DlError::Network("timed out".into()).to_string(), "Download failed"),
         (DlError::Refused("HTTP 500".into()).to_string(), "Download failed"),

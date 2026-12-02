@@ -112,7 +112,7 @@ const PROBLEMS: &[(&str, Stage, &str, &str)] = &[
     ("is incomplete", Stage::Check, "Update file incomplete", "Copy the .oaupd file to the stick again, eject it properly, and tap Check again."),
     ("oaupd is not signed", Stage::Check, "Signature check failed", "Use only an .oaupd file from OneAuto's releases: this one isn't signed by OneAuto."),
     ("were read", Stage::Check, "Too many update files", "Leave only the newest .oaupd file at the top of the stick and tap Check again."),
-    ("not enough room", Stage::Download, "Not enough space", "Free space on the card, or install from a USB drive: copy the .oaupd file to a USB stick and tap Check again."),
+    ("not enough room", Stage::Download, "Not enough space", "The download folder on the card is small. Put the .oaupd file on the card's music partition (card in a computer) or on a USB stick, and tap Check again: either is found by itself."),
     ("no internet connection", Stage::Check, "No internet", "Join Wi-Fi or a phone's hotspot and tap Check again, or copy the .oaupd file to a USB stick."),
     ("couldn't reach the update server", Stage::Check, "Update server not reachable", "Check the internet connection and tap Check again, or install from a USB drive."),
     ("isn't a signed oneauto index", Stage::Check, "Signature check failed", "Nothing was downloaded. Try again later, or install from a USB drive."),
