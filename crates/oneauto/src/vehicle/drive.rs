@@ -78,6 +78,8 @@ pub fn sensor_lines(d: Option<&std::sync::Arc<std::sync::Mutex<Drive>>>) -> Stri
 pub enum DriveCmd {
     /// Track day: the start/finish line where the car is now, across its heading; timing starts.
     MarkLap,
+    /// Track day's standing-start timer: arm it, or cancel what is armed or running.
+    DragArm,
     /// The takeover's Acknowledge.
     Ack,
     /// Settings' "Test alert": the tier 2 block, then the takeover, then (acknowledged) the strip.
@@ -355,6 +357,10 @@ pub struct Drive {
     pub link: String,
     pub heard: Vec<Heard>,
     pub lap: Lap,
+    /// Track day's 0 to target and quarter-mile timer, and its saved results.
+    pub drag: super::drag::Timer,
+    pub drag_log: super::drag::Log,
+    drag_path: Option<std::path::PathBuf>,
     /// The friction circle's peak hold: braking, accelerating, left, right (g).
     pub peaks: [f64; 4],
     pub top_kph: f64,
@@ -414,6 +420,9 @@ impl Drive {
             link: String::new(),
             heard: Vec::new(),
             lap: Lap::default(),
+            drag: Default::default(),
+            drag_log: Default::default(),
+            drag_path: None,
             peaks: [0.0; 4],
             top_kph: 0.0,
             trip: Trip::default(),
@@ -445,6 +454,13 @@ impl Drive {
             self.known = parse_known(&t);
         }
         self.known_path = Some(path);
+        self
+    }
+
+    /// Track day's saved results from `path`, kept there from now on.
+    pub fn with_drag_log(mut self, path: std::path::PathBuf) -> Self {
+        self.drag_log = super::drag::Log::load(&path);
+        self.drag_path = Some(path);
         self
     }
 
@@ -641,6 +657,8 @@ impl Drive {
                     (self.peaks, self.top_kph, self.session) = ([0.0; 4], 0.0, now);
                 }
             }
+            DriveCmd::DragArm if self.drag.active() => self.drag.cancel(),
+            DriveCmd::DragArm => self.drag.arm(super::drag::target_kph(crate::units::cur().speed == crate::units::Speed::Mph)),
             DriveCmd::Ack => self.alerts.ack(now),
             DriveCmd::TestAlert => self.alerts.test(now),
             DriveCmd::Calibrate => self.cal = Cal::Level { since: now, sum: [0.0; 3], n: 0 },
@@ -730,10 +748,52 @@ impl Drive {
             let t = self.secs(at);
             self.lap.feed(lat, lon, t);
         }
+        self.drag_feed(now);
         if let Some(l) = fuel_left(self.store.state(Chan::FuelPct, now).fresh(), self.trip.fuel_l, s) {
             self.store.publish(Chan::FuelLeftL, l, now, Src::Derived);
         }
         self.alerts.eval(&self.store, now, s)
+    }
+
+    /// The best speed there is: the car's, else the GNSS's, with its time; a demo or simulated one is marked so.
+    fn drag_speed(&self, now: Instant) -> Option<(f64, f64, super::drag::SpeedSrc)> {
+        use super::drag::SpeedSrc;
+        let pick = |c| self.store.state(c, now).fresh().and_then(|_| self.store.get(c));
+        let (smp, gps) = (pick(Chan::SpeedKph), pick(Chan::PosSpeed));
+        let smp = smp.or(gps)?;
+        let src = match smp.src {
+            Src::Sim | Src::Demo => SpeedSrc::Simulated,
+            Src::Gnss => SpeedSrc::Gps,
+            _ => SpeedSrc::Car,
+        };
+        Some((self.secs(smp.at), smp.v, src))
+    }
+
+    /// The clock the timer runs on, now.
+    pub fn drag_now(&self, now: Instant) -> f64 {
+        self.secs(now)
+    }
+
+    /// Where the timer's speed comes from, for the page's strip.
+    pub fn drag_source(&self, now: Instant) -> &'static str {
+        self.drag_speed(now).map_or("–", |(.., s)| s.name())
+    }
+
+    fn drag_feed(&mut self, now: Instant) {
+        if !self.drag.active() {
+            return;
+        }
+        let run = match self.drag_speed(now) {
+            Some((t, k, src)) => self.drag.feed(t, Some((k, src))),
+            None => self.drag.feed(self.secs(now), None),
+        };
+        if let Some(r) = run {
+            let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+            self.drag_log.push(super::drag::Entry::new(&r, at));
+            if let Some(p) = &self.drag_path {
+                let _ = self.drag_log.save(p);
+            }
+        }
     }
 
     /// f-mesh: the unit's position (degrees) while the GNSS fix is fresh.
@@ -983,5 +1043,49 @@ mod tests {
         assert_eq!(d.state(Chan::TyreKpa0, now), State::Absent);
         d.line(Line::Status { sensor: "gnss".into(), state: "data".into(), text: "fix".into() }, now, &s);
         assert_eq!(d.sensors[1].0, "data");
+    }
+}
+
+#[cfg(test)]
+mod drag_tests {
+    use super::*;
+    use crate::vehicle::drag::Phase;
+
+    /// One speed sample from `src` at `secs` after `t0`, and a tick at that moment.
+    fn step(d: &mut Drive, t0: Instant, secs: f64, kph: f64, src: Src) {
+        let at = t0 + Duration::from_secs_f64(secs);
+        d.store.publish(Chan::SpeedKph, kph, at, src);
+        d.tick(at, &DriveSettings::default());
+    }
+
+    fn run(d: &mut Drive, t0: Instant, src: Src) {
+        for i in 0..=15 {
+            step(d, t0, f64::from(i) * 0.1, 0.0, src);
+        }
+        for i in 1..=200 {
+            let t = f64::from(i) * 0.1;
+            step(d, t0, 1.5 + t, 4.0 * t * 3.6, src);
+        }
+    }
+
+    #[test]
+    fn the_cars_speed_times_and_saves_a_run_and_a_simulated_one_is_refused() {
+        let t0 = Instant::now();
+        let mut d = Drive::new(t0);
+        d.cmd(DriveCmd::DragArm, t0, &DriveSettings::default());
+        assert!(d.drag.active());
+        run(&mut d, t0, Src::Obd);
+        assert!(matches!(d.drag.phase, Phase::Done(_)), "{:?}", d.drag.phase);
+        assert_eq!(d.drag_log.run.len(), 1);
+        assert!((d.drag_log.run[0].t_quarter - 14.18).abs() < 0.3);
+        // Arm again on the OBD simulator's speed: nothing is timed or saved.
+        d.cmd(DriveCmd::DragArm, t0, &DriveSettings::default());
+        run(&mut d, t0 + Duration::from_secs(100), Src::Sim);
+        assert_eq!(d.drag.phase, Phase::Invalid(crate::vehicle::drag::Why::Simulated));
+        assert_eq!(d.drag_log.run.len(), 1);
+        // The button cancels an armed timer.
+        d.cmd(DriveCmd::DragArm, t0, &DriveSettings::default());
+        d.cmd(DriveCmd::DragArm, t0, &DriveSettings::default());
+        assert_eq!(d.drag.phase, Phase::Idle);
     }
 }

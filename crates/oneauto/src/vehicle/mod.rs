@@ -7,6 +7,7 @@
 
 pub mod bluez;
 pub mod can;
+pub mod drag;
 pub mod drive;
 pub mod gears;
 
@@ -227,7 +228,7 @@ impl Vehicle {
 
     /// drive: the Drive displays' model (made on first use).
     pub fn drive(&self) -> &Arc<Mutex<drive::Drive>> {
-        self.0.drive.get_or_init(|| Arc::new(Mutex::new(drive::Drive::new(std::time::Instant::now()).with_known(PathBuf::from(drive::TYRES_PATH)))))
+        self.0.drive.get_or_init(|| Arc::new(Mutex::new(drive::Drive::new(std::time::Instant::now()).with_known(PathBuf::from(drive::TYRES_PATH)).with_drag_log(PathBuf::from(drag::LOG_PATH)))))
     }
 
     pub fn drive_started(&self) -> bool {
