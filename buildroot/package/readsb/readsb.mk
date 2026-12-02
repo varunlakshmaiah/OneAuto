@@ -13,7 +13,7 @@ READSB_LICENSE_FILES = COPYING
 READSB_DEPENDENCIES = host-pkgconf librtlsdr libusb zlib zstd
 # No git in the tree: the Makefile's git calls fail harmlessly and the version file is used. Only the RTL-SDR
 # front end and no ncurses screen (DISABLE_INTERACTIVE); the target is readsb alone (viewadsb is a copy of it).
-READSB_MAKE_OPTS = RTLSDR=yes DISABLE_INTERACTIVE=yes OPTIMIZE="$(TARGET_CFLAGS)"
+READSB_MAKE_OPTS = RTLSDR=yes DISABLE_INTERACTIVE=yes OPTIMIZE="$(filter-out -D_FORTIFY_SOURCE=%,$(TARGET_CFLAGS))"
 
 define READSB_BUILD_CMDS
 	$(TARGET_MAKE_ENV) $(MAKE) -C $(@D) CC="$(TARGET_CC)" $(READSB_MAKE_OPTS) readsb

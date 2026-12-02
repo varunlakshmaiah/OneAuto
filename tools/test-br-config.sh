@@ -192,9 +192,9 @@ grep -qx rtl_433 $board/car-packages.txt || fail "no rtl_433 in car-packages.txt
 # 0.15.0: the aircraft and vessel decoders, pinned and hashed, RTL-SDR only (no network or web features), at the paths oneauto-radio runs.
 for p in readsb ais-catcher; do
   d=buildroot/package/$p; P=$(tr a-z- A-Z_ <<<$p)
-  for f in Config.in $p.mk $p.hash; do [ -f $d/$f ] || fail "$d/$f missing"; done
+  for f in Config.in $p.mk $p.hash; do [ -f "$d/$f" ] || fail "$d/$f missing"; done
   grep -qxF "source \"\$BR2_EXTERNAL_ONEAUTO_PATH/package/$p/Config.in\"" buildroot/Config.in || fail "buildroot/Config.in does not source $p"
-  has buildroot/configs/oneauto_rpi4_defconfig BR2_PACKAGE_$P=y
+  has buildroot/configs/oneauto_rpi4_defconfig "BR2_PACKAGE_${P}=y"
   grep -qx $p $board/car-packages.txt || fail "car-packages.txt lacks $p"
   grep -qE "^${P}_VERSION = v[0-9.]+\$" $d/$p.mk || fail "$p is not pinned to a tag"
   grep -qE "^sha256  [0-9a-f]{64}  $p-v[0-9.]+\.tar\.gz\$" $d/$p.hash || fail "$p's tarball has no hash"
