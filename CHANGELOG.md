@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Performance setting:** Settings › System › Performance, *Dedicated core*, keeps core 3 for the video decode and
+  pacing threads and the audio mixer, and the rest of OneAuto on cores 0 to 2, with `sched_setaffinity` at run time (no
+  `isolcpus`, no change to the boot line, no reboot). The once-a-minute video line in the log and on the Diagnostics page
+  now ends with the setting, so drops and late frames can be compared with it off and on. Off by default; untried on a Pi.
+- **Fan wiring guide:** `docs/user/fan-wiring.md`: switching an optional fan from GPIO 24 (pin 18) with a logic-level
+  MOSFET, the `dtoverlay=gpio-fan,gpiopin=24,temp=60000` line (commented in the image's `config.txt`), and a `gpio-fan`
+  kernel module loaded after the first frame. A plain 5 V fan on the 5 V pins cannot be controlled in software.
+
 - **HDMI display control (software only, not tried on a monitor):** Devices › HDMI display control detects whether the
   HDMI monitor answers DDC/CI (brightness) and CEC (power). Added, Night mode sets the monitor's own brightness instead of
   the software dim (changes only, at most once a second; any error puts the software dim back for 10 minutes), and a

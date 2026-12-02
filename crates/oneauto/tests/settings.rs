@@ -731,3 +731,18 @@ fn units_migrate_default_save_and_step() {
     let back = load(&hub_path);
     assert_eq!((back.drive.coolant_c, back.units.preset.as_str()), (106, "custom"));
 }
+
+/// Performance: off by default, read, checked, saved and stepped.
+#[test]
+fn performance_is_off_by_default() {
+    assert_eq!(Settings::default().performance, "off");
+    let p = dir("performance").join("settings.toml");
+    for (body, want) in [("performance = \"dedicated\"", "dedicated"), ("performance = \"turbo\"", "off"), ("performance = true", "off")] {
+        std::fs::write(&p, body).unwrap();
+        assert_eq!(load(&p).performance, want, "{body}");
+    }
+    let hub = SettingsHub::new(Settings::default(), p.clone());
+    hub.apply(SettingChange::Performance("dedicated".into()));
+    hub.apply(SettingChange::Performance("turbo".into()));
+    assert_eq!(load(&p).performance, "dedicated");
+}

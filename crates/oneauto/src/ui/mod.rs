@@ -691,6 +691,7 @@ pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
     (ButtonId::CatSystem, "System", &[
         ("Software update", &[ButtonId::SoftwareUpdate]),
         ("Date and time", &[ButtonId::TimeZone, ButtonId::UnitTime, ButtonId::UnitDate]),
+        ("Performance", &[ButtonId::Performance]),
         ("Diagnostics", &[ButtonId::Diagnostics]),
         ("About", &[ButtonId::About, ButtonId::SupportBundle]),
     ]),
@@ -742,7 +743,7 @@ pub enum Ctl {
 pub fn kind(b: ButtonId) -> Ctl {
     match b {
         ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile | ButtonId::HdmiOff => Ctl::Switch,
-        ButtonId::Night | ButtonId::AfterUnplug | ButtonId::Shutdown | ButtonId::MeshShare | ButtonId::UnitPreset => Ctl::Segmented,
+        ButtonId::Night | ButtonId::AfterUnplug | ButtonId::Shutdown | ButtonId::MeshShare | ButtonId::UnitPreset | ButtonId::Performance => Ctl::Segmented,
         b if unit_field(b).is_some() => Ctl::Sheet,
         ButtonId::Volume | ButtonId::VolStart | ButtonId::VolMax | ButtonId::BrightDay | ButtonId::BrightNight | ButtonId::Loudness | ButtonId::AlertCoolant | ButtonId::AlertBattery | ButtonId::AlertTyre => Ctl::Slider,
         ButtonId::Grace => Ctl::Chips,
@@ -845,6 +846,7 @@ fn choices(v: &View, b: ButtonId) -> Option<(Vec<(String, String)>, Option<usize
         ButtonId::AfterUnplug => of(&crate::settings::AFTER_UNPLUG, &s.after_unplug, &named(&[("wait", "Wait for Connect", ""), ("reconnect", "Reconnect wirelessly", "")])),
         ButtonId::Shutdown => of(&SHUTDOWNS, &s.shutdown, &named(&[("poweroff", "Power off", ""), ("stay", "Stay on, dimmed", "")])),
         ButtonId::MeshShare => of(&crate::settings::MESH_SHARE, &s.mesh_share, &named(&[("off", "Off", ""), ("request", "When asked", ""), ("periodic", "Every few minutes", "")])),
+        ButtonId::Performance => of(&crate::performance::MODES, &s.performance, &named(&[("off", "Off", "The scheduler decides"), ("dedicated", "Dedicated core", "Video and audio get core 3")])),
         ButtonId::UnitPreset => of(&crate::units::PRESET_KEYS, &s.units.preset, &|k| (crate::units::label("preset", k).0.to_string(), String::new())),
         b if let Some(i) = unit_field(b) => {
             let (field, keys) = crate::units::FIELDS[i];
@@ -898,6 +900,7 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
         ButtonId::Theme => SettingChange::Core(next(&crate::settings::CORES, &s.core)),
         ButtonId::Scheme => SettingChange::Scheme(next(&crate::settings::SCHEMES, &s.scheme)),
         ButtonId::MeshShare => SettingChange::MeshShare(next(&crate::settings::MESH_SHARE, &s.mesh_share)),
+        ButtonId::Performance => SettingChange::Performance(next(&crate::performance::MODES, &s.performance)),
         ButtonId::UnitPreset => SettingChange::UnitPreset(next(&crate::units::PRESET_KEYS, &s.units.preset)),
         b if let Some(i) = unit_field(b) => SettingChange::Unit(crate::units::FIELDS[i].0, next(crate::units::FIELDS[i].1, s.units().keys()[i])),
         ButtonId::BrightDay => SettingChange::BrightnessStep { night: false, by: 5 * by },
@@ -1058,6 +1061,7 @@ fn setting_row(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::DriveDisplays => link("Drive displays", "demo drive, alerts, sensors and tyres"),
         ButtonId::Devices => link("Devices", "detect and add the OBD adapter, sensors, clock, inputs and knob"),
         ButtonId::DriveDemo => row(format!("Demo drive: {}", on(s.drive.demo)), "a synthetic drive in place of the car and the sensors", false),
+        ButtonId::Performance => row(format!("Performance: {}", if s.performance == "dedicated" { "dedicated core" } else { "off" }), "video and audio on core 3, the rest on the others; takes effect at once", false),
         ButtonId::UnitPreset => row(format!("Units: {}", crate::units::label("preset", &s.units.preset).0), &s.units().preview(), false),
         b if let Some(i) = unit_field(b) => row(format!("{}: {}", UNIT_ROWS[i].1, crate::units::label(crate::units::FIELDS[i].0, s.units().keys()[i]).0), "", false),
         ButtonId::AlertCoolant => row(format!("Coolant alert: {}", s.units().fmt_temp(s.drive.coolant_c as f64)), &format!("the takeover from {} more", s.units().fmt_temp_delta(7.0)), true),
@@ -5131,6 +5135,7 @@ mod tests {
                 vec!["Restart | the Pi starts again; Android Auto reconnects | false | link".into(), "Power off | a clean shutdown; the Pi waits for power again | false | link".into()],
                 vec!["Software update | check for and install a new version | false | link".into()],
                 vec!["Time zone: Asia/Kolkata |  | false".into(), "Clock: 12 hour |  | false".into(), "Date: Day, month |  | false".into()],
+                vec!["Performance: off | video and audio on core 3, the rest on the others; takes effect at once | false".into()],
                 vec!["Diagnostics | health, logs and versions | false | link".into()],
                 vec!["About | version, hardware, licence and updates | false | link".into(), "Save a support bundle | logs and versions to the card, for a bug report | false | link".into()],
             ]
@@ -5148,7 +5153,7 @@ mod tests {
              "Pair phone", "Wireless: off", "After unplugging: reconnect wirelessly", "Video: 1080p", "DPI: 200", "Android Auto layout: strip",
              "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages",
              "Devices", "Sensors and tyres", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera",
-             "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Restart", "Power off", "Software update", "Time zone: UTC", "Clock: 24 hour", "Date: Day, month", "Diagnostics", "About", "Save a support bundle"]
+             "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Restart", "Power off", "Software update", "Time zone: UTC", "Clock: 24 hour", "Date: Day, month", "Performance: off", "Diagnostics", "About", "Save a support bundle"]
         );
     }
 

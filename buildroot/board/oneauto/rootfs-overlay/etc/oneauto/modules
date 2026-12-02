@@ -67,6 +67,9 @@ bcm2835-mmc
 !wire
 !w1-gpio
 !w1_therm
+# The optional temperature-controlled fan (docs/user/fan-wiring.md): loaded with the sensor set, binds only when config.txt
+# has the gpio-fan overlay.
+!gpio-fan
 # Local video's HEVC block (M6, R153, tier 3): built but not loaded from this list: oneauto-modules loads it by name
 # after the OBD set, whatever the wireless setting, before it locks module loading.
 !rpi-hevc-dec

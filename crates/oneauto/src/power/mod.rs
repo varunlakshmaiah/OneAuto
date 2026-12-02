@@ -544,6 +544,9 @@ impl Default for Paths {
     }
 }
 
+/// How often the threads' cores are looked at again (a thread started since is placed; off, the last pass resets them).
+const PERF_EVERY: Duration = Duration::from_secs(2);
+
 /// The HDMI helper is given this long to start before it is first asked.
 const HDMI_START: Duration = Duration::from_secs(3);
 
@@ -567,6 +570,8 @@ struct Power {
     asked: Option<Instant>,
     /// The HDMI monitor (oneauto_screen::hdmi): its helper asked for at, OneAuto's side of the logic, and the link.
     hdmi: (Option<Instant>, oneauto_screen::hdmi::Control, Box<dyn oneauto_screen::hdmi::Link + Send>),
+    /// Settings › System › Performance: the threads' cores, looked at every `PERF_EVERY`.
+    perf: (crate::performance::Placer, Box<dyn crate::performance::Threads + Send>, Option<Instant>),
 }
 
 impl Power {
@@ -587,6 +592,7 @@ impl Power {
             base: None,
             asked: None,
             hdmi: (None, Default::default(), Box::new(oneauto_screen::hdmi::UnixLink(hdmi_socket))),
+            perf: (Default::default(), Box::new(crate::performance::Proc), None),
         }
     }
 
@@ -632,6 +638,13 @@ impl Power {
         let p = &self.paths;
         if self.backlight.0 != s.backlight {
             (self.backlight, self.level) = ((s.backlight.clone(), backlight::open(&s.backlight, &p.pwm)), None);
+        }
+        if self.perf.2.is_none_or(|t| now.saturating_duration_since(t) >= PERF_EVERY) {
+            self.perf.2 = Some(now);
+            let n = self.perf.0.pass(self.perf.1.as_mut(), s.performance == "dedicated");
+            if n > 0 {
+                log::info!("power: performance {}: {n} threads placed", s.performance);
+            }
         }
         let on = self.ignition.on();
         // Bit 0 of the firmware's flags, under-voltage now (R80), as the kernel polled it; an unpatched kernel's alarm
@@ -1315,6 +1328,39 @@ mod tests {
         pw.tick(t2 + Duration::from_secs(400), T0, &s_night);
         assert_eq!(log.lock().unwrap().0.len(), asked, "no retry");
         assert_eq!(shared.get().dim, 40);
+    }
+
+    /// Performance: with the setting on the threads are placed at the next pass, then looked at every two seconds; off, reset.
+    #[test]
+    fn the_performance_setting_places_the_threads_and_off_resets_them() {
+        struct Rec(Arc<Mutex<Vec<(i32, Vec<usize>)>>>);
+        impl crate::performance::Threads for Rec {
+            fn cores(&self) -> usize {
+                4
+            }
+            fn list(&self) -> Vec<(i32, String)> {
+                vec![(1, "display".into()), (2, "power".into())]
+            }
+            fn set(&mut self, tid: i32, cpus: &[usize]) -> std::io::Result<()> {
+                self.0.lock().unwrap().push((tid, cpus.to_vec()));
+                Ok(())
+            }
+        }
+        use std::sync::Arc;
+        let (_d, p) = paths("perf");
+        let t = Instant::now();
+        let mut pw = Power::new(p, PowerShared::default(), t);
+        let rec = Arc::new(Mutex::new(Vec::new()));
+        pw.perf.1 = Box::new(Rec(rec.clone()));
+        pw.tick(t, T0, &settings());
+        assert!(rec.lock().unwrap().is_empty(), "off by default: no thread is touched");
+        let on = Settings { performance: "dedicated".into(), ..settings() };
+        pw.tick(t + Duration::from_secs(3), T0, &on);
+        assert_eq!(*rec.lock().unwrap(), [(1, vec![3]), (2, vec![0, 1, 2])]);
+        rec.lock().unwrap().clear();
+        pw.tick(t + Duration::from_secs(4), T0, &on);
+        pw.tick(t + Duration::from_secs(6), T0, &settings());
+        assert_eq!(*rec.lock().unwrap(), [(1, vec![0, 1, 2, 3]), (2, vec![0, 1, 2, 3])], "off again: every core, without a restart");
     }
 
     /// Tier 2: nothing is read, written or shown before the first frame.

@@ -188,6 +188,9 @@ CONFIG_RTC_CLASS=y
 CONFIG_RTC_DRV_DS1307=m
 CONFIG_PWM=y
 CONFIG_PWM_BCM2835=m
+# An optional temperature-controlled fan on a free GPIO (config.txt's gpio-fan overlay, docs/user/fan-wiring.md): hwmon's
+# gpio-fan, a late module loaded after ui-up with the sensor set, so neither the Image nor the first frame changes.
+CONFIG_SENSORS_GPIO_FAN=m
 # 0.12 (f-install): the reverse camera's USB capture, late modules loaded after ui-up (they bind only to a device plugged
 # in): UVC cameras, and composite-video sticks (usbtv, em28xx, stk1160). No CSI camera (libcamera's ISP path: later).
 CONFIG_MEDIA_USB_SUPPORT=y
