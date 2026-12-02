@@ -33,7 +33,7 @@ GPIO numbers are BCM numbers. "ALTn" is the pin function that the role uses.
 | 15 | 22 | **Amplifier remote-on output** | I2C6 SDA (ALT5), SD0 CLK | Through a transistor or relay: the pin gives 3.3 V at a few mA. |
 | 16 | 23 | **CAN HAT channel 0 interrupt** (later stage) | I2C6 SCL (ALT5) | Waveshare 2-CH CAN HAT: can0 interrupt 23 **(to verify against the HAT's manual)**. |
 | 17 | 3.3 V | | | |
-| 18 | 24 | free | | |
+| 18 | 24 | free | | The optional fan's switch ([fan-wiring.md](fan-wiring.md)): leave it unassigned if you fit one. |
 | 19 | 10 | **SPI0 MOSI** (CAN HAT) | SPI0 MOSI (ALT0) | |
 | 20 | GND | | | |
 | 21 | 9 | **SPI0 MISO** (CAN HAT) | SPI0 MISO, UART4 RXD (ALT4) | This is why UART4 is not used. |

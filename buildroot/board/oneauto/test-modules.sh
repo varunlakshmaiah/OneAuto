@@ -99,7 +99,7 @@ storage='exfat ntfs3 sd_mod uas usb-storage '
 power='i2c-bcm2835 rtc-ds1307 pwm-bcm2835 '
 obd='usbserial ftdi_sio ch341 cp210x pl2303 cdc-acm '
 # drive: the sensor process's buses, after the OBD set.
-sensors='i2c-dev wire w1-gpio w1_therm '
+sensors='i2c-dev wire w1-gpio w1_therm gpio-fan '
 # 0.12: the reverse camera's capture, then CAN with the HAT's SPI host.
 camera='uvcvideo usbtv em28xx em28xx_v4l saa7115 tuner stk1160 ' can='can can_raw can_dev spi_bcm2835 mcp251x '
 late=$storage$power$obd$sensors$camera$can

@@ -477,6 +477,8 @@ has "$frag" '# CONFIG_VT is not set' \
   CONFIG_HID_GENERIC=y CONFIG_USB_HID=y CONFIG_HID_MULTITOUCH=y CONFIG_INPUT_EVDEV=y \
   CONFIG_DMABUF_HEAPS=y CONFIG_DMABUF_HEAPS_CMA=y \
   CONFIG_SQUASHFS=y CONFIG_SQUASHFS_LZ4=y CONFIG_EXT4_FS=y CONFIG_DEVTMPFS=y CONFIG_DEVTMPFS_MOUNT=y
+has "$frag" CONFIG_SENSORS_GPIO_FAN=m # the optional fan (docs/user/fan-wiring.md): a late module, with config.txt's commented overlay
+grep -q '^#dtoverlay=gpio-fan,gpiopin=24,temp=60000$' $board/config.txt || fail "config.txt lacks the gpio-fan overlay line (commented)"
 grep -qxE 'CONFIG_LOCALVERSION="-[a-z0-9]+"' "$frag" || fail "no fixed CONFIG_LOCALVERSION"
 grep -q 'check-kernel)' "$br" || fail "no br.sh check-kernel"
 grep -q 'make -C "$src" O="$out" linux rpi-firmware' "$br" || fail "br.sh check-kernel does not build the kernel"

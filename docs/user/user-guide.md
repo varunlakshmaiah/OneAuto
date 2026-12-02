@@ -319,7 +319,7 @@ Software update. Tap a tile for its group: its sections down the left, one secti
 | Connections | **Wi-Fi internet**: on or off, Network, Wi-Fi country · **Hotspot**: when its password changes · **Mesh radio**: share my position, Messages |
 | Vehicle | **Devices and sensors**: Devices, sensors and tyres · **Controls** · **Drive displays**: demo drive, test alert · **Drive alerts**: coolant, battery and tyre levels · **Reverse camera** |
 | Power | **After the ignition**: grace period (0:30, 1:00, 2:00, 5:00 or 15:00), then power off or stay on dimmed (low voltage always powers off), bench mode (resets at boot) · **Restart or power off** |
-| System | **Software update** · **Date and time**: time zone, clock (12 or 24 hour), date order · **Diagnostics** · **About**: About, save a support bundle |
+| System | **Software update** · **Date and time**: time zone, clock (12 or 24 hour), date order · **Performance**: off or dedicated core · **Diagnostics** · **About**: About, save a support bundle |
 
 The controls: a **switch** for on or off; **segments** for two or three choices; a **slider** with − and + for a number
 (tap either side of the knob for a step); **chips** for the grace period; and for a longer list (video quality, layout,
@@ -336,6 +336,18 @@ Back closes a sheet, then goes up a level, then out of Settings.
 The status bar's time shows "?" until a phone, the network, an RTC or you have set the clock. **Diagnostics** shows boot
 times, temperature, throttling, links and the log's tail. **About** shows version, build, image kind and slot, kernel,
 board, storage, uptime, **Check for update** and **Save a support bundle**.
+
+### Performance
+
+Settings › System › **Performance**: *Off* (the default) leaves every thread where the scheduler puts it. *Dedicated
+core* keeps the Pi's last core (core 3) for the video decode and pacing threads and the audio mixer, and moves the rest of
+OneAuto's threads to cores 0 to 2. It takes effect at once, with no restart, and is undone the same way; nothing in the
+image's boot line changes. Threads are told apart by name, and a thread started later (a new video stream's decoder) is
+placed within two seconds. With fewer than four cores the last core is the dedicated one; with one core nothing is
+separated. To see whether it helps, look at the log's once-a-minute video line, which ends with the setting: "video: shown
+… late … drops … , performance dedicated": compare *late* and *drops* with it off and on over the same drive. Not tried on
+a Pi yet: whether it helps is for the owner to measure. A fan that comes on by temperature is a wiring job:
+[fan-wiring.md](fan-wiring.md).
 
 ### Units
 

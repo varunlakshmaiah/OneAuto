@@ -26,6 +26,7 @@ pub mod panics;
 #[cfg(target_os = "linux")]
 pub use oneauto_data::sandbox;
 pub mod phone;
+pub mod performance;
 pub mod phones;
 pub mod power;
 // f-radio: the radio process's link, the radio pages' model (tier 3).

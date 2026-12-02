@@ -140,6 +140,9 @@ pub struct Settings {
     pub screen: oneauto_screen::Settings,
     /// vehnet: the CAN interfaces, the sensor bus and the canbox.
     pub can: crate::vehicle::can::CanSettings,
+    /// One of `PERFORMANCE`: "dedicated" keeps the last core for the video and audio threads (performance.rs), applied at
+    /// run time; "off" (the default) leaves every thread where the scheduler puts it.
+    pub performance: String,
     /// The display units, the `[units]` table (crate::units): the values stay metric, only their showing changes.
     pub units: crate::units::UnitSettings,
 }
@@ -504,6 +507,7 @@ impl Default for Settings {
             screen: Default::default(),
             can: Default::default(),
             units: Default::default(),
+            performance: "off".into(),
         }
     }
 }
@@ -608,6 +612,7 @@ pub fn load(path: &Path) -> Settings {
     text("after_unplug", &|v| AFTER_UNPLUG.contains(&v), &mut s.after_unplug);
     text("hotspot_password", &|v| HOTSPOT_PASSWORD.contains(&v), &mut s.hotspot_password);
     text("mesh_share", &|v| MESH_SHARE.contains(&v), &mut s.mesh_share);
+    text("performance", &|v| crate::performance::MODES.contains(&v), &mut s.performance);
     let flag = |k: &str, dst: &mut bool| match table.get(k) {
         None => {}
         Some(toml::Value::Boolean(b)) => *dst = *b,
@@ -789,6 +794,8 @@ pub enum SettingChange {
     /// (`units::FIELDS`); a unit makes the preset "custom".
     UnitPreset(String),
     Unit(&'static str, String),
+    /// Settings › System › Performance: one of `performance::MODES`.
+    Performance(String),
 }
 
 /// The settings shared across threads.
@@ -968,6 +975,11 @@ impl SettingsHub {
             SettingChange::HotspotPassword(v) if HOTSPOT_PASSWORD.contains(&v.as_str()) => self.set(|s| s.hotspot_password = v),
             SettingChange::HotspotPassword(v) => {
                 log::warn!("settings: hotspot_password {v:?} is not one of {HOTSPOT_PASSWORD:?}; ignored");
+                false
+            }
+            SettingChange::Performance(v) if crate::performance::MODES.contains(&v.as_str()) => self.set(|s| s.performance = v),
+            SettingChange::Performance(v) => {
+                log::warn!("settings: performance {v:?} is not one of {:?}; ignored", crate::performance::MODES);
                 false
             }
             SettingChange::UnitPreset(p) => {

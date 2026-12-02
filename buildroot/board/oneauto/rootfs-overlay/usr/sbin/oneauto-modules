@@ -66,7 +66,7 @@ log "USB serial modules loaded"
 # drive: the sensor process's buses: i2c-dev for the IMU on I2C bus 1 (after its host, above), and the 1-Wire bus on
 # GPIO 4 with the DS18B20's driver. They bind only to what config.txt's lines turn on, and the process starts later,
 # on OneAuto's request (oneauto-power's s).
-load i2c-dev wire w1-gpio w1_therm
+load i2c-dev wire w1-gpio w1_therm gpio-fan
 log "sensor modules loaded"
 # 0.12: the reverse camera's USB capture (UVC, usbtv, em28xx with its decoder and tuner, stk1160), and CAN with the CAN
 # HAT's SPI host and MCP2515 driver: they bind only to a device plugged in, or once oneauto-canup applies the HAT's

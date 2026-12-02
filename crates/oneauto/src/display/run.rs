@@ -1152,6 +1152,8 @@ impl<D: VideoDecoder> Thread<D> {
         };
         let period = self.ctl.period(at, &stats, sample);
         let g2 = self.ctl.count(at, stats, dropped);
+        // The Performance setting rides on the line, so a run with it off and one with it on compare in the log.
+        let g2 = g2.map(|l| format!("{l}, performance {}", self.link.hub.get().performance));
         if let Some(line) = &g2 {
             self.link.diag.video.lock().unwrap_or_else(PoisonError::into_inner).last_minute = line.trim_start_matches("video: ").to_string();
         }

@@ -12,7 +12,7 @@ means written and tested against simulators, fixtures or the emulator, not yet o
 
 | Part | Why | Notes |
 |---|---|---|
-| Raspberry Pi 4 (2 GB or more) | Runs everything | A fan or heatsink case is recommended in a car |
+| Raspberry Pi 4 (2 GB or more) | Runs everything | A fan or heatsink case is recommended in a car; for a fan that comes on only when warm, see [fan-wiring.md](fan-wiring.md) |
 | microSD card, 8 GB or more | System, data and media partitions | An endurance or industrial card is safer against power cuts |
 | HDMI display + USB touchscreen | The interface | Any mode; OneAuto picks the panel's native 60 Hz mode. Touch calibration is built in |
 | USB audio output (a DAC, or a USB sound card) | Sound | The Pi's own headphone jack is not used. Bit-perfect output when the DSP is off |
