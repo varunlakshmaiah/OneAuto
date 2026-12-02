@@ -2024,3 +2024,64 @@ fn render_all_screens_to_png() {
         shot(&mut ui, "settings", "90-touch-calibration");
     }
 }
+
+/// A Settings slider dragged: brightness applies while the finger moves, a volume when it is let go, and a tap beside
+/// the thumb still steps once; the same at both sizes. With ONEAUTO_RENDER_DIR, a PNG of each slider mid-drag.
+#[test]
+fn settings_slider_drags() {
+    use oneauto::settings::SettingChange;
+    use oneauto::ui::UiAction;
+    use UiKey::{Enter, Next};
+    let dir = std::env::var_os("ONEAUTO_RENDER_DIR").map(PathBuf::from);
+    for (w, h) in [(800u32, 480u32), (1920, 1080)] {
+        // Display & Home › Brightness & night, and Sound › Volume.
+        for (g, name) in [(0, "brightness"), (1, "volume")] {
+            let mut ui = Ui::new(w, h);
+            ui.load_shell(false);
+            ui.set_settings(&Settings { brightness_day: 100, volume: 20, ..Settings::default() }, false);
+            ui.tick(1_795_893_840);
+            ui.set_screen(Screen::Settings);
+            for k in std::iter::repeat_n(Next, 6 + g).chain([Enter, Enter]) {
+                ui.input(UiInput::Key(k));
+            }
+            ui.take_actions();
+            let (x0, x1) = (w as i32 * 55 / 100, w as i32 * 80 / 100);
+            // Find the slider's row: the drag that makes a slide.
+            let mut found = None;
+            for y in (h as i32 / 6..h as i32).step_by(3) {
+                ui.input(UiInput::Pointer { x: x0, y, down: true });
+                ui.input(UiInput::Move { x: x1, y });
+                let moving = ui.take_actions();
+                ui.input(UiInput::Pointer { x: x1, y, down: false });
+                let released = ui.take_actions();
+                let step = |a: &[UiAction]| a.iter().any(|a| matches!(a, UiAction::SetSetting(SettingChange::BrightnessStep { .. } | SettingChange::VolumeStep(_))));
+                if step(&moving) || step(&released) {
+                    found = Some((y, moving, released));
+                    break;
+                }
+            }
+            let (y, moving, released) = found.unwrap_or_else(|| panic!("{name} at {w}x{h}: no drag moved a slider"));
+            if g == 0 {
+                assert!(!moving.is_empty(), "brightness applies while the finger moves");
+                assert!(moving.iter().chain(&released).all(|a| matches!(a, UiAction::SetSetting(SettingChange::BrightnessStep { by, .. }) if *by < 0 && by % 5 == 0)), "{moving:?} {released:?}");
+            } else {
+                assert!(moving.is_empty(), "a volume waits for the release: {moving:?}");
+                assert!(matches!(released[..], [UiAction::SetSetting(SettingChange::VolumeStep(by))] if by > 0 && by % 5 == 0), "{released:?}");
+            }
+            // A tap on the track, not a drag, is still one step.
+            ui.input(UiInput::Pointer { x: x1, y, down: true });
+            ui.input(UiInput::Pointer { x: x1, y, down: false });
+            let tapped = ui.take_actions();
+            assert!(matches!(tapped[..], [UiAction::SetSetting(SettingChange::BrightnessStep { by: -5, .. } | SettingChange::VolumeStep(5))]), "{name} tap: {tapped:?}");
+            // Mid-drag, for a look by eye.
+            if let Some(dir) = &dir {
+                std::fs::create_dir_all(dir).unwrap();
+                ui.input(UiInput::Pointer { x: x0, y, down: true });
+                ui.input(UiInput::Move { x: x1, y });
+                let buf = settled(&mut ui, w, h);
+                save(&dir.join(format!("slider-drag-{name}-{w}x{h}.png")), w, h, &buf);
+                ui.input(UiInput::Pointer { x: x1, y, down: false });
+            }
+        }
+    }
+}
