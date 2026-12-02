@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.14.1 — 2 December 2026
+
+Source archives with every release, draggable sliders, and navigation that stays in place inside Android Auto.
+
+- **GPL source with every release:** each image's corresponding source (`*.legal-info.tar`) is attached to the
+  release, now also for 0.12.1, 0.12.2, 0.13.0 and 0.14.0. `tools/publish-release.sh` creates a release and refuses
+  to publish without the images, checksums, source archives and update files.
+- **Draggable sliders:** Settings' brightness and volume sliders follow a finger. Brightness applies live, volumes on
+  release; the − and + buttons, a tap beside the thumb and the knob keys work as before.
+- **Android Auto keeps each core's navigation:** inside Android Auto, Cockpit keeps its dock, Editorial its tabs and
+  Mosaic its tile column (before, every core fell back to the left rail). Main and Race are unchanged.
+- **SPDX licence headers** on every source file, with a check in the shell suites; `SAFETY` comments on every
+  `unsafe` block outside tests.
+- A screenshot export tool: `tools/export-screens.sh` renders every screen at both sizes.
+
 ## v0.14.0 — 2 December 2026
 
 Units for every value, HDMI display control, a Performance setting, and updated dependencies.
