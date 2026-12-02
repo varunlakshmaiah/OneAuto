@@ -119,6 +119,8 @@ pub struct Settings {
     /// N-1: Wi-Fi internet (Settings › Phone and wireless › Network). Off by default: nothing connects anywhere until
     /// the maintainer switches it on (docs/design/network-design.md N18).
     pub wifi_internet: bool,
+    /// Echo cancellation and noise suppression on the mic during a Bluetooth call (oneauto-dsp `CallCleaner`); on by default.
+    pub call_cleanup: bool,
     /// N-2 (docs/design/ota-design.md D8): look for an update once a boot when the internet is reachable, and only say so on
     /// Home; off by default (the maintainer checks on the Software update page). Installing always needs a tap.
     pub update_check_online: bool,
@@ -496,6 +498,7 @@ impl Default for Settings {
             hotspot_password: "forget".into(),
             aa_layout: LayoutMode::default(),
             wifi_internet: false,
+            call_cleanup: true,
             update_check_online: false,
             update_url: String::new(),
             external_dsp: Vec::new(),
@@ -625,6 +628,7 @@ pub fn load(path: &Path) -> Settings {
     flag("wireless", &mut s.wireless);
     flag("vehicle_connect_at_start", &mut s.vehicle_connect_at_start);
     flag("wifi_internet", &mut s.wifi_internet);
+    flag("call_cleanup", &mut s.call_cleanup);
     flag("update_check_online", &mut s.update_check_online);
     text("update_url", &|v| v.is_empty() || ((v.starts_with("https://") || v.starts_with("file:///")) && v.bytes().all(|b| b.is_ascii_graphic())), &mut s.update_url);
     match table.get("aa_layout").map(|v| v.as_str().and_then(LayoutMode::parse)) {
@@ -775,6 +779,7 @@ pub enum SettingChange {
     AaLayout(LayoutMode),
     /// N-1: Wi-Fi internet on or off.
     WifiInternet(bool),
+    CallCleanup(bool),
     /// N-2: the Software update page's "Check when online".
     UpdateCheckOnline(bool),
     /// From the DSP screen (seam(ui-shell)): a slider's moves are many, so send them with `apply_deferred`.
@@ -942,6 +947,7 @@ impl SettingsHub {
             }
             SettingChange::Wireless(on) => self.set(|s| s.wireless = on),
             SettingChange::WifiInternet(on) => self.set(|s| s.wifi_internet = on),
+            SettingChange::CallCleanup(on) => self.set(|s| s.call_cleanup = on),
             SettingChange::VehicleConnectAtStart(on) => self.set(|s| s.vehicle_connect_at_start = on),
             SettingChange::Country(c) if valid_country(&c) => self.set(|s| s.wifi_country = c),
             SettingChange::Country(c) => {

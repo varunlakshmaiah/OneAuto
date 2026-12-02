@@ -667,6 +667,7 @@ pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
         ("Output and microphone", &[ButtonId::OutCard, ButtonId::MicCard, ButtonId::OutProfile]),
         ("Sound processing", &[ButtonId::Dsp, ButtonId::Equaliser, ButtonId::Speakers, ButtonId::Loudness]),
         ("Music sources", &[ButtonId::Sources]),
+        ("Phone calls", &[ButtonId::CallCleanup]),
     ]),
     (ButtonId::CatPhone, "Phone & Android Auto", &[
         ("Phones", &[ButtonId::PairPhone]),
@@ -743,7 +744,7 @@ pub enum Ctl {
 /// for the grace period, a sheet for a longer list, the theme's pickers; else a link to its page or an action.
 pub fn kind(b: ButtonId) -> Ctl {
     match b {
-        ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile | ButtonId::HdmiOff => Ctl::Switch,
+        ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile | ButtonId::HdmiOff | ButtonId::CallCleanup => Ctl::Switch,
         ButtonId::Night | ButtonId::AfterUnplug | ButtonId::Shutdown | ButtonId::MeshShare | ButtonId::UnitPreset | ButtonId::Performance => Ctl::Segmented,
         b if unit_field(b).is_some() => Ctl::Sheet,
         ButtonId::Volume | ButtonId::VolStart | ButtonId::VolMax | ButtonId::BrightDay | ButtonId::BrightNight | ButtonId::Loudness | ButtonId::AlertCoolant | ButtonId::AlertBattery | ButtonId::AlertTyre => Ctl::Slider,
@@ -898,6 +899,7 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
         ButtonId::Wireless => SettingChange::Wireless(!s.wireless),
         ButtonId::Country => SettingChange::Country(next(&COUNTRIES, &s.wifi_country)),
         ButtonId::NetSwitch => SettingChange::WifiInternet(!s.wifi_internet),
+        ButtonId::CallCleanup => SettingChange::CallCleanup(!s.call_cleanup),
         ButtonId::Theme => SettingChange::Core(next(&crate::settings::CORES, &s.core)),
         ButtonId::Scheme => SettingChange::Scheme(next(&crate::settings::SCHEMES, &s.scheme)),
         ButtonId::MeshShare => SettingChange::MeshShare(next(&crate::settings::MESH_SHARE, &s.mesh_share)),
@@ -1018,6 +1020,7 @@ fn setting_row(v: &View, id: ButtonId) -> SettingRow {
             link("Network", if s.wifi_internet { &line } else { "Wi-Fi internet: off" })
         }
         ButtonId::NetSwitch => row(format!("Wi-Fi internet: {}", on(s.wifi_internet)), "", false),
+        ButtonId::CallCleanup => row(format!("Call clean-up: {}", on(s.call_cleanup)), "echo and noise removed from your voice on calls", false),
         ButtonId::Theme => row(format!("Layout: {}", theme::CORES[theme::index(&crate::settings::CORES, &s.core)].0), "the shape of every screen", false),
         ButtonId::Scheme => row(format!("Colours: {}", theme::SCHEMES[theme::index(&crate::settings::SCHEMES, &s.scheme)].name), "any colour scheme works with any layout", false),
         ButtonId::TouchCal => link("Touch calibration", "four crosses to touch, for a screen that misreads"),
@@ -1115,6 +1118,7 @@ fn control(v: &View, id: ButtonId) -> SettingRow {
     let (name, on) = match id {
         ButtonId::Wireless => ("Wireless Android Auto".into(), s.wireless),
         ButtonId::NetSwitch => ("Wi-Fi internet".into(), s.wifi_internet),
+        ButtonId::CallCleanup => ("Call clean-up".into(), s.call_cleanup),
         ButtonId::Dsp => (name, s.dsp.on && dsp_off(v).is_none()),
         ButtonId::Bench => (name, v.bench),
         ButtonId::DriveDemo => (name, s.drive.demo),

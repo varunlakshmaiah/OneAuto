@@ -12,9 +12,11 @@
 //! dependencies) where OneAuto needs a few hundred lines inside its own mixer's thread.
 
 mod biquad;
+mod callclean;
 mod settings;
 
 pub use biquad::{BUTTERWORTH_Q, Biquad, Coefs};
+pub use callclean::CallCleaner;
 pub use settings::{Band, CHANNEL_NAMES, CM_PER_MS, Channel, Cmd, DspSettings, FREQS, Field, Kind, MAX_USER_PRESETS, Preset, Range, Reset};
 
 /// Output channels. More later: raise it, and add a routing matrix in front of the lines.

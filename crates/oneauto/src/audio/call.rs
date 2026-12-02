@@ -19,6 +19,7 @@ impl CallAudio for CarCall {
         self.audio.start(Stream::Call);
     }
     fn play(&self, pcm: &[i16]) {
+        self.mic.far(pcm);
         self.audio.data(Stream::Call, pcm.iter().flat_map(|s| s.to_le_bytes()).collect());
     }
     fn stop(&self) {

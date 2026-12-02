@@ -132,6 +132,9 @@ Settings › Sound.
 - **Sound processing** is OneAuto's own DSP, off by default; off keeps the output bit-perfect. On, the **Equaliser**
   (presets), **Speakers** (level, distance, high-pass, low-pass) and **Loudness** apply, and the output is no longer
   bit-perfect. With the External DSP profile these rows are dimmed and say why. Calls never go through the DSP.
+- **Phone calls › Call clean-up** (on by default): removes the speakers' echo and steady noise (road, fan) from your voice
+  during a Bluetooth call, with a short extra delay of about 10 ms. Switch it off if your voice sounds thin or choppy. Its
+  settings are a first guess made without a car; they need tuning with a real car and phone.
 - The sound follows the USB DAC: unplug it and the sound moves to the next output (HDMI) with a note at the top.
 
 Verified on hardware: DAC output, bit-perfect rates, DSP on and off yes; roles and the External DSP profile with the amplifier no.
@@ -324,7 +327,7 @@ Software update. Tap a tile for its group: its sections down the left, one secti
 | Group | Sections and their controls |
 |---|---|
 | Display & Home | **Brightness & night**: Night mode (Auto, Day, Night), brightness by day and by night · **Theme**: layout and colour scheme (see Themes) · **Screen**: pinned app, display mode (asks "Keep this display mode?" for 10 s), touch calibration · **Units** and **More units**: see Units below · **Advanced**: backlight (software dim or PWM on GPIO 18) |
-| Sound | **Volume**: volume, the External DSP's start-up and highest volume · **Output and microphone**: output card, microphone card, External DSP profile · **Sound processing**: on or off, Equaliser, Speakers, Loudness · **Music sources** |
+| Sound | **Volume**: volume, the External DSP's start-up and highest volume · **Output and microphone**: output card, microphone card, External DSP profile · **Sound processing**: on or off, Equaliser, Speakers, Loudness · **Music sources** · **Phone calls**: call clean-up on or off |
 | Phone & Android Auto | **Phones**: Pair phone, and a card for each paired phone (Connect or Open, Music on or off, Forget) · **Wireless**: wireless Android Auto, after unplugging · **Android Auto display**: video quality, text size (DPI), layout |
 | Connections | **Wi-Fi internet**: on or off, Network, Wi-Fi country · **Hotspot**: when its password changes · **Mesh radio**: share my position, Messages |
 | Vehicle | **Devices and sensors**: Devices, sensors and tyres · **Controls** · **Drive displays**: demo drive, test alert · **Drive alerts**: coolant, battery and tyre levels · **Reverse camera** |

@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.16.0 — unreleased
+
+- **Call clean-up:** echo cancellation, noise suppression and a high-pass on your voice during Bluetooth calls (Settings › Sound › Phone calls, on by default). Pure Rust, no new dependency. Tested only on synthetic signals; tuning needs a real car.
+
 ## v0.15.0 — 2 December 2026
 
 Aircraft and ship decoders in the image, drag runs, and night mode by the sun.

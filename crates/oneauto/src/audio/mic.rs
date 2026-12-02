@@ -12,6 +12,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use aa_channels::mic_message;
+use oneauto_dsp::CallCleaner;
 use alsa::Direction;
 use alsa::pcm::Format;
 
@@ -48,13 +49,20 @@ pub struct Mic {
     call: Arc<Mutex<Option<SyncSender<Vec<i16>>>>>,
     /// Wakes the thread. Bounded: a full channel loses only a wake-up while 8 wait to be taken.
     wake: SyncSender<()>,
+    /// Call clean-up (echo and noise): the far end goes in through `far`, the mic thread cleans the call's periods.
+    clean: Shared,
 }
+
+/// The cleaner and its switch (the `call_cleanup` setting, read once a second while a call is on).
+#[derive(Clone)]
+struct Shared(Arc<(AtomicBool, Mutex<Box<CallCleaner>>)>);
 
 /// The mic thread's end of a `Mic`.
 struct Commands {
     open: Arc<AtomicBool>,
     call: Arc<Mutex<Option<SyncSender<Vec<i16>>>>>,
     wake: Receiver<()>,
+    clean: Shared,
 }
 
 impl Mic {
@@ -64,7 +72,8 @@ impl Mic {
     pub fn spawn(outbox: Outbox, device: Option<String>, splash: FirstCommit, settings: Option<SettingsHub>) -> Mic {
         let (wake, woken) = sync_channel(8);
         let (open, call) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)));
-        let rx = Commands { open: open.clone(), call: Arc::clone(&call), wake: woken };
+        let clean = Shared(Arc::new((AtomicBool::new(true), Mutex::new(CallCleaner::new(RATE)))));
+        let rx = Commands { open: open.clone(), call: Arc::clone(&call), wake: woken, clean: clean.clone() };
         let start = move || {
             if !splash.wait(SPLASH_WAIT) {
                 log::warn!("no frame on screen within {SPLASH_WAIT:?}; starting the mic anyway");
@@ -73,13 +82,23 @@ impl Mic {
             restarting("mic", || run(&rx, &outbox, device.as_deref(), settings.as_ref()))
         };
         std::thread::Builder::new().name("mic".into()).spawn(start).expect("start the mic thread");
-        Mic { open, call, wake }
+        Mic { open, call, wake, clean }
     }
 
     /// A call takes the mic (`Some`), or gives it back (`None`). Idempotent; never blocks.
     pub fn call(&self, tap: Option<SyncSender<Vec<i16>>>) {
+        if tap.is_some() {
+            lock(&self.clean.0.1).reset();
+        }
         *lock(&self.call) = tap;
         let _ = self.wake.try_send(());
+    }
+
+    /// What the call plays to the speakers (16 kHz), the echo canceller's reference. Never waits for long.
+    pub fn far(&self, pcm: &[i16]) {
+        if self.clean.0.0.load(Relaxed) && lock(&self.call).is_some() {
+            lock(&self.clean.0.1).far(pcm);
+        }
     }
 
     /// Idempotent.
@@ -127,7 +146,7 @@ fn run(rx: &Commands, outbox: &Outbox, device: Option<&str>, settings: Option<&S
         let found = if !set.is_empty() && !set.starts_with("card:") { Some(set) } else { mic_device(&cards(), &set, device) };
         let why = match &found {
             None => "mic: no sound card can capture; set ONEAUTO_MIC to an ALSA device".to_string(),
-            Some(device) => match capture(device, rx, outbox, clock) {
+            Some(device) => match capture(device, rx, outbox, clock, settings) {
                 Ok(true) => continue,
                 Ok(false) => return,
                 Err(e) => format!("mic {device}: {e}"),
@@ -185,7 +204,7 @@ impl Commands {
 /// Opens `device` and sends what it captures until the close (`Ok(true)`) or until every `Mic` is
 /// gone (`Ok(false)`); the device is closed on return. An outbox that refuses (no session, or full)
 /// costs that period: the capture never waits for the session.
-fn capture(device: &str, rx: &Commands, outbox: &Outbox, clock: fn() -> u64) -> Result<bool, Error> {
+fn capture(device: &str, rx: &Commands, outbox: &Outbox, clock: fn() -> u64, settings: Option<&SettingsHub>) -> Result<bool, Error> {
     let pcm = open_pcm(device, Direction::Capture)?;
     let (_, params) = configure(&pcm, RATE, 1, PERIOD, &[Format::S16LE])?; // not inside log!: its arguments run only when info is on
     log::info!("mic {device}: opened, {params}");
@@ -219,6 +238,12 @@ fn capture(device: &str, rx: &Commands, outbox: &Outbox, clock: fn() -> u64) -> 
             None => break Ok(false),
         }
         if let Some(tap) = lock(&rx.call).as_ref() {
+            if let (0, Some(h)) = (to_call % 100, settings) {
+                rx.clean.0.0.store(h.get().call_cleanup, Relaxed);
+            }
+            if rx.clean.0.0.load(Relaxed) {
+                lock(&rx.clean.0.1).process(&mut period[..frames]);
+            }
             // A full tap loses this period: the call's bridge keeps only the newest 80 ms anyway.
             let _ = tap.try_send(period[..frames].to_vec());
             to_call += 1;
