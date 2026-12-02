@@ -662,12 +662,20 @@ fn low_battery_cut_off_defaults_off_and_steps() {
 fn screen_round_trip_and_a_bad_calibration_is_none() {
     let p = dir("screen").join("settings.toml");
     let mut s = Settings::default();
-    s.screen = oneauto_screen::Settings { touch_cal: vec![-1.0, 0.0, 799.0, 0.0, 1.0, 10.0], night_by_clock: true, night_from_h: 20, night_to_h: 7, hdmi_off_with_ignition: true };
+    s.screen = oneauto_screen::Settings { touch_cal: vec![-1.0, 0.0, 799.0, 0.0, 1.0, 10.0], night_by: oneauto_screen::NightBy::Sun, night_by_clock: None, night_from_h: 20, night_to_h: 7, hdmi_off_with_ignition: true };
     save(&p, &s).unwrap();
     assert_eq!(load(&p), s);
     std::fs::write(&p, "[screen]\ntouch_cal = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]\nnight_from_h = 30\n").unwrap();
     let c = load(&p).screen;
     assert!(c.touch_cal.is_empty() && c.night_from_h == 6, "{c:?}");
+    // 0.15.0: the old switch becomes the choice (on: by hours), and is not written again.
+    std::fs::write(&p, "[screen]\nnight_by_clock = true\nnight_from_h = 21\n").unwrap();
+    let c = load(&p).screen;
+    assert!(c.night_by == oneauto_screen::NightBy::Hours && c.night_from_h == 21 && c.night_by_clock.is_none(), "{c:?}");
+    let mut s = Settings::default();
+    s.screen = c;
+    save(&p, &s).unwrap();
+    assert!(!std::fs::read_to_string(&p).unwrap().contains("night_by_clock"));
 }
 
 /// Night mode: Auto, Day or Night. A file from before it takes the `night` flag (true: Night, else Day); Day and

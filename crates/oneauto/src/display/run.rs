@@ -917,6 +917,11 @@ struct Thread<D> {
     screen_cfg: oneauto_screen::Settings,
     tz: String,
     night_seen: Option<(bool, Instant)>,
+    /// The last known position (the saved one, or the GNSS fix as last seen), whether the saved file was read, and when
+    /// it was last looked at while night was off.
+    fix: Option<(f64, f64)>,
+    fix_read: bool,
+    fix_at: Option<Instant>,
     /// f-install: a support bundle being made off this thread: what to say when it is done.
     support_rx: Option<Receiver<String>>,
     /// 0.12 integration: the radio owned the music at the last pass (media::arbiter::Owner::Radio).
@@ -930,7 +935,7 @@ struct Thread<D> {
 impl<D: VideoDecoder> Thread<D> {
     fn new(rx: VideoRx, first_commit: FirstCommit, cursor: CursorPos, link: UiLink) -> Self {
         let (ctl, pacer, decoder_retry) = (Controller::new(), Pacer::new(REFRESH), Instant::now());
-        Self { rx, ctl, pacer, decoder: None, decoder_retry, first_commit, cursor, link, settings_seen: None, mode: String::new(), reopen: false, diag_seen: None, update_seen: None, update_shown: false, update_notice_since: None, restarts: 0, off: None, off_read: None, net_scan: None, net_pause: None, media_seen: None, bt_vol: None, bt_hub_ver: None, bt_target: None, folders: std::sync::mpsc::channel(), power_seen: None, vehicle_shown: None, drive_shown: None, devices_shown: None, drive_cfg: Default::default(), first_flip: None, shell: false, local: None, layout: LayoutMode::default(), nav: Default::default(), delay: DecodeDelay::default(), cam: Default::default(), camera_cfg: Default::default(), batt_cut: false, battery: None, trial: None, reverting: false, screen_cfg: Default::default(), tz: String::new(), night_seen: None, support_rx: None, radio_owned: false, batt_trusted: None, fast: false }
+        Self { rx, ctl, pacer, decoder: None, decoder_retry, first_commit, cursor, link, settings_seen: None, mode: String::new(), reopen: false, diag_seen: None, update_seen: None, update_shown: false, update_notice_since: None, restarts: 0, off: None, off_read: None, net_scan: None, net_pause: None, media_seen: None, bt_vol: None, bt_hub_ver: None, bt_target: None, folders: std::sync::mpsc::channel(), power_seen: None, vehicle_shown: None, drive_shown: None, devices_shown: None, drive_cfg: Default::default(), first_flip: None, shell: false, local: None, layout: LayoutMode::default(), nav: Default::default(), delay: DecodeDelay::default(), cam: Default::default(), camera_cfg: Default::default(), batt_cut: false, battery: None, trial: None, reverting: false, screen_cfg: Default::default(), tz: String::new(), night_seen: None, fix: None, fix_read: false, fix_at: None, support_rx: None, radio_owned: false, batt_trusted: None, fast: false }
     }
 
     /// b2-split: the layout the video is placed by: the setting's, or Full for now.
@@ -1294,6 +1299,7 @@ impl<D: VideoDecoder> Thread<D> {
             let mut info = devices_info(&self.link.vehicle, &self.drive_cfg, Instant::now());
             info.display = self.link.diag.video.lock().unwrap_or_else(PoisonError::into_inner).mode.clone(); // f-install
             info.mesh = u.mesh_detected();
+            info.sun = self.sun_today();
             info.hdmi = self.link.diag.power.hdmi();
             // f-radio: the radio's health readout and simulator, on the RTL-SDR's panel.
             let radio = self.link.vehicle.radio();
@@ -1504,18 +1510,26 @@ impl<D: VideoDecoder> Thread<D> {
             self.end_trial(false);
         }
         u.set_mode_trial(left);
-        if self.screen_cfg.night_by_clock && self.night_seen.is_none_or(|(_, at)| at.elapsed() >= Duration::from_secs(30)) {
+        use oneauto_screen::NightBy;
+        if self.screen_cfg.night_by != NightBy::Off && self.night_seen.is_none_or(|(_, at)| at.elapsed() >= Duration::from_secs(30)) {
             let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
             if let Some(z) = crate::clock::zone(&self.tz).filter(|_| crate::clock::PLAUSIBLE.contains(&t)) {
-                let minute = ((t + i64::from(crate::clock::offset(&z, t))).rem_euclid(86_400) / 60) as u32;
-                let night = oneauto_screen::night_by_clock(minute, self.screen_cfg.night_from_h, self.screen_cfg.night_to_h);
+                let off = crate::clock::offset(&z, t);
+                let minute = ((t + i64::from(off)).rem_euclid(86_400) / 60) as u32;
+                // By sun: the last known position's; no position, or no sunset there today, the fixed hours.
+                let sun = (self.screen_cfg.night_by == NightBy::Sun).then(|| self.last_fix()).flatten().and_then(|(la, lo)| oneauto_screen::night_by_sun(t, off, la, lo));
+                let night = sun.unwrap_or_else(|| oneauto_screen::night_by_clock(minute, self.screen_cfg.night_from_h, self.screen_cfg.night_to_h));
                 if self.night_seen.is_some_and(|(n, _)| n != night) || self.night_seen.is_none() && self.link.hub.get().night != night {
                     self.link.hub.apply(SettingChange::Night(night));
                 }
                 self.night_seen = Some((night, Instant::now()));
             }
-        } else if !self.screen_cfg.night_by_clock {
+        } else if self.screen_cfg.night_by == NightBy::Off {
             self.night_seen = None;
+            if self.fix_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(30)) {
+                self.fix_at = Some(Instant::now());
+                self.last_fix(); // the position is kept up for the day night is switched to By sun
+            }
         }
         // f-install: the reverse camera, at every pass (reverse to picture within 200 ms): it takes the screen first.
         let now = Instant::now();
@@ -3178,6 +3192,36 @@ mod tests {
         assert!(t.drain(None, &mut None));
         assert!(start.elapsed() < DRAIN + Duration::from_millis(50), "the drain took {:?}", start.elapsed());
         assert!(t.rx.try_recv().is_ok(), "the rest waits for the next vblank");
+    }
+}
+
+/// Where the last known GNSS position is kept ("12.9716 77.5946"), for night by the sun.
+const FIX_PATH: &str = "/var/lib/oneauto/lastfix";
+
+impl<D> Thread<D> {
+    /// The last known position: a fresh GNSS fix (saved when it has moved 0.1° or more, about 11 km, so the card is
+    /// written a few times a day at most), else the one saved before.
+    fn last_fix(&mut self) -> Option<(f64, f64)> {
+        let path = std::path::Path::new(FIX_PATH);
+        if !std::mem::replace(&mut self.fix_read, true) {
+            self.fix = crate::data::read_text(path, 64).ok().and_then(|t| oneauto_screen::parse_fix(&t));
+        }
+        let live = self.link.vehicle.drive_started().then(|| self.link.vehicle.drive().lock().unwrap_or_else(PoisonError::into_inner).fix(Instant::now())).flatten();
+        if let Some((la, lo)) = live.filter(|(la, lo)| self.fix.is_none_or(|(a, b)| (la - a).abs() >= 0.1 || (lo - b).abs() >= 0.1)) {
+            self.fix = Some((la, lo));
+            if let Err(e) = crate::data::write_atomic(path, format!("{la:.4} {lo:.4}\n").as_bytes()) {
+                log::warn!("night: cannot save the position: {e}");
+            }
+        }
+        self.fix
+    }
+
+    /// Today's sunrise and sunset, local minutes, at the last known position (Settings › Devices › Display and touch).
+    fn sun_today(&mut self) -> Option<(u32, u32)> {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+        let off = crate::clock::offset(&crate::clock::zone(&self.tz).filter(|_| crate::clock::PLAUSIBLE.contains(&t))?, t);
+        let (la, lo) = self.last_fix()?;
+        oneauto_screen::sun_local(la, lo, (t + i64::from(off)).div_euclid(86_400), off)
     }
 }
 

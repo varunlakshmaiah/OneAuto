@@ -1,11 +1,16 @@
 # Changelog
 
-## v0.15.0 — unreleased
+## v0.15.0 — 2 December 2026
+
+Aircraft and ship decoders in the image, drag runs, and night mode by the sun.
+
+- **Aircraft and ships on the map:** the image now includes the ADS-B decoder (readsb) and the AIS decoder (AIS-catcher), both RTL-SDR only, with no network or web features. Not yet tried on real signals.
 
 - **Drag runs** (Drive's eighth view): a standing-start timer for 0 to 100 km/h (0 to 60 mph with imperial speed
   units) and the quarter mile (402 m), times to 0.01 s. Arm, stop, go. It uses the car's speed (OBD-II or CAN), else
   the GNSS's; a rolling start, a lost signal or a simulated speed gives no time. Results (newest 50, bests kept) are
   saved in `/var/lib/oneauto/drag-runs.toml` and listed on the page.
+- **Night mode by the sun:** Settings › Devices › Display and touch: Off, By hours or By sun (sunset to sunrise at the last GPS position; the hours without one).
 
 ## v0.14.1 — 2 December 2026
 
