@@ -81,7 +81,7 @@ slint-build = "1.19"
 rustix = { version = "1", features = ["pty"] }
 env_logger = "0.11"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
-rcgen = "0.13"
+rcgen = "0.14"
 # The storage helper's note for a card it kept, rendered on Media home (tests/render.rs).
 oneauto-storage = { path = "../oneauto-storage" }
 # g-mapproc: the map reader served from a thread in the Map page's tests, and their fixture map files (OneAuto itself
