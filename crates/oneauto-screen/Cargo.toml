@@ -23,3 +23,6 @@ libc = "0.2"
 [[bin]]
 name = "oneauto-hdmi"
 path = "src/bin/oneauto-hdmi.rs"
+
+[dev-dependencies]
+toml = "1"

@@ -14,9 +14,10 @@ use super::app::{App, ButtonId, DriveData, DriveFig, DriveTile, SensorRow, TyreC
 use super::put_rows;
 use crate::settings::DriveSettings;
 use crate::units::{Press, Units};
+use crate::vehicle::drag;
 use crate::vehicle::drive::{Cal, Drive, SENSORS, Shown};
 
-pub const VIEWS: [&str; 7] = ["Main", "Touring", "Engine", "Diagnostics", "Track day", "Night", "Sensors"];
+pub const VIEWS: [&str; 8] = ["Main", "Touring", "Engine", "Diagnostics", "Track day", "Night", "Sensors", "Drag runs"];
 pub const SENSORS_VIEW: usize = 6;
 
 /// The view's own buttons for the knob's line, before the strip's two keys.
@@ -24,6 +25,7 @@ pub fn controls(view: usize) -> Vec<ButtonId> {
     let own: &[ButtonId] = match view {
         3 => &[ButtonId::ReadCodes, ButtonId::ClearCodes],
         4 => &[ButtonId::LapMark],
+        7 => &[ButtonId::DragArm],
         6 => &[ButtonId::ImuCal, ButtonId::ImuAxis, ButtonId::Devices, ButtonId::TyreFl, ButtonId::TyreFr, ButtonId::TyreRl, ButtonId::TyreRr],
         _ => &[],
     };
@@ -423,6 +425,27 @@ pub fn show(app: &App, d: &Drive, s: &DriveSettings, u: Units, view: usize, aler
             set!(get_night_b_text, set_night_b_text, SharedString::from(u.fmt_dist(d.trip.distance_km, 1)));
             Vec::new()
         }
+        7 => {
+            let (title, time, note, label, armed, ok) = drag_text(d, u, now);
+            set!(get_drag_title, set_drag_title, SharedString::from(title));
+            set!(get_drag_time, set_drag_time, SharedString::from(time));
+            set!(get_drag_note, set_drag_note, SharedString::from(note));
+            set!(get_drag_arm, set_drag_arm, SharedString::from(label));
+            set!(get_drag_armed, set_drag_armed, armed);
+            set!(get_drag_ok, set_drag_ok, ok);
+            let sec = |t: Option<f64>| t.map_or("–".into(), |t| format!("{t:.2} s"));
+            let rows: Vec<DriveFig> = d
+                .drag_log
+                .run
+                .iter()
+                .rev()
+                .take(7)
+                .map(|e| fig(&format!("0 to {} {}", u.fmt_speed(drag::target_kph(e.mph)), sec(e.t_target)), format!("{:.2} s · {}", e.t_quarter, u.fmt_speed(e.trap_kph))))
+                .collect();
+            put_rows(g.get_drag_rows(), rows, |m| g.set_drag_rows(m));
+            let mph = u.speed == crate::units::Speed::Mph;
+            vec![fig("Best target", sec(d.drag_log.best_target(mph))), fig("Best quarter", sec(d.drag_log.best_quarter())), fig("Runs", d.drag_log.run.len().to_string()), fig("Speed from", d.drag_source(now).into())]
+        }
         _ => {
             let rows: Vec<SensorRow> = SENSORS
                 .iter()
@@ -465,6 +488,30 @@ pub fn show(app: &App, d: &Drive, s: &DriveSettings, u: Units, view: usize, aler
     put_rows(g.get_strip(), figs, |m| g.set_strip(m));
 }
 
+/// Track day's drag page: title, the big time, the note, the arm key's label, armed or running, and whether the time
+/// is a result (not a void).
+fn drag_text(d: &Drive, u: Units, now: Instant) -> (String, String, String, &'static str, bool, bool) {
+    use drag::Phase;
+    let target = drag::target_kph(u.speed == crate::units::Speed::Mph);
+    let title = format!("0 TO {} · QUARTER MILE", u.fmt_speed(target).to_uppercase());
+    let (time, note, label, armed, ok) = match d.drag.phase {
+        Phase::Idle => ("–".into(), "Arm, then stop. Timing starts when the car moves off.".into(), "Arm", false, true),
+        Phase::Arming { .. } if d.drag.false_starts > 0 => ("–".into(), "False start: stop for a second to be ready again.".into(), "Cancel", true, true),
+        Phase::Arming { .. } => ("–".into(), "Stop and stay still for a second. A rolling start is not timed.".into(), "Cancel", true, true),
+        Phase::Armed { .. } => ("0.00".into(), "Ready: go when you like.".into(), "Cancel", true, true),
+        Phase::Running => (format!("{:.2}", d.drag.elapsed(d.drag_now(now)).unwrap_or(0.0)), "Running".into(), "Cancel", true, true),
+        Phase::Done(r) => (
+            format!("{:.2}", r.t_quarter),
+            format!("Quarter mile at {}. 0 to {}: {}. Saved.", u.fmt_speed(r.trap_kph), u.fmt_speed(r.target_kph), r.t_target.map_or("not reached".into(), |t| format!("{t:.2} s"))),
+            "Arm again",
+            false,
+            true,
+        ),
+        Phase::Invalid(w) => ("–".into(), w.text().into(), "Arm again", false, false),
+    };
+    (title, time, note, label, armed, ok)
+}
+
 fn corner_pair(d: &Drive, u: Units, now: Instant, first: usize) -> String {
     let v = |c| d.state(Chan::tyre_kpa(c), now).value().map_or("–".into(), |k| tyre_value(k, u));
     format!("{} · {}", v(first), v(first + 1))
@@ -481,6 +528,7 @@ mod tests {
         let heard = vec!["a".to_string(), "b".to_string()];
         assert_eq!((next_tyre("", &heard), next_tyre("a", &heard), next_tyre("b", &heard), next_tyre("x", &[])), ("a".into(), "b".into(), String::new(), String::new()));
         assert_eq!(controls(4), [ButtonId::LapMark, ButtonId::DrivePrev, ButtonId::DriveNext]);
+        assert_eq!(controls(7), [ButtonId::DragArm, ButtonId::DrivePrev, ButtonId::DriveNext]);
     }
 
     #[test]

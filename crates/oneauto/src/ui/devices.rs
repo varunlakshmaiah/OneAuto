@@ -82,6 +82,8 @@ pub struct Info {
     pub cameras: Vec<(String, String)>,
     /// f-install: the display's mode as opened ("1024x600@60").
     pub display: String,
+    /// Today's sunrise and sunset in local minutes at the last known position; `None` without one, or where the sun does not set.
+    pub sun: Option<(u32, u32)>,
     /// vehnet: the CAN process's model; the gear ratios learnt (each cluster: ratio and samples) and the proposal.
     pub can: crate::vehicle::can::Model,
     pub gears: (Vec<(f64, usize)>, Option<Vec<f64>>),
@@ -384,7 +386,7 @@ fn panel(k: usize, i: &Info, s: &Settings) -> (Vec<Row>, String, &'static str) {
         "sound" => rows.push(row("Open Output and microphone", "", Go::OpenAudio)),
         "knob" => rows.push(row("Open Controls: learn its keys", "", Go::OpenControls)),
         "camera" => rows.extend(camera_choice(i, s)),
-        "screen" => rows.extend(screen_rows(s)),
+        "screen" => rows.extend(screen_rows(s, i)),
         "sensorbus" => {}
         "mesh" => rows.push(row("Open Messages: the radio's set-up, name and region", "", Go::OpenMessages)),
         _ if added(s, id) => rows.push(row(format!("Remove {name}"), if matches!(id, "rtc" | "power" | "body" | "gnss") { "Stops at the next start" } else { "" }, Go::Remove(k))),
@@ -551,7 +553,7 @@ fn port_rows(i: &Info, s: &Settings) -> Vec<Row> {
 }
 
 /// f-install: the display's setup: the touch calibration, night by the clock, and what the shell does by itself.
-fn screen_rows(s: &Settings) -> Vec<Row> {
+fn screen_rows(s: &Settings, i: &Info) -> Vec<Row> {
     use oneauto_screen::Change;
     let c = &s.screen;
     let set = |x| Go::Set(SettingChange::Screen(x));
@@ -559,10 +561,22 @@ fn screen_rows(s: &Settings) -> Vec<Row> {
     if !c.touch_cal.is_empty() {
         rows.push(row("Remove the touch calibration", "The panel as it reports itself", set(Change::TouchCal(Vec::new()))));
     }
-    rows.push(row(format!("Night brightness by the clock: {}", if c.night_by_clock { "on" } else { "off" }), "Change", set(Change::NightByClock(!c.night_by_clock))));
-    if c.night_by_clock {
-        rows.push(row(format!("Night from {:02}:00", c.night_from_h), "Tap: an hour later", set(Change::NightFromStep(1))));
-        rows.push(row(format!("Day from {:02}:00", c.night_to_h), "Tap: an hour later", set(Change::NightToStep(1))));
+    use oneauto_screen::NightBy;
+    rows.push(row(format!("Night brightness: {}", c.night_by.words()), "Off, by hours or by sun", set(Change::NightByNext)));
+    if c.night_by != NightBy::Off {
+        let note = if c.night_by == NightBy::Sun { "Tap: an hour later (used where the sun is not known)" } else { "Tap: an hour later" };
+        rows.push(row(format!("Night from {:02}:00", c.night_from_h), note, set(Change::NightFromStep(1))));
+        rows.push(row(format!("Day from {:02}:00", c.night_to_h), note, set(Change::NightToStep(1))));
+    }
+    if c.night_by == NightBy::Sun {
+        let u = s.units();
+        rows.push(info(
+            match i.sun {
+                Some((rise, set)) => format!("Today at the last known position: sunrise {}, sunset {}", u.fmt_clock(rise / 60, rise % 60), u.fmt_clock(set / 60, set % 60)),
+                None => "No sunrise and sunset to show: no position known yet, or the sun does not rise or set there today. The hours are used".into(),
+            },
+            "",
+        ));
     }
     rows.push(info("The display mode, brightness and backlight: Settings › Display (a new mode asks to be kept within 10 s)", ""));
     rows.push(info("The lights input switches night too: Reverse and lights inputs", ""));

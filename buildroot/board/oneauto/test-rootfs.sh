@@ -63,7 +63,9 @@ target() {
   echo "libgstreamer-1.0.so.0 libgstbase-1.0.so.0" >"$1/usr/bin/oneauto"
   for f in pcre2test pcre2grep gi-compile-repository gi-decompile-typelib gio gdbus gsettings aserver hostapd_cli \
     dbus-launch dbus-run-session dbus-test-tool dbus-cleanup-sockets dbus-update-activation-environment dbus-monitor \
-    dbus-send dbus-daemon dbus-uuidgen; do : >"$1/usr/bin/$f"; done
+    dbus-send dbus-daemon dbus-uuidgen readsb; do : >"$1/usr/bin/$f"; done
+  # 0.15.0: the aircraft and vessel decoders (package/readsb, package/ais-catcher); AIS-catcher is C++.
+  echo "libstdc++.so.6" >"$1/usr/bin/AIS-catcher"
   # exfatprogs' tools (package/exfatprogs).
   mkdir -p "$1/usr/sbin"
   for f in mkfs.exfat fsck.exfat tune.exfat exfatlabel dump.exfat exfat2img; do : >"$1/usr/sbin/$f"; done
@@ -883,13 +885,14 @@ for p in car dev; do
   [ "$(cd "$tmp/$p/usr/lib/gstreamer-1.0" && echo *)" = \
     'libgstaiff.so libgstapetag.so libgstapp.so libgstasf.so libgstaudioconvert.so libgstaudioparsers.so libgstaudioresample.so libgstavi.so libgstcoreelements.so libgstflv.so libgstid3demux.so libgstisomp4.so libgstlibav.so libgstmatroska.so libgstmpegpsdemux.so libgstmpegtsdemux.so libgstogg.so libgstpbtypes.so libgstplayback.so libgsttypefindfunctions.so libgstv4l2codecs.so libgstvideo4linux2.so libgstvideoconvertscale.so libgstvideoparsersbad.so libgstvorbis.so libgstwavparse.so' ] ||
     fail "$p: plugins left: $(ls "$tmp/$p/usr/lib/gstreamer-1.0")"
-  [ "$(cd "$tmp/$p/usr/lib" && echo lib*)" = \
-    'libgstbase-1.0.so.0 libgstbase-1.0.so.0.2413.0 libgstcodecs-1.0.so.0 libgstreamer-1.0.so.0.2413.0' ] ||
+  [ "$(LC_COLLATE=C; cd "$tmp/$p/usr/lib" && echo lib*)" = \
+    'libgstbase-1.0.so.0 libgstbase-1.0.so.0.2413.0 libgstcodecs-1.0.so.0 libgstreamer-1.0.so.0.2413.0 libstdc++.so.6 libstdc++.so.6.0.33' ] ||
     fail "$p: libraries left: $(ls "$tmp/$p/usr/lib")"
   # dbus-daemon and dbus-uuidgen run the system bus (Task 9); dev keeps dbus-send and dbus-monitor for triage.
-  tools='dbus-daemon dbus-uuidgen oneauto oneauto-run'
-  [ $p = car ] || tools='dbus-daemon dbus-monitor dbus-send dbus-uuidgen oneauto oneauto-run'
-  [ "$(cd "$tmp/$p/usr/bin" && echo *)" = "$tools" ] || fail "$p: tools left: $(cd "$tmp/$p/usr/bin" && echo *)"
+  # 0.15.0: readsb and AIS-catcher, which oneauto-radio runs, stay (C collation: AIS-catcher sorts first).
+  tools='AIS-catcher dbus-daemon dbus-uuidgen oneauto oneauto-run readsb'
+  [ $p = car ] || tools='AIS-catcher dbus-daemon dbus-monitor dbus-send dbus-uuidgen oneauto oneauto-run readsb'
+  [ "$(LC_COLLATE=C; cd "$tmp/$p/usr/bin" && echo *)" = "$tools" ] || fail "$p: tools left: $(LC_COLLATE=C; cd "$tmp/$p/usr/bin" && echo *)"
   [ "$(cd "$tmp/$p/usr/share/fonts/dejavu" && echo *)" = 'DejaVuSans-Bold.ttf DejaVuSans.ttf' ] ||
     fail "$p: fonts left: $(ls "$tmp/$p/usr/share/fonts/dejavu")"
 done

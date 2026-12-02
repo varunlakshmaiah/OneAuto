@@ -163,8 +163,7 @@ impl Profile {
 
 pub const RTL_433: &str = "/usr/bin/rtl_433";
 pub const RTL_SDR: &str = "/usr/bin/rtl_sdr";
-/// shortcut: readsb and AIS-catcher are not yet Buildroot packages (see CHANGELOG, image integration); their paths and
-/// command lines are the documented ones, unproven on the Pi.
+/// readsb and AIS-catcher are Buildroot packages since 0.15.0 (buildroot/package); their command lines are unproven on the Pi.
 pub const ADSB: &str = "/usr/bin/readsb";
 pub const AIS: &str = "/usr/bin/AIS-catcher";
 /// readsb writes its aircraft.json here (the radio's own run directory).

@@ -1,3 +1,5 @@
 # OneAuto's BR2_EXTERNAL menu.
 source "$BR2_EXTERNAL_ONEAUTO_PATH/package/rpi-eeprom/Config.in"
 source "$BR2_EXTERNAL_ONEAUTO_PATH/package/gst1-v4l2codecs/Config.in"
+source "$BR2_EXTERNAL_ONEAUTO_PATH/package/readsb/Config.in"
+source "$BR2_EXTERNAL_ONEAUTO_PATH/package/ais-catcher/Config.in"

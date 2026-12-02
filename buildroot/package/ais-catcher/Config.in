@@ -1,0 +1,13 @@
+config BR2_PACKAGE_AIS_CATCHER
+	bool "AIS-catcher"
+	depends on BR2_INSTALL_LIBSTDCPP
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	select BR2_PACKAGE_LIBRTLSDR
+	select BR2_PACKAGE_LIBUSB
+	help
+	  The AIS (161.975 and 162.025 MHz) decoder oneauto-radio
+	  runs for the Map's Vessels layer. Built for an RTL-SDR
+	  only: no web viewer, tracker or HTTP/MQTT services, no
+	  database, TLS or other SDR back ends.
+
+	  https://github.com/jvde-github/AIS-catcher

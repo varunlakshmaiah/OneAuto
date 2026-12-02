@@ -141,11 +141,17 @@ Verified on hardware: DAC output, bit-perfect rates, DSP on and off yes; roles a
 **Vehicle** (rail's pinned key by default) shows an OBD-II adapter's values as tiles, the trip, trouble codes
 (**Codes**), the **Log**, **Reset trip**, and a **Drive** key. Without an adapter it shows data marked **SIMULATED**.
 
-**Drive** (Apps, or Vehicle's Drive key) has seven views: **Main** (rpm bar, gear and speed, six tiles including
+**Drive** (Apps, or Vehicle's Drive key) has eight views: **Main** (rpm bar, gear and speed, six tiles including
 the four tyres, the trip), **Touring**, **Engine** (only what this diesel reports, plus named analogue inputs and, from
 0.12, Oil, Oil pressure and EGT when present), **Diagnostics** (codes; Clear needs a second press), **Track day**,
-**Night** and **Sensors**. Swipe or use the strip's two keys to change view.
+**Night**, **Sensors** and **Drag runs**. Swipe or use the strip's two keys to change view.
 
+- **Drag runs (0.15):** times 0 to 100 km/h (0 to 60 mph when Settings › Units has mph) and the quarter mile (402 m).
+  Press **Arm**, stop and stay still for a second, then go: timing starts when the car moves off. It reads the car's
+  speed (OBD-II or CAN), else the GNSS's. A rolling start is not timed, a creep under 10 km/h re-arms it, and a lost or
+  switched speed signal, a stop mid-run or a simulated speed (demo, simulated adapter) voids the run. Times show to
+  0.01 s with the speed at the line; the last 50 runs are kept (the best times are never dropped) and the newest seven
+  are listed. They are on Internal storage and are not exported.
 - **What a tile shows:** a value that is current is bright. A value older than its own timeout is **dimmed** with its
   age (stale). A value never seen, or five timeouts old, is **absent**: its tile collapses or a substitute takes its
   place with the reason. An absent signal is never shown as zero.
@@ -182,6 +188,10 @@ and touch, CAN interfaces, Sensor bus nodes, Canbox (steering keys, doors), Mesh
   example `can1`), on the card's boot partition from a computer; the screen can't do it (`docs/design/sensor-bus.md`). A sensor
   node's values reach the Drive tiles only once you pick their channel on its row.
 - **Display and touch:** a panel's mode, and touch calibration (four crosses) if touches land in the wrong place.
+  **Night brightness** there is Off, By hours (night from one hour to another) or By sun (sunset to sunrise at the last position
+  the GPS gave, kept across restarts, with today's two times shown in your 12 or 24 hour clock). Without a position, or
+  where the sun does not set or rise that day, the hours are used. A file from before 0.15.0 with the old clock switch on
+  becomes By hours.
 - **HDMI display control:** for an HDMI monitor that takes commands over its cable. Detect asks the monitor and says
   *Not supported*, *DDC/CI brightness*, *CEC power*, or both. Add it (it is never added by *Add all found*, because it
   changes what the screen does) and Night mode then dims the monitor itself over DDC/CI, at the brightness you set,
@@ -209,7 +219,7 @@ Apps › Map. An offline moving map, not navigation (turn-by-turn stays Android 
 - **Track:** a breadcrumb line of the drive. **GPX** writes it to a USB drive's `oneauto-tracks/` folder. In 0.12.0-pre1
   GPX says "Permission denied" until the maintainer's storage decision is made (CHANGELOG.md 1.8).
 - **Layers:** Aircraft, Vessels, Mesh, Track. Aircraft and Vessels need the radio's `readsb` and `AIS-catcher`,
-  which are not in the image, so those two layers stay empty today. Mesh shows other nodes once the Messages page has
+  which the image has since 0.15.0 (not yet tried on hardware), and an RTL-SDR with a suitable antenna. Mesh shows other nodes once the Messages page has
   been opened.
 
 Verified on hardware: no.

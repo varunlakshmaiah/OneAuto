@@ -1788,6 +1788,7 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
             Some(UiAction::OpenDrive)
         }
         ButtonId::LapMark => Some(UiAction::Drive(DriveCmd::MarkLap)),
+        ButtonId::DragArm => Some(UiAction::Drive(DriveCmd::DragArm)),
         ButtonId::AlertAck => Some(UiAction::Drive(DriveCmd::Ack)),
         ButtonId::TestAlert => Some(UiAction::Drive(DriveCmd::TestAlert)),
         ButtonId::ImuCal => Some(UiAction::Drive(DriveCmd::Calibrate)),

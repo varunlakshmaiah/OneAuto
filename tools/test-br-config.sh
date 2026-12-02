@@ -189,6 +189,23 @@ grep -qx 'override LIBRTLSDR_SITE = $(call github,rtlsdrblog,rtl-sdr-blog,$(LIBR
 grep -q "librtlsdr-$(sed -n 's/^override LIBRTLSDR_VERSION = //p' $board/pins.mk).tar.gz" $board/patches/librtlsdr/librtlsdr.hash || fail "the fork's tarball has no hash"
 grep -qx 'BR2_PACKAGE_RTL_433=y' buildroot/configs/oneauto_rpi4_defconfig || fail "no rtl_433 in the defconfig"
 grep -qx rtl_433 $board/car-packages.txt || fail "no rtl_433 in car-packages.txt"
+# 0.15.0: the aircraft and vessel decoders, pinned and hashed, RTL-SDR only (no network or web features), at the paths oneauto-radio runs.
+for p in readsb ais-catcher; do
+  d=buildroot/package/$p; P=$(tr a-z- A-Z_ <<<$p)
+  for f in Config.in $p.mk $p.hash; do [ -f "$d/$f" ] || fail "$d/$f missing"; done
+  grep -qxF "source \"\$BR2_EXTERNAL_ONEAUTO_PATH/package/$p/Config.in\"" buildroot/Config.in || fail "buildroot/Config.in does not source $p"
+  has buildroot/configs/oneauto_rpi4_defconfig "BR2_PACKAGE_${P}=y"
+  grep -qx $p $board/car-packages.txt || fail "car-packages.txt lacks $p"
+  grep -qE "^${P}_VERSION = v[0-9.]+\$" $d/$p.mk || fail "$p is not pinned to a tag"
+  grep -qE "^sha256  [0-9a-f]{64}  $p-v[0-9.]+\.tar\.gz\$" $d/$p.hash || fail "$p's tarball has no hash"
+  grep -qx "${P}_LICENSE = GPL-3.0+" $d/$p.mk || fail "$p has no licence"
+  grep -q "${P}_LICENSE_FILES" $d/$p.mk || fail "$p has no licence file for legal-info"
+done
+grep -qx zstd $board/car-packages.txt || fail "car-packages.txt lacks zstd (readsb)"
+grep -q -- "-DAPI=OFF -DWEBVIEWER=OFF" buildroot/package/ais-catcher/ais-catcher.mk || fail "AIS-catcher builds its web server"
+grep -q "DISABLE_INTERACTIVE=yes" buildroot/package/readsb/readsb.mk || fail "readsb is not built without its screen"
+grep -qx 'pub const ADSB: &str = "/usr/bin/readsb";' crates/oneauto-radio/src/arbiter.rs || fail "the radio does not run /usr/bin/readsb"
+grep -qx 'pub const AIS: &str = "/usr/bin/AIS-catcher";' crates/oneauto-radio/src/arbiter.rs || fail "the radio does not run /usr/bin/AIS-catcher"
 # 0.12: USB capture is back for the reverse camera (MEDIA_USB_SUPPORT), so the DVB core is what stays off.
 grep -qx '# CONFIG_DVB_CORE is not set' $board/linux.fragment || fail "a DVB driver could claim the RTL-SDR"
 mk=$pk/gst1-v4l2codecs.mk

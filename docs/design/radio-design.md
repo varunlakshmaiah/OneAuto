@@ -65,8 +65,8 @@ below are starting points only. AGC is always off.
 | FM | 87.5–108 MHz | about 1 M, decimated | in-process | audio stream, RDS |
 | AM | 530–1700 kHz | low | in-process | audio stream |
 | Spectrum | chosen | up to 2.4 M | in-process FFT | UI |
-| Aircraft | 1090 MHz | 2.0–2.4 M | external | target cache |
-| Ships | 162.0 MHz (both channels) | 250 k–1 M | external | target cache |
+| Aircraft | 1090 MHz | 2.0–2.4 M | `readsb` (package/readsb: RTL-SDR only, no --net) | target cache |
+| Ships | 162.0 MHz (both channels) | 250 k–1 M | `AIS-catcher` (package/ais-catcher: no web or HTTP) | target cache |
 
 ## 5. Priorities and time-sharing
 1. **Foreground:** radio being listened to, or a radio view the maintainer has open.
