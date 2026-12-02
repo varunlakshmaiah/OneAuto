@@ -323,9 +323,8 @@ export component App inherits Window {
 
     // The way around, by core: 0 the rail on the left (Main, Race), 1 Cockpit's dock along the foot, 2 Editorial's tabs
     // under the status bar, 3 Mosaic's tile column on the right.
-    // shortcut: around the projection every core has the rail, since display::geometry gives the phone the rail's page
-    // area; make that region follow the core if the others should keep their own way there.
-    property <int> nav: root.screen == Screen.projection ? 0 : Theme.core == 2 ? 1 : Theme.core == 3 ? 2 : Theme.core == 4 ? 3 : 0;
+    // Around the projection too: display::geometry gives the phone the page area this leaves (ui::page_rect_nav).
+    property <int> nav: Theme.core == 2 ? 1 : Theme.core == 3 ? 2 : Theme.core == 4 ? 3 : 0;
     property <length> dock-h: Theme.rail-w * 0.8;
     property <length> tab-h: max(48px, 44px * Theme.u);
     // The page area: inside the way around, and between the status bar and the bottom bar on a normal page; under the

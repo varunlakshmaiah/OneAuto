@@ -898,6 +898,7 @@ struct Thread<D> {
     local: Option<LocalPlay>,
     /// The Android Auto layout setting, as the hub had it at the last pass.
     layout: LayoutMode,
+    nav: crate::ui::Nav,
     delay: DecodeDelay,
     /// f-install: the reverse camera (tier 3: nothing made until it is first shown), and its settings as the hub had
     /// them at the last pass.
@@ -928,7 +929,7 @@ struct Thread<D> {
 impl<D: VideoDecoder> Thread<D> {
     fn new(rx: VideoRx, first_commit: FirstCommit, cursor: CursorPos, link: UiLink) -> Self {
         let (ctl, pacer, decoder_retry) = (Controller::new(), Pacer::new(REFRESH), Instant::now());
-        Self { rx, ctl, pacer, decoder: None, decoder_retry, first_commit, cursor, link, settings_seen: None, mode: String::new(), reopen: false, diag_seen: None, update_seen: None, update_shown: false, update_notice_since: None, restarts: 0, off: None, off_read: None, net_scan: None, net_pause: None, media_seen: None, bt_vol: None, bt_hub_ver: None, bt_target: None, folders: std::sync::mpsc::channel(), power_seen: None, vehicle_shown: None, drive_shown: None, devices_shown: None, drive_cfg: Default::default(), first_flip: None, shell: false, local: None, layout: LayoutMode::default(), delay: DecodeDelay::default(), cam: Default::default(), camera_cfg: Default::default(), batt_cut: false, battery: None, trial: None, reverting: false, screen_cfg: Default::default(), tz: String::new(), night_seen: None, support_rx: None, radio_owned: false, batt_trusted: None, fast: false }
+        Self { rx, ctl, pacer, decoder: None, decoder_retry, first_commit, cursor, link, settings_seen: None, mode: String::new(), reopen: false, diag_seen: None, update_seen: None, update_shown: false, update_notice_since: None, restarts: 0, off: None, off_read: None, net_scan: None, net_pause: None, media_seen: None, bt_vol: None, bt_hub_ver: None, bt_target: None, folders: std::sync::mpsc::channel(), power_seen: None, vehicle_shown: None, drive_shown: None, devices_shown: None, drive_cfg: Default::default(), first_flip: None, shell: false, local: None, layout: LayoutMode::default(), nav: Default::default(), delay: DecodeDelay::default(), cam: Default::default(), camera_cfg: Default::default(), batt_cut: false, battery: None, trial: None, reverting: false, screen_cfg: Default::default(), tz: String::new(), night_seen: None, support_rx: None, radio_owned: false, batt_trusted: None, fast: false }
     }
 
     /// b2-split: the layout the video is placed by: the setting's, or Full for now.
@@ -1079,7 +1080,7 @@ impl<D: VideoDecoder> Thread<D> {
                 }
                 display.set_projection(self.ctl.projection());
                 let mode = self.mode();
-                display.set_region(ProjectionLayout::new(mode, (w, h)).region); // mid-session too: the HVS rescales
+                display.set_region(ProjectionLayout::with_nav(self.nav, mode, (w, h)).region); // mid-session too: the HVS rescales
                 let region = display.region(); // the whole screen if the driver rejected the layout's
                 if published != Some(region) {
                     let layout = (region != whole).then_some(ProjectionLayout { mode, region });
@@ -1676,6 +1677,7 @@ impl<D: VideoDecoder> Thread<D> {
         }
         self.reopen = s.display_mode != self.mode;
         self.layout = s.aa_layout;
+        self.nav = crate::ui::Nav::of(&s.core);
         if let Some(u) = ui {
             u.set_settings(&s, hub.bench());
             if let Some(w) = self.link.wireless.get() {

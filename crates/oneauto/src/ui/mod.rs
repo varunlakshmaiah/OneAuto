@@ -74,7 +74,7 @@ use app::{AppTile, ButtonId, DspChoice, DspCol, DspSlider, HomeCard, Icons, KeyC
 use keyboard::{Key, Keyboard, Layout};
 use library::{Arts, Go, LibRows, Place, held};
 pub use app::PageKind;
-pub use shell::{AaMedia, Links, Metrics, NavView, WallClock, aa_media, audio_out_label, clock_text, content_rect, distance_text, fonts_registered, links, maneuver_icon, metrics, nav_view, page_rect, turn_icon, wall_clock, wireless_step};
+pub use shell::{AaMedia, Links, Metrics, Nav, NavView, WallClock, aa_media, audio_out_label, clock_text, content_rect, distance_text, fonts_registered, links, maneuver_icon, metrics, nav_view, page_rect, page_rect_nav, turn_icon, wall_clock, wireless_step};
 
 /// How long the boot animation runs (R114: at most 0.8 s, and any input ends it), and how often it draws a new
 /// frame (about 30 a second).
