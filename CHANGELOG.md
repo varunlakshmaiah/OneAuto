@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.14.0 — 2 December 2026
+
+Units for every value, HDMI display control, a Performance setting, and updated dependencies.
 
 - **Updates when the download folder is too small:** the "not enough room" message and the update page now say what to do:
   copy the `.oaupd` file onto the card's music partition from a computer, or onto a USB stick; either is found by
