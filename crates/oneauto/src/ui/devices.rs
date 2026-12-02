@@ -15,7 +15,7 @@ use crate::settings::{Analog, DriveChange, SettingChange, Settings};
 use crate::vehicle::drive::DriveCmd;
 
 /// Each kind: its id (the settings' and the sensor process's), its name, and what the wizard says while it looks.
-pub const KINDS: [(&str, &str, &str); 17] = [
+pub const KINDS: [(&str, &str, &str); 18] = [
     ("obd", "OBD-II adapter", "an OBD-II adapter"),
     ("imu", "Motion sensor", "a motion sensor"),
     ("gnss", "GNSS receiver", "a GNSS receiver"),
@@ -37,6 +37,8 @@ pub const KINDS: [(&str, &str, &str); 17] = [
     ("canbox", "Canbox (steering keys, doors)", "a canbox"),
     // f-mesh: the Meshtastic LoRa board (the Messages app); set up on its page.
     ("mesh", "Mesh radio (Meshtastic)", "a mesh radio board"),
+    // The monitor's own brightness (DDC/CI) and power (CEC) over its HDMI cable, through the display helper.
+    ("hdmi", "HDMI display control", "an HDMI monitor that takes DDC/CI or CEC"),
 ];
 
 /// How long the wizard waits for the sensor process's answers (GNSS listens at three speeds on each port).
@@ -84,6 +86,8 @@ pub struct Info {
     pub gears: (Vec<(f64, usize)>, Option<Vec<f64>>),
     /// f-mesh: the mesh radio's Detect answer, from the Messages page's process; `None` before the page is opened.
     pub mesh: Option<(bool, String)>,
+    /// What the HDMI monitor answered to the display helper's last look; `None` before any.
+    pub hdmi: Option<oneauto_screen::hdmi::Caps>,
     /// f-radio: the radio's health (the noise floor by frequency: MHz, dBFS a bin), its simulator, its link.
     pub radio_noise: Vec<(u32, f32)>,
     pub radio_sim: bool,
@@ -157,6 +161,7 @@ pub fn detected(i: &Info, id: &str) -> Option<(bool, String)> {
         "sound" if !i.outputs.is_empty() => Some((true, format!("Output: {}; microphone: {}", i.outputs.join(", "), if i.mics.is_empty() { "none".into() } else { i.mics.join(", ") }))),
         "sound" => Some((false, "no sound card".into())),
         "mesh" => i.mesh.clone(),
+        "hdmi" => i.hdmi.map(|c| (c.ddc || c.cec, if c.ddc || c.cec { c.words().to_string() } else { "Not supported: the monitor answers neither DDC/CI nor CEC (some monitors, docks and adapters hide them)".into() })),
         "knob" if !i.knobs.is_empty() => Some((true, format!("Seen: {}", i.knobs.join(", ")))),
         "knob" => Some((false, "no key pressed on a knob or keypad yet: press one".into())),
         "screen" => Some((true, if i.display.is_empty() { "the display is starting".into() } else { format!("{}, the shell at its own size", i.display) })),
@@ -180,7 +185,7 @@ pub fn state(i: &Info, s: &Settings, id: &str) -> (State, String) {
     let fresh = |c| i.value(c).is_some();
     let (ok, why) = match id {
         "obd" => (i.obd_live, i.obd.clone()),
-        "sound" | "knob" | "screen" | "mesh" => (found.as_ref().is_some_and(|f| f.0), found.map(|f| f.1).unwrap_or_default()),
+        "sound" | "knob" | "screen" | "mesh" | "hdmi" => (found.as_ref().is_some_and(|f| f.0), found.map(|f| f.1).unwrap_or_default()),
         "camera" if s.camera.device == oneauto_camera::TEST => (true, "the test pattern (the simulator)".into()),
         "camera" => (i.cameras.iter().any(|c| c.0 == s.camera.device), format!("{}: {}", s.camera.device, if i.cameras.iter().any(|c| c.0 == s.camera.device) { "plugged in" } else { "not plugged in" })),
         "can" | "sensorbus" | "canbox" => return super::vehnet::state(i, s, id),
@@ -281,6 +286,7 @@ fn step(i: &Info, k: usize, since: Instant, now: Instant) -> (Option<bool>, Stri
     let done = i.detect_done.is_some_and(|t| t >= since);
     match detected(i, id) {
         Some((f, t)) => (Some(f), format!("{name}: {t}")),
+        None if done && id == "hdmi" => (Some(false), format!("{name}: no answer yet from the display helper (it starts a few seconds after Detect)")),
         None if done => (Some(false), format!("{name}: the sensor process gave no answer")),
         None if now.saturating_duration_since(since) >= DETECT_FOR => (Some(false), format!("{name}: no answer from the sensor process ({})", if i.link.is_empty() { "not started" } else { &i.link })),
         None => (None, format!("Looking for {looking}…")),
@@ -290,7 +296,7 @@ fn step(i: &Info, k: usize, since: Instant, now: Instant) -> (Option<bool>, Stri
 /// Add all found adds these when found: not the GPIO roles (a pin always reads something: the maintainer checks the level
 /// changes with the key first), and not what is always there.
 fn auto_add(id: &str) -> bool {
-    !matches!(id, "power" | "body" | "sound" | "knob" | "camera" | "screen" | "sensorbus" | "mesh")
+    !matches!(id, "power" | "body" | "sound" | "knob" | "camera" | "screen" | "sensorbus" | "mesh" | "hdmi")
 }
 
 /// The changes Add all found makes: each device found and not yet added; nothing already added is touched.
@@ -401,6 +407,10 @@ fn panel(k: usize, i: &Info, s: &Settings) -> (Vec<Row>, String, &'static str) {
             rows.extend(port_rows(i, s));
         }
         "mesh" => rows.extend(port_rows(i, s)),
+        "hdmi" => {
+            rows.push(info("Night mode dims the monitor itself over DDC/CI where it can, else the picture is dimmed in software; on any error it stays in software for ten minutes.", ""));
+            rows.push(row(format!("Turn the screen off with the ignition: {}", if s.screen.hdmi_off_with_ignition { "on" } else { "off" }), "Change (also in Settings › Display & Home › Advanced)", Go::Set(SettingChange::Screen(oneauto_screen::Change::HdmiOffWithIgnition(!s.screen.hdmi_off_with_ignition)))));
+        }
         "imu" => {
             let g = |c| v(c).map_or("–".into(), |x| format!("{x:+.2}"));
             rows.push(info(format!("G: forward {} g, side {} g; yaw {} °/s", g(Chan::GLon), g(Chan::GLat), g(Chan::YawRate)), ""));
@@ -676,6 +686,26 @@ mod tests {
         assert_eq!(rows[0].text, "Now live: Motion sensor");
         assert!(rows.iter().any(|r| r.text.starts_with("Motion sensor: works now; calibrate")), "{rows:?}");
         assert!(rows.iter().any(|r| r.text.starts_with("Ignition and power latch: watch the level")), "{rows:?}");
+    }
+
+    /// The HDMI monitor: found (or not supported) by Detect, added only by hand, and its panel has the opt-in switch.
+    #[test]
+    fn the_hdmi_monitor_says_what_it_supports_and_is_never_added_by_add_all() {
+        use oneauto_screen::hdmi::Caps;
+        let (mut i, mut s) = (Info::default(), Settings::default());
+        assert_eq!(state(&i, &s, "hdmi"), (State::NotFitted, "press Detect to look for it".into()));
+        i.hdmi = Some(Caps { ddc: true, cec: false });
+        assert_eq!(state(&i, &s, "hdmi"), (State::Found, "DDC/CI brightness".into()));
+        assert!(add_all(&i, &s).iter().all(|c| *c != add_change("hdmi", true)), "it changes the screen: only added by hand");
+        i.hdmi = Some(Caps::default());
+        assert!(state(&i, &s, "hdmi").1.starts_with("Not supported"));
+        s.drive.added.push("hdmi".into());
+        i.hdmi = Some(Caps { ddc: false, cec: true });
+        assert_eq!(state(&i, &s, "hdmi"), (State::Working, "CEC power".into()));
+        let k = KINDS.iter().position(|k| k.0 == "hdmi").unwrap();
+        let (rows, ..) = page(Mode::Panel(k), &i, &s, Instant::now());
+        let sw = rows.iter().find(|r| r.text.starts_with("Turn the screen off with the ignition: off")).expect("the switch");
+        assert_eq!(sw.go, Go::Set(SettingChange::Screen(oneauto_screen::Change::HdmiOffWithIgnition(true))));
     }
 
     #[test]

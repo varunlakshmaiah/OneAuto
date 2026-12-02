@@ -1290,6 +1290,7 @@ impl<D: VideoDecoder> Thread<D> {
             let mut info = devices_info(&self.link.vehicle, &self.drive_cfg, Instant::now());
             info.display = self.link.diag.video.lock().unwrap_or_else(PoisonError::into_inner).mode.clone(); // f-install
             info.mesh = u.mesh_detected();
+            info.hdmi = self.link.diag.power.hdmi();
             // f-radio: the radio's health readout and simulator, on the RTL-SDR's panel.
             let radio = self.link.vehicle.radio();
             (info.radio_sim, info.radio_noise) = (radio.settings().sim, radio.view().noise);
@@ -1848,7 +1849,10 @@ impl<D: VideoDecoder> Thread<D> {
                 }
                 Action::Vehicle(c) => self.link.vehicle.send(c),
                 Action::Drive(c) => self.link.vehicle.drive().lock().unwrap_or_else(PoisonError::into_inner).cmd(c, Instant::now(), &self.drive_cfg),
-                Action::Detect => self.link.vehicle.detect(),
+                Action::Detect => {
+                    self.link.vehicle.detect();
+                    self.link.diag.power.hdmi_detect(); // the display helper looks at the monitor again
+                }
                 Action::Can(c) => self.link.vehicle.can().cmd(c),
                 Action::Radio(c) => {
                     let radio = self.link.vehicle.radio();

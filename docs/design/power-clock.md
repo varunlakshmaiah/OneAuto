@@ -191,6 +191,8 @@ MCCS brightness is a 7-byte write: `51 84 03 10 hi lo checksum`, where the check
 
 Small HDMI touch panels' scaler boards (Realtek RTD2660/2556 and similar) often don't implement DDC/CI, or ignore VCP 0x10. Waveshare-style panels usually dim with buttons or a PWM pad instead. So: feasible in software, panel-dependent, and the software dim stays the default.
 
+*Update (0.14): built as the opt-in `oneauto-hdmi` helper (crates/oneauto-screen/src/hdmi.rs, `src/bin/oneauto-hdmi.rs`): root opens the connector's DDC bus (through the DRM connector's `ddc` link) and `/dev/cec0`, then drops to uid `hdmi` with a system-call filter that refuses `I2C_SLAVE_FORCE` and `I2C_RDWR`, so only the monitor's 0x37 is reachable, and only fixed frames are sent (VCP 0x10 and 0xD6). OneAuto still has no I2C bus.*
+
 R108 gives oneauto no DDC bus. Raw i2c-dev reaches every address on it, including a panel scaler's in-system programming, which could leave a dead panel that survives a reflash (review P-I2). If the maintainer opts in, the design is:
 - root loads `i2c-dev` and keeps the bus to itself;
 - OneAuto asks through the power FIFO, with a byte range for a brightness level;

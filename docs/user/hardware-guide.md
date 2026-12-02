@@ -56,6 +56,16 @@ OBD adapters, mesh boards and canbox adapters all appear as USB serial ports. On
 its USB chip. When it guesses wrong (for example a mesh board with a CH340 chip, which looks like an OBD adapter),
 set the port's role by hand: Devices › the port's row › **Automatic / Mesh radio / OBD-II**. The choice is saved.
 
+### HDMI monitors that dim and turn off over the cable (optional)
+
+OneAuto can set a monitor's own brightness over **DDC/CI** and switch it off and on with **CEC** (Devices › HDMI display
+control; the setting is off until you add it). It uses the HDMI cable alone, no wiring. Most desktop and TV-style
+monitors answer; **small HDMI touch panels often do not**: their scaler boards (Realtek RTD2660 and similar) usually
+ignore DDC/CI and do not pass CEC, and a cheap HDMI splitter, capture card or USB-C dock may hide both. Then Detect says
+*Not supported* and nothing changes: Night mode keeps dimming the picture in software, and the screen stays on with the
+ignition (use the panel's own button, a PWM backlight, or a switched power feed). Leave **Turn the screen off with the ignition** off for a monitor that wakes slowly or shows "no signal"
+messages.
+
 ## 3. The default pin map
 
 All GPIO numbers are BCM numbers. Never put 12 V on a Pi pin: car signals go through an opto-isolator board.

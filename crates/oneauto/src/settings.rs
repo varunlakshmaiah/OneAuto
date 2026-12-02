@@ -233,7 +233,7 @@ pub const SCALES: [f64; 15] = [-100.0, -25.0, -10.0, -2.5, -1.0, 0.1, 0.2, 0.25,
 pub const TANK_L: (u32, u32) = (20, 120);
 /// The tank sizes the Devices page steps through, litres.
 pub const TANKS: [u32; 12] = [30, 35, 38, 40, 42, 45, 50, 55, 60, 65, 70, 80];
-const DEVICE_IDS: [&str; 9] = ["imu", "gnss", "temp", "rtc", "power", "body", "adc", "can", "canbox"];
+const DEVICE_IDS: [&str; 10] = ["imu", "gnss", "temp", "rtc", "power", "body", "adc", "can", "canbox", "hdmi"];
 
 pub const GEARS: [f64; 5] = [8.9, 16.6, 25.0, 33.7, 42.2];
 pub const COOLANT_C: (u32, u32) = (95, 115);

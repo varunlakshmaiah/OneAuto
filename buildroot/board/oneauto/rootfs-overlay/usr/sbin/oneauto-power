@@ -472,6 +472,18 @@ btaudio() {
     setpriv --nnp chpst -u btaudio:btaudio /usr/sbin/oneauto-btaudio "$o/sock" </dev/null >/dev/null 2>>"$kmsg" &
   log "Bluetooth decoder started"
 }
+# The HDMI monitor's helper (DDC/CI brightness, CEC power), as OneAuto asks (h) once a monitor is added or detected: it
+# starts as root only to open the connector's DDC bus and /dev/cec0, then drops itself to uid and gid hdmi (no new
+# privileges, limits, a system-call filter that allows Unix sockets and refuses I2C_SLAVE_FORCE and I2C_RDWR), in root's
+# /run/oneauto-hdmi made hdmi:oneauto 0750, so OneAuto may connect and nobody else; its lines to the kernel log.
+hdmi() {
+  [ -x /usr/sbin/oneauto-hdmi ] || { log "no display helper in this image"; return 0; }
+  ! pidof oneauto-hdmi >/dev/null || return 0
+  o=$run/oneauto-hdmi
+  [ -d "$o" ] || { mkdir -m 0750 "$o" && chown hdmi:oneauto "$o"; } || { log "no display helper directory"; return 0; }
+  /usr/sbin/oneauto-hdmi "$o/sock" </dev/null >/dev/null 2>>"$kmsg" &
+  log "display helper started"
+}
 # drive: the clock from the GNSS receiver's first good fix, as OneAuto asks (g), once a boot and never over an RTC's or
 # the network's time: the sensor process's own file ("<unix time> <uptime>"), read as its uid, 32 bytes at most, within
 # 2 s, digits only; the fix's age from the uptimes (at most 10 s), and the time within the bounds (M4, `bounded`). It
@@ -541,6 +553,7 @@ while :; do
     f) radio ;;
     t) rds_clock ;;
     u) btaudio ;;
+    h) hdmi ;;
     g) gnss_clock ;;
     d) hw ;;
     a) amp 1 ;;
