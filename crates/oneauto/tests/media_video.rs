@@ -59,6 +59,14 @@ fn play(name: &str, o: Opts, until_us: Option<u64>) -> Result<Played, String> {
             let end = a.0;
             got.audio.push(a);
             if until_us.is_some_and(|u| end >= u) {
+                // Audio can be 0.5 s in before the first software-decoded picture is out (a fast audio path on a runner): wait for it.
+                let wait = Instant::now() + Duration::from_secs(5);
+                while got.frames.is_empty() && p.has_video() && Instant::now() < wait {
+                    if let Some(MediaFrame::Raw(r)) = out.frame() {
+                        got.frames.push(Seen { pts_us: r.pts_us, w: r.w, h: r.h, par: r.par, format: String::new() });
+                    }
+                    std::thread::sleep(Duration::from_millis(2));
+                }
                 got.events.extend(p.events());
                 return Ok(got);
             }
