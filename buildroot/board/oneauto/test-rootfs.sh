@@ -1048,9 +1048,9 @@ t=power_bytes_and_ui_up_tokens # merge 3: the one list of what OneAuto may ask r
 pw=$ov/usr/sbin/oneauto-power
 bytes=$(sed -nE 's/^    ([a-z])\) .*/\1/p' "$pw" | sort | tr -d '\n')
 # 0.12: f-install's amplifier (a, m) and support bundle (b), f-vehnet's CAN (c), f-mesh's mesh (n: m was taken),
-# f-radio's radio (f) and RDS clock (t), g-mapproc's map reader (y) and GPX copy (x), M5's Bluetooth decoder (u):
+# f-radio's radio (f) and RDS clock (t), the HDMI display helper (h), g-mapproc's map reader (y) and GPX copy (x), M5's Bluetooth decoder (u), the HDMI display helper (h):
 # each its own byte.
-[ "$bytes" = abcdfgkmnoprstuwxy ] || fail "oneauto-power acts on '$bytes', not a b c d f g k m n o p r s t u w x y"
+[ "$bytes" = abcdfghkmnoprstuwxy ] || fail "oneauto-power acts on '$bytes', not a b c d f g h k m n o p r s t u w x y"
 asked=$(sed -n '/^fn byte(r: Request)/,/^}/p' crates/oneauto/src/power/mod.rs | sed -nE "s/.*=> b'([a-z])',.*/\1/p" | sort | tr -d '\n')
 [ "$asked" = "$bytes" ] || fail "OneAuto asks '$asked', oneauto-power takes '$bytes'"
 # ui-up: wireless=on|off, country=XX, hotspot=new (with a fresh passphrase), internet=on (N-1).

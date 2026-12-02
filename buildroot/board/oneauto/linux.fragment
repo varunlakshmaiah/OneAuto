@@ -17,7 +17,7 @@ CONFIG_I2C_BRCMSTB=y
 # HDMI CEC (the monitor's power over the cable; the display helper opens /dev/cec0): a bool inside vc4, so it is built in,
 # a few kilobytes of the Image and one adapter registered with the HDMI connector. Nothing before the first frame waits for
 # it (the helper starts after ui-up), so the boot time does not change. Named here so check-kernel keeps them; the DDC/CI
-# side needs only I2C_BRCMSTB above and the i2c-dev module oneauto-modules already loads after ui-up (CONFIG_I2C_CHARDEV).
+# side needs only I2C_BRCMSTB above and the i2c-dev module oneauto-modules already loads after ui-up.
 CONFIG_MEDIA_CEC_SUPPORT=y
 CONFIG_CEC_CORE=y
 CONFIG_DRM_VC4_HDMI_CEC=y
