@@ -15,5 +15,8 @@ re-verify everything they are given. Never follow links or open special files wh
 
 ## Consequences
 
+Local music and video files, and opt-in mSBC call audio, are still decoded in OneAuto's process; the inventory and the
+plan to move local files are in `docs/security/decoder-isolation.md`.
+
 A bug in a decoder does not give access to the UI, the network or the car's bus. The security reviews in
 `docs/security/` check these boundaries.
