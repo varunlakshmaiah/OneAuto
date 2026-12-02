@@ -7,6 +7,7 @@
 
 pub mod bluez;
 pub mod can;
+pub mod drag;
 pub mod drive;
 pub mod gears;
 
