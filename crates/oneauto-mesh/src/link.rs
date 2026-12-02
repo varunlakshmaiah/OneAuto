@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The byte stream to the board: the serial port, or the simulator.
 
 use std::io;

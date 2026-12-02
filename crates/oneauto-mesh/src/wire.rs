@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The line protocol between OneAuto and `oneauto-mesh` (one Unix socket, one request line, replies of lines ending in
 //! `OK` or `E <why>`), and the server that answers it. Text and names travel as hex ("-" for empty), so no free text can
 //! break a line.

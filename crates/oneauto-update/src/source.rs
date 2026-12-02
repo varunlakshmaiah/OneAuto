@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Update files on a mounted drive (docs/design/ota-design.md §6): USB, or the internal media partition, both mounted
 //! read-only by root's storage helper under /run/media/. Tier 3: OneAuto scans only when the maintainer checks. This is a
 //! filter for what to offer; the root helper checks the file again itself (install::admit).

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Wi-Fi internet (fix-list N-1, docs/design/network-design.md). Two sides share this crate:
 //! - the network helper, `oneauto-net` (src/bin), its own uid `net` with only the network capabilities: it runs
 //!   wpa_supplicant and BusyBox udhcpc for the client interface, keeps the saved networks, loads its firewall table

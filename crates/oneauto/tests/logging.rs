@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Log output a person debugging the first hardware run relies on.
 use std::panic::Location;
 use std::sync::{Mutex, Once};

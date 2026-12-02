@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Tests oneauto-import-cert (R84, R84a) with stubs: mount puts a stand-in p1 directory at the mount point, chpst and
 # setpriv log and run the rest as the caller, sync can be made to fail. The script's four paths are rewritten to the
 # stand-ins. Ownership (oneauto, 1001) and real FAT are checked in QEMU (tools/qemu-smoke.sh dev). No Buildroot needed.

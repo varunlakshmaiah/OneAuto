@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The trial's rule (docs/design/ota-design.md D11): a trial slot is confirmed once its first frame is up, OneAuto has
 //! reported itself healthy, and 30 s have passed with no OneAuto restart; a restart, no first frame within 90 s, or no
 //! report within 90 s of it rolls back. Runs only in a trial boot, in the root helper after ui-up (tier 3), polled

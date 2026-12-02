@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The storage helper's pure parts (R143, R144, R146): the MBR, superblock sniffing, the p4 plan and
 //! the mount policy. Nothing here touches a disk.
 use oneauto_storage::*;

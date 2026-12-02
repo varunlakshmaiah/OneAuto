@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Per-channel reassembly of decrypted frames into session messages.
 
 use std::collections::HashMap;

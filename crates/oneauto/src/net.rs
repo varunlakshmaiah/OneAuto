@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! N-1: OneAuto's end of Wi-Fi internet (docs/design/network-design.md). OneAuto stays unprivileged: it asks root's
 //! `oneauto-power` to start the network helper (its FIFO's `w`), sends the helper the closed set of commands
 //! (oneauto_net::proto::Cmd) over its socket, and reads its status file for the Network page. All of it runs on one

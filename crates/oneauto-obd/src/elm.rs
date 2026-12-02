@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The ELM327 dialogue: reset, echo and linefeeds off, headers on, adaptive timing, protocol auto, then the car's
 //! supported PIDs, values, trouble codes and the adapter's voltage. Clones are common and loose: echo that stays on,
 //! "?" for commands their firmware lacks, NULs and noise after a reset, headers they ignore. Each is tolerated.

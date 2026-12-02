@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The saved networks (N12): one file, `networks`, in the helper's state directory (root's wireless state's `net/`,
 //! the `net` user's own `0700`, bound at `/run/oneauto-net/state` by root). The file is the helper's `0600`; OneAuto
 //! can't read it, and no command returns a passphrase. One network a line: `<ssid hex> <security> <hidden 0|1>

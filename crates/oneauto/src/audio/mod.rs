@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Audio: the session's audio through `AudioSink` to the audio thread (`out`), which mixes it
 //! (`mixer`: jitter buffers, ducking, upsampling) and plays it on ALSA. Local music (M6) comes the same way, at the
 //! file's own rate while no phone is connected (R150), and the audio thread publishes its clock (`clock`, R151).

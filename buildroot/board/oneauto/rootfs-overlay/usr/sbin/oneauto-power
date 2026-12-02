@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Power and clock, as root (docs/design/power-clock.md). The one late-module loader, oneauto-modules (R142), starts it once,
 # after OneAuto's ui-up (its first frame; or the loader's 30 s without one), once the late modules are in and module
 # loading is locked (tier 2): nothing of it runs before the first frame. Then, in the background: the clock from the data partition's

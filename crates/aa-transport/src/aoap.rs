@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Android Open Accessory Protocol (AOAP) rules: which devices to probe and what to send.
 //! Identification strings are unconfirmed plan defaults; see docs/protocol/checked-values.md.
 

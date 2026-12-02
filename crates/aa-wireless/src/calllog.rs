@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The car's own record of calls (the maintainer's O-6): each call a phone's hands-free link carried, as that link showed
 //! it, so the Phone page's recents are never empty while the phone keeps its history to itself; merged with the
 //! phone's own lists when it shares them. On the data partition through its helper (a planted file never blocks it), a

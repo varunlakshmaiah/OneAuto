@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Mixer: per-stream jitter buffers summed into interleaved stereo at 48 kHz, as i32 at full 32-bit scale
 //! (R97): a 16-bit sample `s` is `s << 16`, so volume and ducking lose nothing to 16-bit truncation.
 //! Media is S16LE stereo 48 kHz; Speech, System and a Bluetooth call are S16LE mono 16 kHz (upsampled x3). Local

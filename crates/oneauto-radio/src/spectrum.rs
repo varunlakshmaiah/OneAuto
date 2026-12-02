@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The spectrum: an averaged power spectrum of the dongle's window (a radix-2 FFT under a Hann window), which the
 //! scans and seeks read station by station, the spectrum view and waterfall show as rows, and the calibration and
 //! the radio health readout read as a noise floor.

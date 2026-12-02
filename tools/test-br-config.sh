@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Static checks of the Buildroot external tree and tools/br.sh (R69-R72, R79): no Buildroot needed (tools/ci-shell.sh).
 # br.sh config and check-kernel check the real .config files against these files; this suite pins what they must say.
 # shellcheck disable=SC2016  # the defconfig lines hold Make's $(...) literally

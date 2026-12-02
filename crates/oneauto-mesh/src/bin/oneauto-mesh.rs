@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `oneauto-mesh`: the one process that talks to a Meshtastic board. Root starts it on OneAuto's request (oneauto-power,
 //! after ui-up: tier 3) as uid and gid `mesh`, no new privileges, no shell. It may open ttyUSB/ttyACM nodes (mdev.conf
 //! gives the board's to the mesh group), installs a system-call filter with Unix sockets only, and serves OneAuto's

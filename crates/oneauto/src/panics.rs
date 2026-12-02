@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Thread panics: one log line each, which the checklist's journal greps find (raw stderr they
 //! miss), and in-process restarts for the threads that may panic on what a phone or a device sends.
 

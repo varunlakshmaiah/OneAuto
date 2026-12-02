@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The ELM327 dialogue against recorded and synthetic transcripts, the unusual replies, and random bytes.
 
 mod common;

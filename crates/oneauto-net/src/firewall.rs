@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The client interface's firewall (N15): the helper's own nftables table, `inet oneauto_net`, loaded before the
 //! client interface comes up and again whenever it changes. Inbound on the client interface only replies
 //! (`established,related`: DHCP renewals, DNS, NTP, TCP replies); everything else on it dropped; forwarding dropped;

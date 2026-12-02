@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Task 19, the pure parts (R155): SRT and ASS-as-text parsers, text encodings, the cue timeline and external files.
 
 use std::fs;

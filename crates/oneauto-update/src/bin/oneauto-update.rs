@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! /usr/sbin/oneauto-update (docs/design/ota-design.md §7), as root. Load tier 3.
 //! - `serve`: started once by oneauto-modules after ui-up. Reads the card's facts (a read-only look at p1, the
 //!   command line, the device tree's tryboot flag), concludes the last update (helper::on_start), watches a trial's

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! /usr/sbin/oneauto-storage (R145), as root:
 //! - `internal`: the card's p4, once per boot, from oneauto-modules after ui-up (R142, R146);
 //! - `hotplug`: mdev's `sd*` add, change and remove events (R147).

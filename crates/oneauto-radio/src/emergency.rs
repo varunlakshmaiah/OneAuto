@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The Emergency page's channel groups (docs/design/radio-design.md §12, emergency and off-grid receiving): open voice and
 //! broadcast services only. Each group is off until the maintainer switches it on, having read that they are responsible
 //! for holding whatever licence the law requires for receiving that service where they are (in India, beyond

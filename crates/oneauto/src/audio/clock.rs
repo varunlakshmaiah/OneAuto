@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The media clock (R151): the pts of the local sample at the speaker, published by the audio thread after each
 //! period it writes. Frozen while local is paused, `None` while no local audio plays.
 

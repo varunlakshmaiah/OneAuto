@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! wpa_supplicant's control interface, as the helper uses it: the commands that set up one network (built here, so
 //! every value is checked once), and the parsers for what comes back: scan results, STATUS, SIGNAL_POLL and the
 //! events. Everything from wpa_supplicant carries what the air sent (SSIDs above all), so the parsers are bounded and

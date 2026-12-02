@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The real system (Linux): the card's block device, BLKPG, mknod, mkfs.exfat, mount(2), the notes
 //! and /dev/kmsg. Everything root creates is root's, with explicit modes: mdev runs the helper with
 //! umask 0.

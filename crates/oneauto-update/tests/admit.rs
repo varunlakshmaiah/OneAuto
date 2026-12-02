@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Root's own admission rule (docs/design/ota-design.md D2, D6; security audit L9): kind, firmware, `from` and version are
 //! checked against what the helper reads from its own root and p1, whatever OneAuto's scan said.
 

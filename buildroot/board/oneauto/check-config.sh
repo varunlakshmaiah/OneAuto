@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # check-config.sh WANT CONFIG [car|dev]: Kconfig quietly drops unknown symbols and ones whose dependencies are unmet, so
 # every NAME=value line of WANT (a defconfig or a kernel fragment) must be in CONFIG, and every "# NAME is not set" line
 # must have no NAME= there. Only the GStreamer plugins WANT names may be on; many default to y (research §5.3).

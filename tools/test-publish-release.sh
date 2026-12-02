@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Tests tools/publish-release.sh with a fake gh: it refuses on a missing tag, a missing file and a bad checksum, and on
 # success passes every asset and the notes to gh and checks the asset list.
 set -euo pipefail

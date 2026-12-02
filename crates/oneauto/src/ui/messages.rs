@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! f-mesh: the Messages page (load tier 3: nothing here runs until the page is first opened). Its model: a list of
 //! conversations (the SOS, the channel, each node), a conversation, the quick messages, the SOS's confirmation and the
 //! radio's set-up, all as rows of the generic rows page, each saying what a tap does (`Go`). The radio is reached through

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Slots, the one-sector config.txt and tryboot.txt, the cmdline, and the slot states read from the card.
 
 use oneauto_update::Error;

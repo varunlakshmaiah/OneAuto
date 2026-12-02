@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! OneAuto's radio (docs/design/radio-design.md): one RTL-SDR, many jobs (load tier 3: nothing here runs before ui-up, and
 //! only when the tyres are added or a radio page is opened).
 //!

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Call audio (docs/design/bluetooth-calls-and-music.md section 4, RB5–RB8): the SCO link, its codec, and the bridge to OneAuto's mixer and
 //! mic. Tier 3: the listener opens at the first established SLC, the bridge runs only while a call's SCO link is up,
 //! and libsbc is loaded only when mSBC is offered (the opt-in file, RB5).

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! M5 (security review 0.12.0): Bluetooth music's packets are decoded in the restricted `oneauto-btaudio` process, not
 //! here. Per stream, OneAuto asks root to start it the first time (oneauto-power's `u`), connects to its socket and
 //! sends the A2DP transport's socket with a header (oneauto_btaudio::stream::send); a thread here copies the PCM it

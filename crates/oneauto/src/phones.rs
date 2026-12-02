@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Which phone the next session is with (R123): the cable's first each round, else one that
 //! connects to TCP 5277 within the round. A phone plugged in during a TCP session ends it.
 

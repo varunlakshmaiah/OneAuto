@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The maintainer's release tool as tools/release-ota.sh runs it: keygen, pack from a build's images/, index, verify.
 
 use std::path::{Path, PathBuf};

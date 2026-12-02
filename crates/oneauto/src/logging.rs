@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Logs (spec 7.11, R43): stderr in env_logger's default format (the hardware checklist's greps
 //! match its `[<time> <LEVEL> <module>]` header), a RAM ring for the diagnostics page, and a capped
 //! file. A log call never waits: the file is fed through a bounded channel and a full one drops the line.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The media thread (Task 13): nothing before the first frame (G1), GStreamer only after it (R158), resume at start
 //! (R157), the crash marker (R148), and the queue the media screens see (R163). Local video (R151, R154, R155): its
 //! feed to the display thread, its clock, track switches and subtitles, and nothing of it until a video plays.

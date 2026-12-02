@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The root helper's decisions, apart from its I/O (bin/oneauto-update.rs does that): what a request from OneAuto may
 //! say, the record kept in root's directory on the data partition across the restart, what each start concludes, and
 //! the status file OneAuto reads (docs/design/ota-design.md §4, §7).

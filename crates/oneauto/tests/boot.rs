@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 use oneauto::boot::parse_uptime;
 use std::time::Duration;
 

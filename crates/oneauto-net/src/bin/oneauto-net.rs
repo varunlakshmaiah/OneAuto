@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `oneauto-net`, the network helper (N-1, docs/design/network-design.md §3). Root's `oneauto-power` starts it when OneAuto
 //! asks (its FIFO's `w`, after ui-up: tier 3), in root's `/run/oneauto-net` (`net:oneauto 0750`) with the saved
 //! networks bound at `state/`. It drops at once to uid and gid `net` with only `CAP_NET_ADMIN`, `CAP_NET_RAW`,

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Display units: every value is stored and computed in metric/SI (km/h, km, °C, kPa, L/100 km, metres) and converted
 //! here, once, when it is shown. Settings, alerts and logs stay metric whatever the user picks (Settings › Display &
 //! Home › Units). This is the only module that spells a unit or a 12-hour clock's AM and PM: `ui::units_guard` (a test)

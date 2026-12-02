@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The player's state machine (pure): commands and pipeline events in, effects out for the media thread to carry out.
 //! It writes the crash marker before each open and clears it at each clean close (R148), and saves on pause, track
 //! change, stop and seek, and every 10 s while playing (R157). A video's position is kept per file, and it starts there

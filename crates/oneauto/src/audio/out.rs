@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The audio thread: the session's audio from an `AudioRx`, through the `Mixer`, out to ALSA. Local music plays at
 //! the file's rate while no session is up (R150): a track at another rate drains the device and reopens it, and the
 //! media clock follows the samples at the speaker (R151). The DSP stage (`oneauto_dsp`, tier 3) sits between the mixer

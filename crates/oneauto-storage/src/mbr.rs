@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The card's MBR (R146, R116): sector 0 as genimage.cfg writes it, and the one entry the helper changes.
 //! Entries 1–3 are fixed; the extended partition's EBRs (p5's and p6's, at 68 and 200 MiB) are never read or
 //! written here: the helper writes sector 0 only, and only entry 4.

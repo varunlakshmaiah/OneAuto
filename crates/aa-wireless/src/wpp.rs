@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! WPP framing and the head unit's WPP state machine (docs/protocol/wireless.md section 4, R117). No I/O.
 //!
 //! The phone is untrusted: nothing here panics on what it sends, and the passphrase is never logged.

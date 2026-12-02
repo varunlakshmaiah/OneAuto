@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Tests oneauto-usb (the dev image's USB-C network link to a Mac) with stubs: mount, ip, flock and udhcpd log their
 # arguments. oneauto-modules starts it after ui-up, with the gadget's modules loaded (test-modules.sh), so each run here
 # is that moment: the device controller is there unless NO_UDC. The script's paths are rewritten to stand-ins:

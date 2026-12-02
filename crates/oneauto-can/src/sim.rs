@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The simulator: an invented car's frames (the test DBC's, `fixtures/sim.dbc`) as a candump log the player plays in
 //! a loop on `sim0`, the simulator's car interface. A recorded log (a real drive, captured by the sniffer) plays in
 //! its place when the maintainer puts one at `<media>/can/replay.log`. Nothing here is any real car's.

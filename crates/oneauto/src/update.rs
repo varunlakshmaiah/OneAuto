@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! N-2: over-the-air updates, OneAuto's side (docs/design/ota-design.md §4, §7). Load tier 3: no thread, read or allocation
 //! until the Software update page first opens, or (with "Check when online") until after ui-up; a trial boot's
 //! healthy report runs only when the firmware's tryboot flag is set.

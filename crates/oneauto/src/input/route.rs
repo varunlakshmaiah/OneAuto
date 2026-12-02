@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Where input goes (R41): to the phone while it projects, to the Slint UI on every other screen. In
 //! the Split and Strip layouts a pointer is the phone's if it landed in the projection's region, the
 //! UI's if it landed beside it (load tier 1, with the projection).

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The polling loop: picks the source (a USB adapter, else a bonded Bluetooth one, else the simulator), talks to the
 //! car through it, and keeps the telemetry current. Hot-plug: on Bluetooth or the simulator it looks for a new USB
 //! adapter every `Timing::rescan`, and on the simulator it takes a Bluetooth adapter as soon as BlueZ connects one;

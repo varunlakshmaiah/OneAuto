@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Fixtures: a small PMTiles writer for the tests (OneAuto's, the reader's), of synthetic tiles (oneauto_maps::synth)
 //! as PNGs; and the raw pieces for crafted files (a decompression bomb, a directory too large).
 

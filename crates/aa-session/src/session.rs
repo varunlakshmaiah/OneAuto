@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Session dispatch: answers control-channel messages and routes the rest to channel handlers.
 //! Starts after the TLS handshake and `AuthComplete` (driven by the transport loop).
 

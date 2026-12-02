@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The shell's pieces that are plain Rust (w2-ui-shell): its measures, the clock's text, the phone's links, the
 //! next-turn card from Android Auto's navigation status, and the tier-2 assets: the icons and the Race fonts.
 

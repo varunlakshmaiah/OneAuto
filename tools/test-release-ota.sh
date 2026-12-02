@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Tests tools/release-ota.sh's work in the container (--inner) with a stand-in oneauto-release and an extracted root
 # (no Docker, no squashfs): the private-key refusal by name and by content with the head-unit pair's key allowed, the
 # key check against the image's update-keys, the files it carries named, the outputs and the gh commands it prints.

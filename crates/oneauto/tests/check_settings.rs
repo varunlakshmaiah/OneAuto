@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `oneauto --check-settings [PATH]` (G6 check): exit 0 only for a file that loads with no fallback or clamp.
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};

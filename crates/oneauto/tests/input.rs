@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Touch and mouse input, pure: synthetic evdev events through the trackers, gestures through the
 //! gate, and the device scan. Docker has no /dev/input, so the device threads are not run here.
 

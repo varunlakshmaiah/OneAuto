@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The Meshtastic client API's framing and the few protobuf messages OneAuto needs, written by hand and bounded.
 //!
 //! Sources (read 1 Dec 2026): docs `development/device/client-api` (meshtastic/meshtastic repo): a packet is START1 0x94,

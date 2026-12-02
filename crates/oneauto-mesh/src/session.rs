@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! One connection to a board: the node list, who we are, and what is waiting for an ack.
 
 use std::collections::BTreeMap;

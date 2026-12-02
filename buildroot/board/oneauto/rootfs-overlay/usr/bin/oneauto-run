@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Starts OneAuto (R73). init respawns this as root; it sets the environment legacy/system/oneauto.service sets, then runs
 # OneAuto as oneauto with no new privileges and a data limit (R82a). No set -e: OneAuto's exit is no error.
 export RUST_LOG=info

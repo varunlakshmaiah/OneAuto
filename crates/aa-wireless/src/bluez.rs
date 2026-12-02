@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! BlueZ over D-Bus (docs/protocol/wireless.md section 2, R113–R115, R125): the two profiles and the
 //! pairing agent OneAuto serves, and the adapter and device calls it makes.
 

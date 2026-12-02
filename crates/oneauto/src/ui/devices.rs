@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! devices: Settings › Vehicle › Devices (load tier 3: nothing here runs until the page opens). One row a kind of
 //! device OneAuto supports, with its state and why; Detect hardware, the wizard that probes each in turn and adds what
 //! it found; and each device's panel: its live values, its settings and its calibration. Pure: the display thread

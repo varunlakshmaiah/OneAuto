@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! f-install: the reverse camera on the display thread (load tier 3: nothing is made until reverse is first selected
 //! with a camera added, or the Camera tile is opened). Each pass: reverse and the manual camera decide whether it
 //! shows (oneauto_camera::Shown), the capture is started on a thread of its own and its newest frame goes to the KMS

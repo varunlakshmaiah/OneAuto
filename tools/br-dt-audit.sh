@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # DT driver audit (R81): every enabled node of the Pi 4 B's device tree, with config.txt's overlays applied, needs a
 # built-in driver. A node without one fails unless ALLOW below says why. A module driver passes only for the nodes in
 # MODULES below: the radios' (R111, R136) and the HEVC decoder's (R153), which oneauto-wireless and oneauto-modules load

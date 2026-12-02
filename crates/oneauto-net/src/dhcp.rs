@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The DHCP lease (N13). BusyBox udhcpc runs the helper itself as its script (`oneauto-net dhcp <event>`) with the
 //! server's answer in its environment: a hostile server controls every value, so each is checked here before it
 //! reaches `ip` or resolv.conf. Only the address, its prefix, the first router and up to three DNS servers are read;

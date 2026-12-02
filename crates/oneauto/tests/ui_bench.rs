@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The UI renderer benchmark (spec 7.5). Ignored; run in release on the Pi:
 //! `cargo test --release -p oneauto --test ui_bench -- --ignored --nocapture`
 //! (the hardware test plan).

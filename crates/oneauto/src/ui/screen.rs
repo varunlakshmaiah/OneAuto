@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! f-install: the in-dash display's setup on the UI side (ui/screen.slint): the touch calibration page (four crosses,
 //! the fit in oneauto_screen) and a new display mode's "keep or go back" panel.
 

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Buildroot post-image script: $1 = images dir, $2 = "dev" in the dev image (BR2_ROOTFS_POST_SCRIPT_ARGS).
 # Writes cmdline.txt (the dev image adds the serial console), slot A's directory and the boot sectors (N-2), and the
 # bootloader update, then sdcard.img (genimage.cfg, R72, R116).

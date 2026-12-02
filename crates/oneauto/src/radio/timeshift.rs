@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! f-radio (docs/design/radio-design.md §12): pause and rewind live radio, and "record this". The radio's audio goes through
 //! a bounded ring (`Timeshift`, two minutes); paused, the ring keeps filling and playing resumes where it stopped;
 //! rewound, it plays further back; Live jumps to now. A recording (`Recorder`) is the programme as it comes, as a WAV

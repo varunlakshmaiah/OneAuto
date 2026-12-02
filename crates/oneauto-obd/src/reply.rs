@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! An ELM327 reply, from the text before its `>` prompt to each ECU's message.
 
 use crate::elm::Error;

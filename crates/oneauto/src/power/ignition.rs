@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The ignition input, behind a trait (tier 2). Today only the simulated file: nothing in the car is wired yet.
 //! seam(car-integration): the real input implements `Ignition` too. Two designs, neither built (docs/design/power-clock.md):
 //! a `gpio-key` device-tree overlay that turns one pin into an input event device (read-only events for exactly that

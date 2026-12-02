@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The Vehicle screen's text, from the telemetry (tier 3: nothing here runs before the screen is opened). Numbers and
 //! bars, dimmed when stale; "n/a" where the car has no such value; fuel figures marked as estimates; and the source
 //! named, with simulated data badged as such.

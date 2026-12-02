@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Static checks of tools/qemu-smoke.sh (plan Task 5): its QEMU command line, what it adds to the image's cmdline,
 # and that the log lines it waits for are the ones OneAuto prints (checked against the Rust source and a real
 # QEMU console). No QEMU needed (tools/ci-shell.sh); tools/qemu-smoke.sh car|dev is the real run.

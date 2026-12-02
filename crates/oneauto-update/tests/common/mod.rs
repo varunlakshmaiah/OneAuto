@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! What the tests share: a test key (never an image's), a release, and a small build's boot files.
 #![allow(dead_code)]
 

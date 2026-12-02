@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! drive: the Drive displays' data (tier 3: made when a Drive view, the demo or an alert first needs it, never before
 //! ui-up). One store of normalised channels (`oneauto_sensors::chan`) fed by the OBD-II telemetry, the sensor
 //! process's lines and the demo; and what follows from them: the gear from speed and engine speed, the friction

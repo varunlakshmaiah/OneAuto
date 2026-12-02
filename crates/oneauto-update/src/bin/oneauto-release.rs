@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The maintainer's release tool (docs/design/ota-design.md §8), run by tools/release-ota.sh in a container on the maintainer's Mac:
 //! the only program that reads a private seed. Never prints one.
 //!   keygen SEED_FILE                 a new seed (refuses to overwrite one); prints its public key

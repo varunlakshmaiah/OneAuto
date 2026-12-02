@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Saved places (home and favourites) and the breadcrumb track of the current drive, both on the data partition and
 //! bounded, and the track as GPX for a USB drive. The files are read back as untrusted text: a malformed line is
 //! skipped, never a panic.

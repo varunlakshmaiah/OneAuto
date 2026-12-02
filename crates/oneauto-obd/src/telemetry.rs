@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! What the Vehicle screen shows: each channel's value with its freshness, min and max and a short trace for graphs,
 //! the derived boost and fuel figures, the trip, the trouble codes and where the data comes from.
 

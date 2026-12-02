@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Creates the GitHub release for tag vVERSION with every asset, then checks the asset list.
 # Usage: tools/publish-release.sh VERSION DIST_DIR OTA_DIR
 #   DIST_DIR  tools/br.sh release's dist/: both images, their .sha256 and both .legal-info.tar (the GPL source)

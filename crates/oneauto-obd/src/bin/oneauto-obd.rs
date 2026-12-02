@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! S-H2: `oneauto-obd`, the OBD broker: the one process that talks to an OBD-II adapter. Root starts it on OneAuto's
 //! request (oneauto-power's `o`, after ui-up: tier 3) as uid and gid `obd`, with no new privileges, no capabilities,
 //! no other group, and no shell; it alone may open the ttyUSB and ttyACM nodes (mdev.conf), and it connects a

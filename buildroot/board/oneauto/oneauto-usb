@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Dev image only (post-build.sh installs it as /usr/sbin/oneauto-usb; the one late-module loader, oneauto-modules,
 # starts it once, as root): the USB-C port as a USB network adapter (CDC NCM, which macOS, Linux and Windows 11 drive
 # with no driver), so one cable from a Mac gives the Pi both power and SSH. Load tier 2: the loader starts it after

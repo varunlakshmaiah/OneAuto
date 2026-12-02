@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # N-2 (docs/design/ota-design.md §10): over-the-air updates in QEMU, on the dev image (its root console drives the helper).
 # QEMU can't run the Pi's firmware, so this script is its model: at each boot it reads p1's config.txt, or tryboot.txt
 # while the one-shot flag is set, takes that os_prefix's kernel, DTB, overlays and cmdline.txt from p1, and gives the

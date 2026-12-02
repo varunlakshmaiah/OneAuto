@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The helper's privilege drop (src/bin, N10): started as root, it ends as uid and gid `net` with no other group, only
 //! the four network and time capabilities (three ambient, for wpa_supplicant and udhcpc), none in the bounding set
 //! beyond them, and no new privileges. It needs root with CAP_NET_ADMIN and CAP_SYS_TIME in reach: CI's container has

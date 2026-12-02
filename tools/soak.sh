@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Soak test for a dev Pi (f-install): run from the Mac, over the dev image's SSH (key auth, as tools/dev-push.sh).
 #   boots:  N reboot (or power-cycle) rounds, each recording the first-frame time OneAuto logs ("first frame on screen
 #           X.XXs after boot") and how long SSH took to come back;

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Tests oneauto-wifi (the dev image's Wi-Fi from wifi.txt) with stubs: mount puts a stand-in p1 directory at the mount
 # point; sleep makes OneAuto's ui-up, and later oneauto-modules' modules-ready; ip, iw, modprobe, wpa_supplicant and
 # udhcpc log their arguments. The script's paths are rewritten to stand-ins.

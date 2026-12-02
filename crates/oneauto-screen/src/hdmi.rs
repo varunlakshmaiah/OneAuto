@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! HDMI display control: the monitor's own brightness over DDC/CI (MCCS VCP 0x10, power mode 0xD6 on the connector's
 //! I2C bus at 0x37) and its power over CEC (Standby, Image View On, Active Source on /dev/cec0). Pure std: the framing,
 //! the checksums, the helper's request handling and OneAuto's side (change-only, rate-limited, back off for ten minutes

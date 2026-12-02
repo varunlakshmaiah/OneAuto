@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 use aa_session::frame::*;
 use aa_session::reader::FrameReader;
 

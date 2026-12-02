@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A mouse as a single finger (spec 7.6, docs/protocol/input-audio-and-focus.md 5.3): the left button is the finger.
 
 use aa_channels::PointerAction::{self, *};

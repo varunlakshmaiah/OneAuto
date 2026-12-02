@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Turns a byte stream (USB bulk reads split and join frames freely) into frames.
 
 use crate::frame::{Frame, FrameError, decode};

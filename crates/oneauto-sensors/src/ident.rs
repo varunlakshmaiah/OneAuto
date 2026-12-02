@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Telling the I2C parts apart from what they answer to reads alone (the Devices page's Detect: nothing is written to
 //! an address until its device is added), the ADS1115's conversions, and root's list of GPIO inputs. Pure; the sensor
 //! process does the I/O.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! OneAuto's storage helper (R145): the root-run program that makes, adopts, formats and mounts the
 //! card's media partition p4 (R146, at 4300 MiB since R116), and mounts USB drives read-only (R147). The pure parts (mbr,
 //! sniff, plan, policy) are tested to exhaustion; run.rs is the two commands over the Disk and Sys

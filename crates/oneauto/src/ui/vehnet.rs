@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! vehnet: the Devices page's rows for the vehicle networks: the CAN interfaces (the car's, listen-only, and the
 //! maintainer's sensor bus), the sensor bus's nodes and the canbox. Pure, as devices.rs: from its `Info` and the settings.
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! O-17: the output follows the sound cards while it plays. A USB DAC unplugged mid-stream moves every stream (Android
 //! Auto's media, local music and a video's sound, a call) to the best card left at once; one plugged back in takes
 //! the output again once it has settled, opened beside the old one at the stream's rate, the old fading out and

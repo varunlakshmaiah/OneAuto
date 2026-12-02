@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! f-install: the Camera screen at each size: transparent over the video plane, the guide lines drawn in their three
 //! colours, Back on the knob's line and its tap closing the camera. With ONEAUTO_RENDER_DIR set, the PNGs too.
 

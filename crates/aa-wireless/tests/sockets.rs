@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Every socket from outside is read so it cannot spin, per kind: BlueZ hands each RFCOMM link (WPP and HFP) over
 //! non-blocking, where SO_RCVTIMEO does nothing (the maintainer's Pi: two cores at 100 %), and an SCO link may come so too.
 //! Its own test binary, so no other test's link threads are counted. Linux only (/proc), as tests/bluez.rs.

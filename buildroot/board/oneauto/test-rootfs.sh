@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Checks of the root filesystem (R73, research §5.6): inittab, fstab, mdev.conf, users, the OneAuto launcher (run with
 # stubs) and post-build.sh (run on a stand-in target directory). No Buildroot needed (tools/ci-shell.sh).
 # shellcheck disable=SC2016  # the defconfig lines hold Make's $(...) literally

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The engine with the simulator's dongle: tyres as oneauto-sensors gave them, the hand-over's statuses, a retune
 //! inside the window, and everything off when OneAuto goes.
 

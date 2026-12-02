@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! O-18: Settings › System › About: this software and the hardware it runs on. Tier 3: read when the page opens, never
 //! at boot: a few small files under /proc and /etc, and statvfs on three mount points (`read`, from the display
 //! thread). The version is Cargo's; the commit and the build date are stamped by tools/build-br-app.sh, as for

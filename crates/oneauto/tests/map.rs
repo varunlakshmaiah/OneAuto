@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! f-maps: the Map page in the real UI: opened from Apps, drawn from a generated map file, following the position,
 //! panned by a drag and by the knob, zoomed by its keys and a pinch, every key reached by the knob; its map reader
 //! stopping mid-request survived (g-mapproc); and what a pan costs (an ignored bench, run on the server). The map

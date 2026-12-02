@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Safe updates (docs/design/updates-design.md): two system slots, A and B, chosen by the Pi 4 firmware's one-shot tryboot
 //! flag. A new slot boots once as a trial and becomes the default only after the first frame and N healthy seconds.
 //!

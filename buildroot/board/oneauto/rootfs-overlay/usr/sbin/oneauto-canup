@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # vehnet, as root, on OneAuto's request (oneauto-power's `c`): brings up the CAN interfaces OneAuto's can file names,
 # then starts the vehicle-network process (oneauto-can) as uid and gid can if none runs (no new privileges; its lines
 # to the kernel log), in root's /run/oneauto-can made can:oneauto 0750, so OneAuto may connect and nobody else.

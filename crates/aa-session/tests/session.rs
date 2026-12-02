@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 use aa_proto::{ids::*, pb::*};
 use aa_session::message::{frame_flags, Message};
 use aa_session::session::{ChannelHandler, Event, HeadUnitInfo, Session, CH_CONTROL};

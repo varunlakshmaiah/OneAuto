@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! R111: the data partition's root is oneauto's, so an earlier boot's OneAuto could have left a FIFO, a link to one, a directory or
 //! a huge file where OneAuto or a library opens a file at start. None may hang that start. GStreamer and fontconfig
 //! initialise once per process, so each case runs this binary again, alone, in a child process.

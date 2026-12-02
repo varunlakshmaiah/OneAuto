@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The vehicle module (tier 3): nothing runs before the screen opens and ui-up, the polling thread's priority, a pty
 //! standing in for a USB serial ELM327 (with hot-plug both ways), and a Bluetooth adapter found through a fake BlueZ.
 //! S-H2: both reach the adapter through an OBD broker (oneauto_obd::broker's server, here in the test).

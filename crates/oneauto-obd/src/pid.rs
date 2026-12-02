@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The channels OneAuto shows, the mode 01 PIDs they come from, and SAE J1979's formulas. Chosen for a diesel (the
 //! maintainer's 1.5 TDCi): no fuel trims or O2 sensors; boost from MAP and barometric pressure; fuel from the load.
 

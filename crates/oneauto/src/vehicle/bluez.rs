@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A Bluetooth ELM327 (tier 3): a bonded device offering the Serial Port profile. S-H2: OneAuto only finds it, through
 //! BlueZ; the OBD broker (oneauto-obd, uid obd) connects its RFCOMM link itself and holds it, so OneAuto never has the
 //! socket, and reaches the car through the broker's closed set of requests.

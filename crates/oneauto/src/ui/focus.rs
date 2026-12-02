@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! O-14: spatial focus for four-way keys, from the controls' real places on screen (docs/design/input-design.md).
 //!
 //! Every focusable control draws its focus outline as a border `Theme.focus-w` wide (parts.slint's Panel, Key, the

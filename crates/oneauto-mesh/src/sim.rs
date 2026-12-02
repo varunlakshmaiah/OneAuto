@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A small mesh in software: a board with three other nodes, one of which walks along a track, messages arriving,
 //! acks for the nodes that answer (and none from the one out of reach), and region changes. It speaks the same framed
 //! protobuf as a real board, through [`Link`], so everything above it is the production path. Time is the number of

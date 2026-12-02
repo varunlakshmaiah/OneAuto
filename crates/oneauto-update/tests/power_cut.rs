@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Power cuts at every write of a simulated update. The card is the proposed layout (design §3): p1 with a/ and b/,
 //! a one-sector config.txt and tryboot.txt, and two root partitions. The firmware below is a model of start4.elf,
 //! written apart from the code under test, and it boots only a slot whose files are whole and from one build.

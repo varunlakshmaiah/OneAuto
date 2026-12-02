@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The input devices: /dev/input is scanned every 2 s, and each new touchscreen, mouse or keyboard gets
 //! a thread that routes its gestures or keys, to the phone through the outbox or to the UI, until a read
 //! fails (unplug).

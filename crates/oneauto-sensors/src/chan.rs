@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The normalised channels (tier 3): one name, unit and timeout each, and the store sources publish to and the Drive
 //! views read. A channel is fresh, stale (older than its own timeout) or absent (never seen, or five timeouts old).
 //! The names are also the sensor process's line protocol (`<name> <value>`), so they never change.

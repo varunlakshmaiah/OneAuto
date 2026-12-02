@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! R128's stage lines, in a process of its own so no other test's lines can satisfy it.
 #![cfg(target_os = "linux")]
 

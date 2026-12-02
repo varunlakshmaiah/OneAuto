@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Tests oneauto-wireless, the root launcher of wireless Android Auto (R112, R118-R121, R127, R129, R138-R140), its
 # configs, and oneauto-dirs, the sysinit step that binds the data partition's root state at /run/oneauto-wireless/state.
 # The launcher runs against stand-ins on PATH, as test-wifi.sh does: modprobe, sysctl, nft, ip, iw, hostapd, udhcpd,

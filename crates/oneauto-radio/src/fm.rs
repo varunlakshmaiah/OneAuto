@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The FM broadcast receiver, in process, f32, allocation-free once made (its buffers grow only if a larger chunk
 //! comes): 912 kS/s of 8-bit I/Q in, 48 kHz stereo S16 out.
 //!

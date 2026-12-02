@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The Android Auto split view: the video plane's rects and the input mapping in each layout (Shell,
 //! Full, Split, Strip) at 800x480, 1280x720 and 1920x1080, and the "Android Auto layout" setting. The plane
 //! rects are what `Display::commit` writes to the video plane (no KMS here); input runs through the

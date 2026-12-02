@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A2DP's codec information elements (A2DP 1.3, 4.3.2 SBC and 4.5.2 MPEG-2/4 AAC): what OneAuto's sink endpoints
 //! offer BlueZ, the configuration picked from a phone's capabilities when OneAuto starts the stream, and the rate and
 //! channels a configuration means. A configuration comes from the phone through BlueZ: it is checked, never trusted.

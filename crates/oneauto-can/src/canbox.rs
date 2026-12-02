@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The canbox reader: the aftermarket CAN decoders sold with Android head units, which listen to the car's bus and
 //! tell the head unit, over a UART, about the steering-wheel keys, reverse, the lights, the ignition, the doors and the
 //! parking sensors. OneAuto only reads it (it never answers, so the box may resend; and OneAuto never transmits on the

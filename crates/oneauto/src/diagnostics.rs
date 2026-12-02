@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The diagnostics page's data (R44, spec 7.5, 7.8b, 7.11): boot times, display mode, the last G2
 //! minute, the audio output, temperature, throttling, navigation, media and the log's tail, as text for the page.
 

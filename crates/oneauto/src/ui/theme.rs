@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The look: a core (layout, shapes and type, in ui/theme.slint) × a colour scheme (its colours, here). Any core takes
 //! any scheme; the Race core with the Race scheme is the old Race theme, Main with Amber the old OneAuto one.
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The wireless thread (docs/protocol/wireless.md section 2, R115, R125, R128, R131): waits for hci0,
 //! registers with BlueZ, runs the pairing window, pages bonded phones, watches for the access point,
 //! and serves each RFCOMM fd BlueZ hands over on its own thread (WPP or the HFP link).

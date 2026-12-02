@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `oneauto-radio`, the radio process (tier 3): the one process that touches the RTL-SDR, so OneAuto never opens it.
 //! Root starts it on OneAuto's request (oneauto-power's `f`: the tyres added, or the Radio page first opened, after
 //! ui-up) as uid and gid `radio`, with no new privileges, no capabilities and only Unix and netlink sockets

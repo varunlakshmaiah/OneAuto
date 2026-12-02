@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The map reader's side of the protocol (oneauto_maps::proto): the map files OneAuto names, each checked to be a
 //! regular file in a volume's `maps` folder and opened without following a link at any step; their tiles read and
 //! decoded to the one format OneAuto draws. Everything read is untrusted (any USB drive): bounded in size, entries,

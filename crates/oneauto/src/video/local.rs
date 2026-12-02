@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Local video, from the media thread to the display thread (R151, R154): a playing file's frames and its clock. The
 //! media thread opens the pipeline and sends `LocalVideo::Start` with its `Feed`; the display thread pulls the frames
 //! itself at its vblanks, so a frame crosses no other thread. Tier 3: nothing here exists until a video is played.

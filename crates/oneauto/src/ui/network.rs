@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! N-1: the model behind Settings › Phone and wireless › Network (docs/design/network-design.md §4): the Wi-Fi internet
 //! switch and country, the status line (the network, its address and signal, whether the internet answers, or why
 //! internet is paused), the scanned networks as rows, and the panels a row opens. Pure: strings and numbers from the

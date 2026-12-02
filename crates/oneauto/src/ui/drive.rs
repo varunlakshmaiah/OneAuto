@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! drive: the Drive views' text and bars from the Drive model (tier 3: nothing here runs before a Drive view or an
 //! alert needs it). The missing-signal rule lives here: a fresh value shows; a stale one is dimmed with its age; an
 //! absent one is never a zero: its tile collapses (the rest grow) and the Main view says what is hidden and why, or

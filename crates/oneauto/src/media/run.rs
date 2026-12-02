@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The media thread (Task 13): the sources (`MountWatch`), the player and the arbiter, the pipeline, and resume at
 //! start (R157). Nothing of it runs before the first frame: `run` waits for it (G1). GStreamer and the codecs load at
 //! the first play, or when a resume is due (R158), never at start: the maintainer's lazy-loading rule.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The diagnostics page's data (R44): sysfs parsing and the snapshot's text.
 
 use std::path::PathBuf;

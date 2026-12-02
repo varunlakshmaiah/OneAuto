@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A scripted ELM327 for the transcript tests: each command line gets the reply a closure gives.
 #![allow(dead_code)]
 

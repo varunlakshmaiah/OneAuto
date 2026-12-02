@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The DSP's settings, as `settings.toml`'s `[dsp]` table, and the model a DSP screen needs (seam(ui-shell)): the
 //! values (`DspSettings`), what each slider or stepper moves (`Field`, its `Range` and `show`), the presets
 //! (`presets`), the EQ's curve (`curve`), and the commands (`Cmd`, sent as `SettingChange::Dsp`).

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `PipelineSink`: the session's video on its way to the display thread.
 
 use aa_channels::{Projection, projection};

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The library (R156): one index a volume, from the scan and what playback learns, as Artists, Albums, Songs and
 //! Videos. On the data partition it is `media/library-<id>.tsv`, written atomically (G6): at most 50,000 entries and 16 MiB a volume,
 //! and with the other volumes' at most 4 files and 16 MiB in all, the least recently saved dropped first.

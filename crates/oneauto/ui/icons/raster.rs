@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! build.rs's icon rasteriser: `icons.txt`'s shapes, as signed distances on a 24-unit grid, into 8-bit alpha
 //! masks with one pixel of anti-aliasing, packed with a run-length code that `ui::icons` unpacks at tier 2.
 

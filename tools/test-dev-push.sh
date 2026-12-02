@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Tests tools/dev-push.sh (R103) with a stub ssh and br.sh: the arguments, the refusals, the SSH options, and the
 # commands it sends, which the stub runs locally on a stand-in Pi (its /run, /etc, p1 and the data partition moved under $tmp/pi, and
 # mount, umount, killall, dmesg, sleep, reboot, df and mountpoint stubs). No Docker or Pi (tools/ci-shell.sh).

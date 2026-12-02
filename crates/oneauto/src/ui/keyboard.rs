@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The on-screen keyboard (R163), for any screen that takes text: search, a playlist's name, and later the Wi-Fi
 //! setup and the phone's dialler. This is its model: the layouts, the text typed, and the arrow keys' moves over the
 //! keys; `ui/keyboard.slint` draws it. A key is two twentieths of the keyboard's width (77 px at 800x480) and a row as

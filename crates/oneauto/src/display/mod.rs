@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The screen: direct KMS with the video under the UI (spec 7.2), and the thread that drives it.
 
 pub mod geometry;

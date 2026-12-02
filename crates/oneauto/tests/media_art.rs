@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Task 24 (R156): album art from tags and folder images, decoded in Rust with caps, cached on the data partition, off the UI thread.
 
 use std::fs;

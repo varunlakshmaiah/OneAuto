@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # mdev's helper for a new ttyACM or ttyUSB node (etc/mdev.conf), as root. drive: a u-blox GNSS receiver (USB vendor 1546)
 # goes to group sensors, the sensor process's. f-mesh: a Meshtastic board by its USB vendor (303a Espressif native USB,
 # 239a Adafruit and nRF52 boards, 2886 Seeed, 1915 Nordic, 10c4 Silicon Labs CP210x) goes to group mesh, the mesh

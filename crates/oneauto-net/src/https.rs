@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The one HTTPS client every feature shares (N17): the updater first (docs/design/updates-design.md §7, "Wi-Fi, later"),
 //! maps later. HTTPS only; rustls (Android Auto's, already in the tree) with the system's CA bundle; the server's name
 //! checked against its certificate; a connect timeout, a total deadline and a size limit on every request; at most

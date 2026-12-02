@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The simulator: an ELM327 on CAN 11-bit, in front of a diesel like the maintainer's driving a four-minute town cycle
 //! (idle, 60, 90, 30 km/h, stop) over and over, warming up as it goes. It speaks the same dialogue as an adapter, so
 //! the whole stack runs on it; the Vehicle screen labels its values SIMULATED (the source, not the data, says so).

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Subtitles (R155): SRT, and ASS/SSA reduced to text, from files next to a video, as cues on the media clock.
 //! Files are untrusted: no panic, at most 10 MiB read, 100,000 cues and 1,000 characters a cue, and every scan of the
 //! text is linear, so a hostile file can't stall the player.

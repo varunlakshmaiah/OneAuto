@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The display thread (spec 7.2, 7.5): the session's video messages in, one atomic commit per
 //! vblank out, the decoded video under the UI. `Controller` makes the decisions and is tested
 //! without hardware; `run` carries them out with the real display, decoder and UI.

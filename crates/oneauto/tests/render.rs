@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! R52: each screen drawn by the real software renderer into the display's buffer (premultiplied
 //! B, G, R, A), saved as PNGs to look at without the Pi:
 //! `ONEAUTO_RENDER_DIR=/src/target-renders bash tools/ci.sh -p oneauto --test render -- --ignored render_screens_to_png`

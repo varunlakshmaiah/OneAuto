@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! USB link to a phone in accessory mode, using nusb's blocking API (`.wait()`).
 
 use std::io::{Read, Write};

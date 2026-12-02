@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! vehnet 7: the gear ratios learnt while driving. The gear display divides road speed by engine speed and finds the
 //! nearest of five ratios (`drive::gear`); the defaults are computed from the gearbox's published ratios and a tyre
 //! size, so they are close, not exact. Here, while the car is driven: whenever the speed and the engine speed are

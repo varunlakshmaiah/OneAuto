@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The hardware H.264 decoder: Annex-B access units in, NV12 dmabufs out (spec 7.3). The appsink
 //! neither renders nor syncs: pacing is the pacer's job.
 

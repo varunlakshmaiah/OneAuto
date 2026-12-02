@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Realtime safety: once made, the stage allocates nothing while it processes, takes changes, fades, switches rate
 //! or goes off. This thread's allocations are counted; the crate takes no lock (it has no sync primitive at all).
 

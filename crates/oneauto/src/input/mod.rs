@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Touch, mouse and keyboard input (spec 7.6): evdev events become gestures in display pixels, routed
 //! to the UI or to the phone, where the gate turns them into the touch reports the phone should see
 //! (docs/protocol/input-audio-and-focus.md 5.3, 5.4); keys become key reports (5.5) or the UI's keys (`keys`).

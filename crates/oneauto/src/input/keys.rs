@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Keys (R41, R42, O-14, O-15): every input device's keys mean one of the abstract `Action`s (`default_action`, or
 //! one learnt for the device: `controls`). Navigation (the arrows, a turn, Select, Back) goes to the phone while it
 //! projects, to the UI on every other screen, and to the shell beside the projection while it has the knob (b2-split);

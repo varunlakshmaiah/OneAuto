@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The Phone screen's model (docs/design/bluetooth-calls-and-music.md section 8, RB13): what it shows from the wireless side's
 //! `PhoneState`, the keypad, and what each tap asks the phone. Pure, no Slint: `ui` draws it (w1-calls: the Phone
 //! page's call card, keypad and recents, and the incoming-call panel on the overlay layer) and the display thread

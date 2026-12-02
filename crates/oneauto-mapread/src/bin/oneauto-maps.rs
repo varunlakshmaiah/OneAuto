@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `oneauto-maps`, the map reader (tier 3): the one process that opens, parses and decodes the offline map's files, so
 //! a crafted file on a USB drive never runs in OneAuto. Root starts it on OneAuto's request (oneauto-power's `y`, when
 //! the Map page first finds a map file) as uid and gid `maps`, with no new privileges, in root's /run/oneauto-maps made

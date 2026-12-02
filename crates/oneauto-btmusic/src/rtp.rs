@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The media packets on an A2DP transport (A2DP 1.3, 4.3.4 and 4.5.4; RFC 3550's RTP header), and the receiver that
 //! decodes them into a [`PcmOut`] (a [`Feed`], or the restricted `oneauto-btaudio` process's socket back to OneAuto):
 //! a gap in the sequence numbers is played as the silence the timestamps say was lost.

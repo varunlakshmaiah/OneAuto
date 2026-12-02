@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Android Auto frame codec.
 //!
 //! Wire layout: `[channel u8][flags u8][len u16 BE][total u32 BE, only if FIRST && !LAST][payload]`.

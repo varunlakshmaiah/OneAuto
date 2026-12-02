@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! OneAuto's in-dash display setup (load tier 3: nothing here runs until its settings are used).
 //!
 //! - [`Settings`] and [`Change`]: the `[screen]` table: the touch calibration, night by the clock.

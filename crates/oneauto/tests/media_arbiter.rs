@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! M6 Task 11 (R149): one music source at a time, local or the phone's, and prompts still duck it.
 
 use std::time::{Duration, Instant};

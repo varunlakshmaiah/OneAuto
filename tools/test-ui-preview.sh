@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Tests tools/ui-preview.sh with stub docker, uname and open: it runs only the render test, with ci.sh's cargo settings
 # and target volume (so the build is shared, not redone), and opens the PNGs on a Mac only. No Docker (ci-shell.sh).
 # shellcheck disable=SC2016  # the stubs are written literally

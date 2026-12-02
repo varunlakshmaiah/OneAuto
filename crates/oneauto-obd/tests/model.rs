@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! PID formulas, the scheduler, the telemetry model with its derived values, the trip file, the CSV log and the
 //! simulator's drive cycle.
 

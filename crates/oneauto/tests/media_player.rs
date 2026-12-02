@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! M6 Task 10: the queue, the player state machine, resume (R157) and the bad-file list (R148). Pure: no
 //! GStreamer, no device; files only in a temp directory.
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Playlists on a drive (R161): M3U, M3U8 and PLS, each entry resolved to a media file of the playlist's own source.
 //! The files are untrusted: no panic, at most 4 MiB read and the first 10,000 entries tried, and no entry leaves the
 //! source. Absolute paths, drive letters, URLs and a `..` above the root are refused, and so is a link anywhere on the

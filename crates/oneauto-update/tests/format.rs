@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The update file: signature first, then the manifest's rules, then each file's hash while it streams.
 
 mod common;

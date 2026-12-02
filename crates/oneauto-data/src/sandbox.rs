@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! S-M6: a first system-call filter for OneAuto (and S-H2's OBD broker, which allows only its own socket families). A deny list: the calls OneAuto never makes that widen what a
 //! compromised OneAuto could reach in the kernel (io_uring, bpf, perf events, userfaultfd, the key rings, ptrace and
 //! cross-process memory, mounts and namespaces, module and kexec loading, swap, reboot, the kernel log), and AF_ALG

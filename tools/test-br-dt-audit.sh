@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Tests tools/br-dt-audit.sh (R81) on a stand-in Buildroot output: a small kernel tree, a .config, and dtc/fdtoverlay
 # stubs that pass the DTS through. No Buildroot needed (tools/ci-shell.sh); br.sh check-kernel runs the real one.
 # shellcheck disable=SC2016  # the Makefile lines hold Make's $(...) literally

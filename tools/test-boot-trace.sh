@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Tests tools/boot-trace.sh: the report from a recorded-style dump (a fake ssh prints it), and the cmdline toggle.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"

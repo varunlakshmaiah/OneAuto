@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! AVRCP through BlueZ's objects (RB16): no AVRCP parsing in OneAuto. As controller, the phone's `MediaPlayer1`: play,
 //! pause, stop, next, previous, and seek as fast-forward or rewind held for a moment; its track, status and position
 //! for Now Playing. As target, absolute volume (AVRCP 1.4, `MediaTransport1.Volume`, 0–127) both ways: the phone's

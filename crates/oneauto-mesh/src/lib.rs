@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! OneAuto's off-grid messenger: a client for a Meshtastic LoRa board on USB serial. OneAuto does not implement LoRa.
 //!
 //! **Load tier 3.** `oneauto-mesh` (src/bin) is a process of its own uid (`mesh`) that alone opens the board's port and

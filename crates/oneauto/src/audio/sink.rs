@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `AudioSink`: the session's audio on its way to the audio thread. The scheme of `PipelineSink`.
 
 use std::sync::Arc;

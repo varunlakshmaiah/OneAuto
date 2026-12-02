@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Version exchange: the first plaintext messages on channel 0.
 //! Version numbers confirmed against LIVI; see docs/protocol/checked-values.md and docs/protocol/transport-and-session.md.
 

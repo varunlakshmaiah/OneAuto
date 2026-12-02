@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `oneauto-sensors`, the sensor process (tier 3): the one process that touches the cheap sensors' hardware, so
 //! OneAuto never opens an I2C, GPIO, 1-Wire or serial GNSS device itself. Root starts it on OneAuto's request
 //! (oneauto-power's `s`, when a Drive view is first opened, after ui-up) as uid and gid `sensors`, with no new

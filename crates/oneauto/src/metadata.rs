@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The latest navigation and now-playing values from the phone (m3-protocol 3, 4), for the
 //! diagnostics page. Only the latest of each is kept, so memory stays the same however many arrive.
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Tests oneauto-logcopy (the FAT debug log) with stubs: mount puts a stand-in p1 directory at the mount point, chpst
 # and setpriv log and run the rest as the caller, dmesg prints a few kernel lines, sleep ends the loop. The script's
 # paths are rewritten to stand-ins. Real FAT and the 10 s copies are checked in QEMU (tools/qemu-smoke.sh). No

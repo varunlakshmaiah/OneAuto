@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The private sensor bus (docs/design/sensor-bus.md): OneAuto's own CAN network, physically separate from the car's, on
 //! which small nodes announce themselves and publish values, so a sensor is added with no programming on OneAuto's
 //! side. 11-bit identifiers, 500 kbit/s, nodes 1 to 62.

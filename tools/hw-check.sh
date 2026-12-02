@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The fix round's hardware checks (fx-sys), run against a dev Pi over SSH as root, with no one at the Pi. Each step
 # prints PASS, FAIL or SKIP and a line of what it saw; the raw outputs go to dist/hw-check/<ip>-<time>/.
 #   boots      five reboots (BOOTS=N), each one's "Run /sbin/init", "oneauto started" and first-frame times

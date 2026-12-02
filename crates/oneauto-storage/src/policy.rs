@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! What gets mounted, how, and where (R143, R144, R147).
 use crate::Fs;
 

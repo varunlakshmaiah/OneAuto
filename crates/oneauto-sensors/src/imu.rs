@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The IMU (tier 3): an MPU-6050 on the Pi's I2C bus 1, read by the sensor process at 100 Hz, low-pass filtered and
 //! sent raw (its own axes); OneAuto applies the mounting the maintainer calibrated (`Mount`) to get G lateral and
 //! longitudinal, pitch, roll and the yaw rate. Another chip (an ICM-20948, a BNO055) is a new `Chip` arm: its WHO_AM_I,

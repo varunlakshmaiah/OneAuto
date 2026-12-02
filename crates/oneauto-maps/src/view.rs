@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The map on screen: its centre, zoom and turn, and the picture of it made from the tiles. The picture is made here,
 //! in one pass over its pixels (the software renderer has no rotation of its own: heading-up turns it here), and only
 //! when the view or the tiles change; the markers over it are the UI's own small items.

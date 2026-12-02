@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! BlueZ over D-Bus (docs/protocol/wireless.md section 2, R115, R125, R131) against a fake `org.bluez`
 //! on a private dbus-daemon. Linux only: ci.sh's Docker image has dbus-daemon.
 #![cfg(target_os = "linux")]

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The mic thread on ALSA's built-in null PCM (silence; Docker has no sound card), and the choice of
 //! capture card. The session side (open, close, session end) is in tests/m1.rs, with the fake phone.
 

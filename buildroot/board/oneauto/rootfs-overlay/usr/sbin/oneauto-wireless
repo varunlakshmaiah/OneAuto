@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Wireless Android Auto's root launcher (R112, R114, R118-R121, R127-R129, R138-R140, R145; docs/protocol/wireless.md). The
 # one late-module loader, oneauto-modules (R142), starts it once, as root, after OneAuto's ui-up (its first frame), once
 # every late module is loaded and module loading is locked; $1 says whom the radio was loaded for (R127): ap, or, in

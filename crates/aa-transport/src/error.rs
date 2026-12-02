@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Transport errors, phrased so a log line says what to fix.
 
 use std::io::{Error, ErrorKind};

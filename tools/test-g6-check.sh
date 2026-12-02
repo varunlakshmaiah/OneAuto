@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Tests tools/g6-check.sh and the R55 columns of tools/boot-report.sh with fake binaries on PATH.
 # shellcheck disable=SC2016  # the fake scripts are written literally
 set -euo pipefail

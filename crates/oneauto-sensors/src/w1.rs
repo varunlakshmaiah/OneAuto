@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A DS18B20 temperature probe on 1-Wire (the kernel's w1-gpio and w1_therm, sysfs): ambient or cabin air. The
 //! sensor process lists `/sys/bus/w1/devices/28-*` and reads each one's `temperature` (newer kernels) or `w1_slave`.
 

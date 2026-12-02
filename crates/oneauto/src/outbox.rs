@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The session outbox: other threads (input, mic) hand the session thread ready-made messages,
 //! and it drains them on every loop pass (R20).
 

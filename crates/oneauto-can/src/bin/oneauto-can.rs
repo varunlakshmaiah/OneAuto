@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `oneauto-can`, the vehicle-network process (tier 3): the one process that opens a CAN interface or the canbox's
 //! UART, so OneAuto never does. Root starts it on OneAuto's request (oneauto-power's `c`, which runs oneauto-canup:
 //! each interface brought up at its bit rate, a car's with `listen-only on`), as uid and gid `can`, with no new

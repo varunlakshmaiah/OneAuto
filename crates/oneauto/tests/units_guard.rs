@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Guard: the user-facing source spells no unit. Every value is converted by `units.rs` (Settings › Display & Home ›
 //! Units), so a raw "km/h", "°C", "kPa", "psi", "L/100" or a bar after a number, or a hard-coded AM or PM, in the UI, the
 //! vehicle model or the display code is a value that ignores the user's choice. Test modules and comments are skipped;

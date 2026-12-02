@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The decoder against BlueZ's libsbc: tests/fixtures/make.sh encoded two tones with libsbc in four configurations
 //! (joint stereo 44.1 kHz at bitpool 53 as phones send, stereo 48 kHz by SNR, dual channel 32 kHz with 4 subbands, mono
 //! 16 kHz), and kept libsbc's own decode. Ours must match it to well under a bit of 16.

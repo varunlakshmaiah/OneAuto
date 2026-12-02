@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! f-radio: OneAuto's side of the radio (docs/design/radio-design.md; load tier 3). The RTL-SDR belongs to the radio process
 //! (oneauto-radio, its own uid, which root starts at the first use after ui-up: the tyres added, a radio page opened,
 //! Detect); OneAuto never opens it. This module keeps what OneAuto wants of the radio (`Desired`, sent whole at each

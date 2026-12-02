@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The FAT debug log (car and dev). With a file named oneauto-debug on the boot partition (p1), OneAuto runs at debug
 # level with GStreamer's debug log (oneauto-run), and this copies the logs into ONEAUTO-LOG/<boot number>/ on p1 every
 # 10 s and at shutdown, for the maintainer to read on the Mac. init runs it as root:

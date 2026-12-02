@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Tags (R156): lofty reads a file's tags and audio properties from its headers, without decoding it. The files are
 //! untrusted: lofty runs under catch_unwind, reads at most 64 MiB of a file and allocates at most its default 16 MiB
 //! a tag item, cover art is read only by `read_picture` (Task 24), and every string comes out as a display name (R148): no

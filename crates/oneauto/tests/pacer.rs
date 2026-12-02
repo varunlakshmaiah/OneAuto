@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 use oneauto::video::pacer::{Pacer, Stats, CAPACITY, MAX_DEPTH, START_DEPTH};
 use std::time::{Duration, Instant};
 

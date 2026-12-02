@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Bounded random-input ("fuzz") tests over every parser that takes outside data: the phone's frames and their
 //! reassembly, its TLS records and the channels' protobufs, WPP and HFP from the Bluetooth link, the settings file,
 //! the certificate loader and the H.264 the phone sends. They run in normal CI: each test is a fixed number of

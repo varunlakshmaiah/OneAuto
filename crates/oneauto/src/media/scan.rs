@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The library scan (R156): a source's media files into its index, on a thread of its own at nice 19 and the idle
 //! I/O class, after the source mounts. Incremental: an entry is kept, with what playback learnt, while its size and
 //! mtime match.

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Dev image only (post-build.sh installs it as /usr/sbin/oneauto-wifi; the car image has no Wi-Fi client): Wi-Fi from
 # wifi.txt, which the maintainer puts on the boot partition (p1), with ssid=, psk= and optionally country= lines. init runs
 # it once, as root (inittab.dev). It waits for OneAuto's /run/oneauto/ui-up, so the first frame never waits for it,

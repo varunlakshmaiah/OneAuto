@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Synthetic tiles: the map shown when no map file is found (the demo, and a car with no map yet), plainly not a real
 //! map (a grid on a flat ground). Made here, in OneAuto: nothing is read. (The fixtures' PMTiles writer is the map
 //! reader's, crates/oneauto-mapread's `fixture`.)

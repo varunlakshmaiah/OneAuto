@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The trial's rule (docs/design/ota-design.md D11): confirmed only after the first frame, OneAuto's own healthy report and
 //! 30 s with no restart; a restart, no picture, or no report rolls back.
 

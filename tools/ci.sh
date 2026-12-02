@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Runs the workspace tests in the Debian Trixie image (ruling R11: Docker is the canonical test environment), native to
 # the host: arm64 on the Mac, amd64 on the x86_64 server (docs/dev/buildroot.md).
 # First the M6 audio fixtures (tools/make-media-fixtures.sh) into /target/media-fixtures, made again only when the
