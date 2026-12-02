@@ -189,7 +189,8 @@ fn audio_track_switch_keeps_position_within_1s() {
     let after = play("tracks-subs.mkv", opts(Some(1), None, at / 1000), Some(at + 500_000)).unwrap();
     let first = after.audio[0].0;
     assert!(first.abs_diff(at) <= 1_000_000, "stopped at {at} µs, went on at {first} µs");
-    assert!(after.frames.first().is_some_and(|f| f.pts_us.abs_diff(at) <= 1_000_000), "the picture too");
+    let pts: Vec<u64> = after.frames.iter().take(5).map(|f| f.pts_us).collect();
+    assert!(pts.first().is_some_and(|p| p.abs_diff(at) <= 1_000_000), "the picture too: at {at}, audio from {first}, frames {pts:?}");
     let hz = crossings_per_s(&after.audio.iter().flat_map(|a| a.1.clone()).collect::<Vec<_>>(), 48_000) / 2.0;
     assert!((600.0..720.0).contains(&hz), "the other track: {hz:.0} Hz");
 }
