@@ -15,6 +15,7 @@ for t in legacy/*/test-*.sh tools/test-*.sh buildroot/board/*/test-*.sh; do
   run bash "$t"
 done
 run bash tools/boot-report.sh --self-test
+run bash tools/add-spdx.sh --check
 run shellcheck $(find legacy tools buildroot -name "*.sh") buildroot/board/oneauto/rootfs-overlay/usr/bin/oneauto-run \
   buildroot/board/oneauto/rootfs-overlay/usr/sbin/oneauto-import-cert buildroot/board/oneauto/rootfs-overlay/usr/sbin/oneauto-logcopy \
   buildroot/board/oneauto/rootfs-overlay/usr/sbin/oneauto-dev-perms buildroot/board/oneauto/rootfs-overlay/usr/sbin/oneauto-wireless \
