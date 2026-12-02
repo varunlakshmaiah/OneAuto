@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.16.0 — unreleased
+
+- **Decoder isolation inventory:** `docs/security/decoder-isolation.md` lists what is decoded in restricted helpers and what still runs in OneAuto (local music and video files, opt-in mSBC calls), with the plan to move local files out. No behaviour change.
+
 ## v0.15.0 — 2 December 2026
 
 Aircraft and ship decoders in the image, drag runs, and night mode by the sun.
