@@ -4,9 +4,12 @@
 # frame doesn't wait for mdev -d's scan of all of /sys/dev; inittab runs that scan after. devtmpfs has made the nodes
 # (root:root 600). Hubs stay root's, as mdev.conf's TYPE=^9/ rule keeps them. $1: a root to work under, for the test.
 r=${1:-}
-own() { [ -c "$1" ] && chgrp oneauto "$1" && chmod 660 "$1"; }
+# The nodes are collected in $list (device names have no blanks) and given their owner by one chgrp and one chmod:
+# BusyBox runs each as a program, so a pair per node was about 50 forks before the first frame. A failed chgrp skips
+# the chmod, so the nodes stay root's 600.
+list=
 for f in "$r"/dev/dri/* "$r"/dev/video[0-9]* "$r"/dev/dma_heap/* "$r"/dev/snd/* "$r"/dev/input/event[0-9]*; do
-  own "$f"
+  [ -c "$f" ] && list="$list $f"
 done
 # A phone plugged in at power-on (S-M2): an Android accessory (18d1:2d00 to 2d05), or a device oneauto-usbperm's policy
 # takes for a phone, decided now with what the kernel has configured; mdev's re-announce runs the helper itself for the
@@ -19,6 +22,9 @@ for u in "$r"/sys/bus/usb/devices/*; do
   read -r v <"$u/idVendor"; read -r p <"$u/idProduct"
   case $v:$p in 18d1:2d0[0-5]) ;; *) [ "$(usb_policy "$u")" = grant ] || continue ;; esac
   read -r b <"$u/busnum"; read -r n <"$u/devnum"
-  own "$(printf '%s/dev/bus/usb/%03d/%03d' "$r" "$b" "$n")"
+  f=$(printf '%s/dev/bus/usb/%03d/%03d' "$r" "$b" "$n")
+  [ -c "$f" ] && list="$list $f"
 done
+# shellcheck disable=SC2086  # the list, split on blanks
+[ -z "$list" ] || { set -f; chgrp oneauto $list && chmod 660 $list; }
 exit 0

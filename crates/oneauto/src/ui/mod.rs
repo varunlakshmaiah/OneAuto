@@ -1317,15 +1317,20 @@ pub const CLEAR_GUARD: std::time::Duration = std::time::Duration::from_millis(50
 pub const CLEAR_WINDOW: std::time::Duration = std::time::Duration::from_secs(5);
 
 fn clear_codes(v: &mut View) -> Option<UiAction> {
+    clear_confirmed(v).then_some(UiAction::Vehicle(Command::ClearCodes))
+}
+
+/// The same two presses for Drag runs' Clear results. True on the confirming one.
+fn clear_confirmed(v: &mut View) -> bool {
     match v.clear_armed.map(|at| at.elapsed()) {
-        Some(e) if e < CLEAR_GUARD => None,
+        Some(e) if e < CLEAR_GUARD => false,
         Some(e) if e < CLEAR_WINDOW => {
             v.clear_armed = None;
-            Some(UiAction::Vehicle(Command::ClearCodes))
+            true
         }
         _ => {
             v.clear_armed = Some(std::time::Instant::now());
-            None
+            false
         }
     }
 }
@@ -1785,6 +1790,7 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
         ButtonId::DrivePrev | ButtonId::DriveNext => {
             let n = drive::VIEWS.len();
             v.drive_view = (v.drive_view + if b == ButtonId::DriveNext { 1 } else { n - 1 }) % n;
+            v.clear_armed = None;
             None
         }
         ButtonId::DriveSensors => {
@@ -1793,6 +1799,7 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
         }
         ButtonId::LapMark => Some(UiAction::Drive(DriveCmd::MarkLap)),
         ButtonId::DragArm => Some(UiAction::Drive(DriveCmd::DragArm)),
+        ButtonId::DragClear => clear_confirmed(v).then_some(UiAction::Drive(DriveCmd::DragClear)),
         ButtonId::AlertAck => Some(UiAction::Drive(DriveCmd::Ack)),
         ButtonId::TestAlert => Some(UiAction::Drive(DriveCmd::TestAlert)),
         ButtonId::ImuCal => Some(UiAction::Drive(DriveCmd::Calibrate)),
@@ -3513,6 +3520,10 @@ impl Ui {
         let (new, changed) = (take && !v.take_on, take != v.take_on);
         v.take_on = take;
         let (view, settings, units) = (v.drive_view, v.settings.drive.clone(), v.settings.units());
+        if v.clear_armed.is_some_and(|at| at.elapsed() >= CLEAR_WINDOW) {
+            v.clear_armed = None;
+            self.app.set_clear_armed(false);
+        }
         drop(v);
         drive::show(&self.app, d, &settings, units, view, alerts, now);
         if new && matches!(self.view.borrow().screen, Screen::Projection | Screen::Video) {
