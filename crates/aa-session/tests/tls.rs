@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use aa_session::tls::TlsClient;
-use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair};
+use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::WebPkiClientVerifier;
@@ -31,7 +31,7 @@ fn phone_with(versions: &[&'static rustls::SupportedProtocolVersion], srv_cert: 
     let hu_key = KeyPair::generate().unwrap();
     let hu = CertificateParams::new(vec!["headunit".into()])
         .unwrap()
-        .signed_by(&hu_key, &ca, &ca_key)
+        .signed_by(&hu_key, &Issuer::from_params(&ca_params, &ca_key))
         .unwrap();
 
     let mut roots = RootCertStore::empty();

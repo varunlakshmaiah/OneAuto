@@ -23,7 +23,7 @@ use oneauto::screen::{FirstCommit, SessionProjection};
 use oneauto::session::{RETRY_PERMISSION, SessionError, run_once};
 use oneauto::video::{FileSink, VideoSink};
 use prost::Message as _;
-use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair};
+use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::WebPkiClientVerifier;
 use rustls::{RootCertStore, ServerConfig, ServerConnection, SupportedProtocolVersion};
@@ -340,7 +340,7 @@ fn phone(versions: &[&'static SupportedProtocolVersion], major: u16, frames: usi
     ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
     let ca = ca_params.self_signed(&ca_key).unwrap();
     let hu_key = KeyPair::generate().unwrap();
-    let hu = CertificateParams::new(vec!["headunit".into()]).unwrap().signed_by(&hu_key, &ca, &ca_key).unwrap();
+    let hu = CertificateParams::new(vec!["headunit".into()]).unwrap().signed_by(&hu_key, &Issuer::from_params(&ca_params, &ca_key)).unwrap();
     let srv_key = KeyPair::generate().unwrap();
     let srv = CertificateParams::new(vec!["android-auto".into()]).unwrap().self_signed(&srv_key).unwrap();
 
