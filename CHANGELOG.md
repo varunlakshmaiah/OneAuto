@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Updates when the download folder is too small:** the "not enough room" message and the update page now say what to do:
+  copy the `.oaupd` file onto the card's music partition from a computer, or onto a USB stick; either is found by
+  itself. The media partition stays read-only and is not used for downloads (exFAT has no per-directory permissions, and a
+  writable window risks the volume on a power cut): the options and trade-offs are in `docs/dev/update-staging.md`.
+
 - **Performance setting:** Settings › System › Performance, *Dedicated core*, keeps core 3 for the video decode and
   pacing threads and the audio mixer, and the rest of OneAuto on cores 0 to 2, with `sched_setaffinity` at run time (no
   `isolcpus`, no change to the boot line, no reboot). The once-a-minute video line in the log and on the Diagnostics page
