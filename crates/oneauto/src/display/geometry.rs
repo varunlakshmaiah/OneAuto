@@ -67,11 +67,17 @@ impl ProjectionLayout {
     /// downscale at or above 2/3, which vc4 does with its polyphase filter rather than its coarser
     /// trapezoid one. b2-split: the sixth is 80 of the shell's units (`ui::metrics`, 1 at 480 lines),
     /// its 64-unit bar and the 8-unit margins, so the side's keys keep 64 px at 800x480.
-    pub fn new(mode: LayoutMode, (w, h): (u32, u32)) -> Self {
+    pub fn new(mode: LayoutMode, size: (u32, u32)) -> Self {
+        Self::with_nav(crate::ui::Nav::Rail, mode, size)
+    }
+
+    /// `new` with the way around of the core: Shell's region is the page area that way leaves (Editorial's tabs, Mosaic's
+    /// tile column, Cockpit's dock); the other modes do not show the shell's way around, so they are `new`'s.
+    pub fn with_nav(nav: crate::ui::Nav, mode: LayoutMode, (w, h): (u32, u32)) -> Self {
         let region = match mode {
             LayoutMode::Shell => {
                 // The tall page's area, its size even: the phone centres its content in the tier frame by halves.
-                let (x, y, pw, ph) = crate::ui::page_rect(crate::ui::PageKind::Tall, w, h);
+                let (x, y, pw, ph) = crate::ui::page_rect_nav(nav, crate::ui::PageKind::Tall, w, h);
                 Rect { x, y, w: pw.max(0) as u32 & !1, h: ph.max(0) as u32 & !1 }
             }
             LayoutMode::Full => Rect { x: 0, y: 0, w, h },

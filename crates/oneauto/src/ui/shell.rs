@@ -36,13 +36,46 @@ pub fn content_rect(w: u32, h: u32) -> (i32, i32, i32, i32) {
 /// R114: a page's area by its kind: a tall page goes down to the screen's foot (no bottom bar); a map-class one also
 /// takes the status bar's height, beside the rail collapsed to its icons (64 px at 480 lines).
 pub fn page_rect(kind: app::PageKind, w: u32, h: u32) -> (i32, i32, i32, i32) {
+    page_rect_nav(Nav::Rail, kind, w, h)
+}
+
+/// The way around a page, by core (app.slint's `nav`): the rail on the left (Main, Race), Cockpit's dock along the foot,
+/// Editorial's tabs under the status bar, Mosaic's tile column on the right.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Nav {
+    #[default]
+    Rail,
+    Dock,
+    Tabs,
+    Column,
+}
+
+impl Nav {
+    /// The way around of the `core` setting; an unknown core is Main's.
+    pub fn of(core: &str) -> Self {
+        match core {
+            "cockpit" => Self::Dock,
+            "editorial" => Self::Tabs,
+            "mosaic" => Self::Column,
+            _ => Self::Rail,
+        }
+    }
+}
+
+/// `page_rect` with the way around of a core, as app.slint's `left`, `right`, `cy` and `foot` lay it out (`Rail` is
+/// `page_rect`'s own; the others keep the page's margin on the sides the rail does not take).
+pub fn page_rect_nav(nav: Nav, kind: app::PageKind, w: u32, h: u32) -> (i32, i32, i32, i32) {
     let m = metrics(h);
     let map = kind == app::PageKind::Map;
     let rail = if map { (64.0 * m.u).max(64.0) } else { m.rail_w };
-    let (x, y) = (m.pad * 2.0 + rail, if map { m.pad } else { m.pad + m.status_h + m.gap });
+    let left = if nav == Nav::Rail { m.pad * 2.0 + rail } else { m.pad };
+    let right = if nav == Nav::Column { m.pad * 2.0 + m.rail_w } else { m.pad };
+    let tabs = if nav == Nav::Tabs { (44.0 * m.u).max(48.0) + m.gap } else { 0.0 };
+    let dock = if nav == Nav::Dock { m.rail_w * 0.8 + m.gap } else { 0.0 };
+    let y = m.pad + if map { 0.0 } else { m.status_h + m.gap } + tabs;
     let bar = if kind == app::PageKind::Normal { m.gap + m.bar_h } else { 0.0 };
-    let (cw, ch) = (w as f32 - x - m.pad, h as f32 - y - bar - m.pad);
-    (x.ceil() as i32, y.ceil() as i32, cw.floor() as i32, ch.floor() as i32)
+    let (cw, ch) = (w as f32 - left - right, h as f32 - y - m.pad - dock - bar);
+    (left.ceil() as i32, y.ceil() as i32, cw.floor() as i32, ch.floor() as i32)
 }
 
 /// The local time's fields at `offset_s` seconds east of UTC (the `time_zone` setting's, `clock::offset`); `None`

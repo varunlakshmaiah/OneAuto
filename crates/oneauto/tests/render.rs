@@ -2085,3 +2085,37 @@ fn settings_slider_drags() {
         }
     }
 }
+
+/// Android Auto inside the shell, in each core's way around (rail, dock, tabs, column); the video's region is filled
+/// grey. Look at the PNGs.
+#[test]
+#[ignore = "writes PNGs to $ONEAUTO_RENDER_DIR, for a look by eye"]
+fn render_aa_nav_to_png() {
+    use oneauto::display::geometry::LayoutMode;
+    use oneauto::ui::Nav;
+    let Some(dir) = std::env::var_os("ONEAUTO_RENDER_DIR").map(PathBuf::from) else {
+        return eprintln!("ONEAUTO_RENDER_DIR is not set: nothing rendered");
+    };
+    std::fs::create_dir_all(&dir).unwrap();
+    for core in ["main", "race", "cockpit", "editorial", "mosaic"] {
+        for (w, h) in [(800, 480), (1920, 1080)] {
+            let mut ui = Ui::new(w, h);
+            ui.load_shell(false);
+            ui.set_settings(&Settings { core: core.into(), ..Default::default() }, false);
+            ui.tick(1_795_893_840);
+            ui.set_phone(true);
+            ui.set_screen(Screen::Projection);
+            let layout = ProjectionLayout::with_nav(Nav::of(core), LayoutMode::Shell, (w, h));
+            ui.set_layout(Some(layout));
+            let mut buf = settled(&mut ui, w, h);
+            let r = layout.region;
+            for y in r.y..r.y + r.h as i32 {
+                for x in r.x..r.x + r.w as i32 {
+                    let i = (y as usize * w as usize + x as usize) * 4;
+                    buf[i..i + 4].copy_from_slice(&[90, 90, 90, 255]);
+                }
+            }
+            save(&dir.join(format!("aa-nav-{core}-{w}x{h}.png")), w, h, &buf);
+        }
+    }
+}

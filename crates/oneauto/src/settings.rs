@@ -1043,7 +1043,7 @@ pub fn tier_for(s: &Settings, display: (u32, u32)) -> (u32, u32) {
 /// service discovery. b2-split: a region is offered exactly (margins on both axes when it is smaller
 /// both ways, as the shell's page area is), so the phone draws it pixel for pixel; Full is as before.
 pub fn session_config(s: &Settings, display: (u32, u32)) -> aa_channels::HeadUnitConfig {
-    let r = ProjectionLayout::new(s.aa_layout, display).region;
+    let r = ProjectionLayout::with_nav(crate::ui::Nav::of(&s.core), s.aa_layout, display).region;
     let exact = s.aa_layout != LayoutMode::Full;
     aa_channels::HeadUnitConfig { display_width: r.w, display_height: r.h, dpi: s.dpi, tier: Some(tier_for(s, display)), exact, ..Default::default() }
 }

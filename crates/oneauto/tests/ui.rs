@@ -1312,6 +1312,45 @@ fn inside_the_shell_the_video_takes_the_page_area() {
     }
 }
 
+/// Inside the shell the core's own way around stays around the projection: the region is the page area app.slint leaves
+/// (Cockpit's dock, Editorial's tabs, Mosaic's column), clear for the video, and the way around's keys work outside it.
+#[test]
+fn inside_the_shell_each_core_keeps_its_way_around() {
+    use oneauto::ui::Nav;
+    for core in ["cockpit", "editorial", "mosaic"] {
+        for (w, h) in [(800u32, 480u32), (1920, 1080)] {
+            let mut ui = shell(w, h);
+            ui.set_settings(&Settings { core: core.into(), ..Default::default() }, false);
+            ui.set_phone(true);
+            ui.set_screen(Screen::Projection);
+            let layout = ProjectionLayout::with_nav(Nav::of(core), LayoutMode::Shell, (w, h));
+            ui.set_layout(Some(layout));
+            let (buf, region) = (draw(&mut ui, w, h), layout.region);
+            // The page area's edges are the region's (it is the page area, its size made even).
+            let (x, y, pw, ph) = oneauto::ui::page_rect_nav(Nav::of(core), PageKind::Tall, w, h);
+            assert_eq!((region.x, region.y), (x, y), "{core} {w}x{h}");
+            for (x, y) in (0..h).step_by(5).flat_map(|y| (0..w).step_by(5).map(move |x| (x, y))) {
+                if region.contains(x as i32, y as i32) {
+                    assert_eq!(px(&buf, w, x, y)[3], 0, "{core} {w}x{h}: ({x}, {y}) over the video");
+                }
+            }
+            let mut raised = Vec::new();
+            for (x, y) in (0..h as i32).step_by(8).flat_map(|y| (0..w as i32).step_by(8).map(move |x| (x, y))) {
+                for a in tap(&mut ui, x, y) {
+                    assert!(!region.contains(x, y), "{core} {w}x{h}: {a:?} at ({x}, {y}), over the video");
+                    if !raised.contains(&a) {
+                        raised.push(a);
+                    }
+                }
+            }
+            for a in [UiAction::Home, UiAction::FullScreen, UiAction::OpenMedia, UiAction::OpenPhone, UiAction::OpenApps] {
+                assert!(raised.contains(&a), "{core} {w}x{h}: {a:?} not reachable on the way around; got {raised:?}");
+            }
+            assert!(pw as u32 >= region.w && ph as u32 >= region.h);
+        }
+    }
+}
+
 /// b2-split: the knob and the side. In the projection the knob is the phone's (input::keys); Menu gives it to the side
 /// (its first control outlined), whose controls it then walks; Enter presses, Back gives it back to the phone, and
 /// Menu from the side goes Home. A touch beside the video, a change of layout, or the projection starting again gives

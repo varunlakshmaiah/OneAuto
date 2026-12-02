@@ -232,6 +232,42 @@ fn touches_in_the_region_go_to_the_phone_and_beside_it_to_the_ui() {
     assert_eq!((rig.phone_got(), rig.ui_got()), (vec![], vec![pointer(1440, 0, true), pointer(1440, 0, false)]), "the first pixel beside it");
 }
 
+/// Inside the shell the page area follows the core's way around (Main and Race: the rail, unchanged; Cockpit's dock,
+/// Editorial's tabs, Mosaic's column), the session is set up for it, a touch in it is the phone's in its own content
+/// pixels and a touch on the way around is the UI's.
+#[test]
+fn the_region_and_the_touches_follow_each_cores_way_around() {
+    use oneauto::ui::Nav;
+    // (core, screen, the region, a point on the way around)
+    let cases = [
+        ("main", (800, 480), r(96, 60, 696, 412), (40, 240)),
+        ("race", (1920, 1080), r(216, 135, 1686, 926), (100, 540)),
+        ("cockpit", (800, 480), r(8, 60, 784, 340), (400, 450)),
+        ("cockpit", (1920, 1080), r(18, 135, 1884, 764), (960, 1000)),
+        ("editorial", (800, 480), r(8, 116, 784, 356), (400, 80)),
+        ("editorial", (1920, 1080), r(18, 252, 1884, 810), (960, 180)),
+        ("mosaic", (800, 480), r(8, 60, 696, 412), (760, 240)),
+        ("mosaic", (1920, 1080), r(18, 135, 1686, 926), (1860, 540)),
+    ];
+    for (core, screen, want, way) in cases {
+        let s = Settings { core: core.into(), ..Default::default() };
+        let layout = ProjectionLayout::with_nav(Nav::of(core), Shell, screen);
+        assert_eq!(layout.region, want, "{core} on {screen:?}");
+        let cfg = session_config(&s, screen).projection();
+        assert_eq!((cfg.content.w, cfg.content.h), (want.w, want.h), "{core} on {screen:?}: the phone lays out for the region");
+        let mut rig = rig(screen, Shell, cfg);
+        rig.router.set_region(Some(layout.region));
+        rig.tap(want.x + want.w as i32 / 2, want.y + want.h as i32 / 2);
+        assert_eq!(rig.phone_got(), down_up(want.w / 2, want.h / 2), "{core} on {screen:?}: the centre");
+        rig.tap(want.x, want.y);
+        rig.tap(want.x + want.w as i32 - 1, want.y + want.h as i32 - 1);
+        assert_eq!(rig.phone_got(), [down_up(0, 0), down_up(want.w - 1, want.h - 1)].concat(), "{core} on {screen:?}: the corners");
+        assert_eq!(rig.ui_got(), []);
+        rig.tap(way.0, way.1);
+        assert_eq!((rig.phone_got(), rig.ui_got()), (vec![], vec![pointer(way.0, way.1, true), pointer(way.0, way.1, false)]), "{core} on {screen:?}: the way around");
+    }
+}
+
 /// A drag that leaves the region stays the phone's, clamped to the content's edge, until it lifts;
 /// one that starts beside the region stays the UI's when it crosses into it.
 #[test]
