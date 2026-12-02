@@ -8,8 +8,13 @@
    writes `dist/`: the `.img.xz`, its `.sha256` and the `.legal-info.tar` (the GPL corresponding source:
    Buildroot's licences and sources, `git archive HEAD` and the vendored crates).
 4. Make the update bundles with `tools/release-ota.sh` (signing happens on the maintainer's machine; signing keys never
-   go to a build server) and run the `gh release create` command it prints. Attach the `.legal-info.tar` files.
-   It must be a full release: units read "latest", which skips drafts and pre-releases.
+   go to a build server). Do not run the `gh release create` command it prints; step 6 does that.
+5. Tag the release commit `vVERSION` and push the tag.
+6. Run `tools/publish-release.sh VERSION dist dist/ota`. It refuses unless the tag exists and every file is present with
+   matching checksums, then creates the full release (units read "latest", which skips drafts and pre-releases) with both
+   `.img.xz` and `.sha256`, both `.legal-info.tar`, both `.oaupd` and both `.idx`, and checks the asset list afterwards.
+   The release notes are the CHANGELOG entry plus a footer whose source paragraph says the GPL corresponding source
+   archives (`.legal-info.tar`) are attached.
 
 The default update address is `buildroot/board/oneauto/update-url`
 (`https://github.com/varunlakshmaiah/OneAuto/releases/latest/download/oneauto-{kind}.idx`). It must agree with
