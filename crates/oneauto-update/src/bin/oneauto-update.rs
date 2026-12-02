@@ -112,6 +112,8 @@ mod linux {
         rustix::fs::sync();
         let arg = CString::new("0 tryboot").expect("no NUL");
         // The Pi's firmware driver turns " tryboot" into the one-shot flag; the watchdog resets to partition 0.
+        // SAFETY: `arg` is a NUL-terminated C string that outlives the call, and RESTART2 only reads it; the magic numbers
+        // are the kernel's. The call does not return on success.
         let r = unsafe {
             libc::syscall(libc::SYS_reboot, libc::LINUX_REBOOT_MAGIC1, libc::LINUX_REBOOT_MAGIC2, libc::LINUX_REBOOT_CMD_RESTART2, arg.as_ptr())
         };
@@ -192,6 +194,7 @@ mod linux {
 
     fn flush_dev(dev: &str) -> io::Result<()> {
         let f = File::open(dev)?;
+        // SAFETY: `f` is an open file for the call; BLKFLSBUF takes no pointer (its argument is ignored).
         if unsafe { libc::ioctl(f.as_raw_fd(), BLKFLSBUF, 0) } != 0 {
             return Err(io::Error::last_os_error());
         }
@@ -353,6 +356,8 @@ mod linux {
                 f.read_exact_at(&mut sec[i], 0).map_err(|e| e.to_string())?;
                 let mut blk: libc::c_int = 0;
                 let mut bsz: libc::c_int = 0;
+                // SAFETY: `f` is an open file; FIBMAP reads and writes one c_int through the pointer and FIGETBSZ writes one,
+                // and `blk` and `bsz` are c_int locals that live past both calls.
                 if unsafe { libc::ioctl(f.as_raw_fd(), FIBMAP, &mut blk) } != 0 || unsafe { libc::ioctl(f.as_raw_fd(), FIGETBSZ, &mut bsz) } != 0 {
                     return Err(format!("{name}: no block map ({})", io::Error::last_os_error()));
                 }
@@ -498,6 +503,8 @@ mod linux {
 
     fn serve() -> Result<(), String> {
         // Idle I/O and nice 19: audio and logging never wait behind an install.
+        // SAFETY: both are system calls with integer arguments only (no pointer, nothing of ours is read or written); a
+        // failure just leaves the priorities as they were.
         unsafe {
             libc::setpriority(libc::PRIO_PROCESS, 0, 19);
             libc::syscall(libc::SYS_ioprio_set, 1, 0, 3 << 13);

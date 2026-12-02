@@ -89,6 +89,8 @@ impl DecodedFrame {
         }
         let mem = buffer.peek_memory(0);
         let dmabuf = mem.downcast_memory_ref::<DmaBufMemory>().ok_or("not a dmabuf")?;
+        // SAFETY: `dmabuf` borrows the sample's buffer, which is alive for this whole statement, and so is the descriptor it
+        // holds; the borrow is duplicated into an owned fd at once and never kept.
         let fd = unsafe { BorrowedFd::borrow_raw(dmabuf.fd()) }.try_clone_to_owned().map_err(|e| e.to_string())?;
         let layout = |offsets: &[usize], strides: &[i32]| {
             ([0, 1].map(|i| (mem.offset() + offsets[i]) as u32), [0, 1].map(|i| strides[i] as u32))
