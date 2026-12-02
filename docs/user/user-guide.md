@@ -328,7 +328,7 @@ Software update. Tap a tile for its group: its sections down the left, one secti
 | Phone & Android Auto | **Phones**: Pair phone, and a card for each paired phone (Connect or Open, Music on or off, Forget) · **Wireless**: wireless Android Auto, after unplugging · **Android Auto display**: video quality, text size (DPI), layout |
 | Connections | **Wi-Fi internet**: on or off, Network, Wi-Fi country · **Hotspot**: when its password changes · **Mesh radio**: share my position, Messages |
 | Vehicle | **Devices and sensors**: Devices, sensors and tyres · **Controls** · **Drive displays**: demo drive, test alert · **Drive alerts**: coolant, battery and tyre levels · **Reverse camera** |
-| Power | **After the ignition**: grace period (0:30, 1:00, 2:00, 5:00 or 15:00), then power off or stay on dimmed (low voltage always powers off), bench mode (resets at boot) · **Restart or power off** |
+| Power | **After the ignition**: grace period, the delay from ignition off to shutdown (0:00, 0:30, 1:00, 2:00, 5:00, 15:00 or 30:00; see [ignition-wiring.md](ignition-wiring.md)), then power off or stay on dimmed (low voltage always powers off), bench mode (resets at boot) · **Restart or power off** |
 | System | **Software update** · **Date and time**: time zone, clock (12 or 24 hour), date order · **Performance**: off or dedicated core · **Diagnostics** · **About**: About, save a support bundle |
 
 The controls: a **switch** for on or off; **segments** for two or three choices; a **slider** with − and + for a number

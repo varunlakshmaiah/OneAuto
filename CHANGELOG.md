@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.16.0 — unreleased
+
+- **Shutdown delay from 0 to 30 minutes:** Settings › Power › Grace period now offers 0:00 and 30:00 beside the old choices, and `docs/user/ignition-wiring.md` describes starting and stopping with the ignition (wiring and behaviour; not yet tried in a car).
+
 ## v0.15.0 — 2 December 2026
 
 Aircraft and ship decoders in the image, drag runs, and night mode by the sun.

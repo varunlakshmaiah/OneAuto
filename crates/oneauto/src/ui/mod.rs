@@ -723,7 +723,7 @@ fn unit_field(b: ButtonId) -> Option<usize> {
 const QUICK: [ButtonId; 5] = [ButtonId::Night, ButtonId::Wireless, ButtonId::NetSwitch, ButtonId::Dsp, ButtonId::Bench];
 
 /// The grace period's preset chips, in seconds.
-const GRACES: [u32; 5] = [30, 60, 120, 300, 900];
+const GRACES: [u32; 7] = [0, 30, 60, 120, 300, 900, 1800];
 
 /// Settings' controls (SettingRow.kind in types.slint).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -5306,7 +5306,7 @@ mod tests {
         assert_eq!(pick(&v, ButtonId::Tier, 3), Some(SettingChange::Tier("1080p".into())));
         assert_eq!(pick(&v, ButtonId::DisplayMode, 2), Some(SettingChange::DisplayMode("1280x720".into())));
         assert_eq!(pick(&v, ButtonId::Night, 0), Some(SettingChange::NightMode("auto".into())));
-        assert_eq!(pick(&v, ButtonId::Grace, 2), Some(SettingChange::GraceStep(120 - 300)));
+        assert_eq!(pick(&v, ButtonId::Grace, 3), Some(SettingChange::GraceStep(120 - 300)));
         assert_eq!(pick(&v, ButtonId::Theme, 4), Some(SettingChange::Core("mosaic".into())));
         assert_eq!(pick(&v, ButtonId::Scheme, 10), Some(SettingChange::Scheme("daylight".into())));
         assert_eq!(pick(&v, ButtonId::Dpi, 0), Some(SettingChange::DpiStep(-40)));
