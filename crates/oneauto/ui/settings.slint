@@ -503,7 +503,7 @@ export component SettingsPage inherits Rectangle {
     property <bool> rows-shown: root.open && (!root.narrow || root.section-open);
     property <length> lw: root.narrow ? root.width : root.width * 28%;
     property <length> rx: root.narrow ? 0px : root.lw + root.g;
-    property <int> chosen: root.section == ButtonId.sect-0 ? 0 : root.section == ButtonId.sect-1 ? 1 : root.section == ButtonId.sect-2 ? 2 : root.section == ButtonId.sect-3 ? 3 : 4;
+    property <int> chosen: root.section == ButtonId.sect-0 ? 0 : root.section == ButtonId.sect-1 ? 1 : root.section == ButtonId.sect-2 ? 2 : root.section == ButtonId.sect-3 ? 3 : root.section == ButtonId.sect-4 ? 4 : 5;
     if root.list-shown: Panel {
         x: 0;
         y: root.by;

@@ -573,7 +573,7 @@ export component EditorialHome inherits HomeBase {
         y: root.body + Theme.gap;
         width: root.width;
         height: root.foot;
-        text: root.speed + " km/h    ·    Volume " + root.volume + "    ·    " + root.sound;
+        text: root.speed + " " + DriveData.speed-unit + "    ·    Volume " + root.volume + "    ·    " + root.sound;
         color: Theme.dim;
         font-family: Theme.data-font;
         font-size: Theme.t-m;

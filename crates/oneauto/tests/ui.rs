@@ -350,9 +350,9 @@ fn settings_page_changes_hub() {
     settings_at(&mut ui, 0, 1);
     keys(&mut ui, &[Enter, Right, Enter, Down, Enter, Right, Right, Enter]);
     assert_eq!((load(&path).core.as_str(), load(&path).scheme.as_str()), ("race", "glacier"));
-    // Display & touch: the modes' sheet, on "auto" and then the connector's 60 Hz sizes, each once.
-    settings_at(&mut ui, 0, 3);
-    keys(&mut ui, &[Enter]);
+    // Screen: the display modes' sheet (the second row), on "auto" and then the connector's 60 Hz sizes, each once.
+    settings_at(&mut ui, 0, 2);
+    keys(&mut ui, &[Down, Enter]);
     assert_eq!(ui.focus_map().iter().filter(|s| s.0.starts_with("Row(")).count(), 3, "auto, 1920x1080, 1280x720");
     keys(&mut ui, &[Down, Down, Enter]);
     assert_eq!(hub.get().display_mode, "1280x720", "picked, and the sheet closes");

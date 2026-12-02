@@ -692,3 +692,42 @@ fn night_mode_is_migrated_saved_and_checked() {
     hub.apply(SettingChange::NightMode("dusk".into()));
     assert_eq!(hub.get().night_mode, "auto", "a mode we don't have is ignored");
 }
+
+/// Units: a file without `[units]` (every file before this) shows what it always showed: the tyre unit for pressures, the
+/// layout's clock; a bad value is held to its default; a preset sets every unit and a single unit makes it "custom"; the
+/// thresholds stay metric whatever is shown.
+#[test]
+fn units_migrate_default_save_and_step() {
+    use oneauto::units::{Press, Speed};
+    let p = dir("units").join("settings.toml");
+    std::fs::write(&p, "core = \"race\"\n[drive]\ntyre_unit = \"psi\"\ncoolant_c = 100\ntyre_low_kpa = 200\n").unwrap();
+    let s = load(&p);
+    let u = s.units();
+    assert_eq!((u.press, u.h24, u.speed), (Press::Psi, true, Speed::Kmh), "an old file: its tyre unit, its layout's clock, metric");
+    assert_eq!(s.units.preset, "metric");
+    std::fs::write(&p, "core = \"main\"\n[units]\npreset = \"us\"\nspeed = \"mph\"\ntemperature = \"warp\"\ntime = \"24h\"\n").unwrap();
+    let s = load(&p);
+    assert_eq!((s.units.speed.as_str(), s.units.temperature.as_str(), s.units().h24), ("mph", "c", true), "a bad value takes its default; a chosen clock wins");
+    assert!(oneauto::settings::check_strict(&p).is_err(), "a value not accepted as written is reported");
+
+    let hub_path = dir("units-hub").join("settings.toml");
+    let hub = SettingsHub::new(Settings::default(), hub_path.clone());
+    hub.apply(SettingChange::UnitPreset("us".into()));
+    let u = hub.get().units();
+    assert_eq!((u.speed.key(), u.temp.key(), u.press.key(), u.econ.key(), u.date.key(), u.h24), ("mph", "f", "psi", "mpg_us", "mdy", false));
+    hub.apply(SettingChange::Unit("speed", "kmh".into()));
+    let s = hub.get();
+    assert_eq!((s.units.preset.as_str(), s.units.speed.as_str(), s.units.temperature.as_str()), ("custom", "kmh", "f"), "one unit: the rest kept, the preset custom");
+    hub.apply(SettingChange::Unit("speed", "knots".into()));
+    hub.apply(SettingChange::Unit("colour", "red".into()));
+    hub.apply(SettingChange::UnitPreset("martian".into()));
+    assert_eq!(hub.get(), s, "a bad choice changes nothing");
+    // Thresholds are stored metric: stepping in °F and psi moves the stored °C and kPa, and the file holds those.
+    let u = hub.get().units();
+    hub.apply(SettingChange::Drive(oneauto::settings::DriveChange::CoolantStep(u.temp_step(105, 1))));
+    hub.apply(SettingChange::Drive(oneauto::settings::DriveChange::TyreStep(u.press_step(190, 1))));
+    let d = hub.get().drive;
+    assert_eq!((d.coolant_c, d.tyre_low_kpa), (106, 193), "1 °C and 3 kPa: the next 1 °F-grid and psi points");
+    let back = load(&hub_path);
+    assert_eq!((back.drive.coolant_c, back.units.preset.as_str()), (106, "custom"));
+}

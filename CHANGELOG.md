@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Units:** pick the unit of every value (Settings › Display & Home › Units): a Metric / UK / US preset with a live
+  preview, and speed (km/h, mph), distance (km, mi, m, ft), temperature (°C, °F), pressure (bar, psi, kPa), fuel economy
+  (L/100 km, km/L, MPG US, MPG UK), clock (12 or 24 hour), date order, altitude (m, ft) and coordinates (decimal or
+  degrees-minutes-seconds). Everything stays stored and computed in metric; the Drive and Vehicle pages, Devices, the
+  map, the clock, the alert levels (shown and stepped in the chosen unit), the alert texts and the mesh distances follow.
+  The old tyre unit becomes the pressure unit and the clock still follows the layout until you choose, so no display
+  changes until you do. Android Auto's own picture keeps the phone's units. A test fails on a raw unit in the UI source.
+
 ## v0.13.0 — 2 December 2026
 
 A new look and a new Settings.

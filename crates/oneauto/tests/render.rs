@@ -1825,3 +1825,53 @@ fn render_settings_to_png() {
         }
     }
 }
+
+/// Units: Settings › Display & Home › Units and the sheet of a unit, and Drive pages, in US units (mph, °F, psi), at
+/// both sizes. Look at the PNGs for clipped text.
+#[test]
+#[ignore = "writes PNGs to $ONEAUTO_RENDER_DIR, for a look by eye"]
+fn render_units_to_png() {
+    let Some(dir) = std::env::var_os("ONEAUTO_RENDER_DIR").map(PathBuf::from) else {
+        return eprintln!("ONEAUTO_RENDER_DIR is not set: nothing rendered");
+    };
+    std::fs::create_dir_all(&dir).unwrap();
+    use UiKey::{Enter, Next};
+    let mut settings = Settings::default();
+    settings.units.set_preset("us");
+    // Sections 3 and 4 of Display & Home (group 0), the Speed row's sheet opened.
+    let path = |s: usize, r: Option<usize>| {
+        let mut k = vec![Next; 6];
+        k.push(Enter);
+        k.extend(std::iter::repeat_n(Next, s));
+        k.push(Enter);
+        if let Some(r) = r {
+            k.extend(std::iter::repeat_n(Next, r));
+            k.push(Enter);
+        }
+        k
+    };
+    for (w, h) in [(800, 480), (1920, 1080)] {
+        for (name, keys) in [("units", path(3, None)), ("units-more", path(4, None)), ("units-sheet", path(3, Some(1)))] {
+            let mut ui = Ui::new(w, h);
+            ui.load_shell(false);
+            ui.set_settings(&settings, false);
+            ui.tick(1_795_893_840);
+            ui.set_screen(Screen::Settings);
+            for k in keys {
+                ui.input(UiInput::Key(k));
+            }
+            let buf = settled(&mut ui, w, h);
+            save(&dir.join(format!("units-{name}-{w}x{h}.png")), w, h, &buf);
+        }
+        let mut ui = Ui::new(w, h);
+        ui.load_shell(false);
+        ui.tick(1_795_893_840);
+        ui.set_screen(Screen::Drive);
+        render_drive(&mut ui, &settings, &mut |ui: &mut Ui, name: &str| {
+            if matches!(name, "drive-main" | "drive-touring" | "drive-engine" | "drive-track-day" | "drive-night" | "drive-sensors" | "drive-alert-caution") {
+                let buf = settled(ui, w, h);
+                save(&dir.join(format!("units-us-{name}-{w}x{h}.png")), w, h, &buf);
+            }
+        });
+    }
+}

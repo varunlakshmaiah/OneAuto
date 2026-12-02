@@ -137,7 +137,7 @@ fn unix_now() -> i64 {
 fn from_here(fix: Option<Fix>, lat: f64, lon: f64) -> String {
     let Some(f) = fix else { return "No position: distance unknown".into() };
     let b = merc::bearing((f.lat, f.lon), (lat, lon));
-    format!("{} {} ({b:.0}°) from here, as the crow flies", merc::distance_text(merc::distance_m((f.lat, f.lon), (lat, lon))), merc::compass(b))
+    format!("{} {} ({b:.0}°) from here, as the crow flies", crate::units::cur().fmt_metres(merc::distance_m((f.lat, f.lon), (lat, lon))), merc::compass(b))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -607,7 +607,8 @@ impl Map {
         self.u = app.global::<Theme>().get_u();
         self.overlay(app, &view);
         let mpp = view.metres_per_px();
-        let (bar, text) = merc::scale_bar(mpp, SCALE_PX * f64::from(app.global::<Theme>().get_u()));
+        let u = crate::units::cur();
+        let (bar, text) = if u.dist == crate::units::Dist::Km { merc::scale_bar(mpp, SCALE_PX * f64::from(app.global::<Theme>().get_u())) } else { u.scale_bar(mpp, SCALE_PX * f64::from(app.global::<Theme>().get_u())) };
         d.set_scale_w(bar as f32);
         d.set_scale_text(text.into());
         d.set_follow(follow && fix.is_some());
@@ -622,9 +623,9 @@ impl Map {
                 d.set_me_glyph(marker(f.heading.map(|h| h - turn)).into());
                 d.set_me_stale(f.stale);
                 d.set_accuracy((f.acc_m / mpp) as f32);
-                d.set_line1(merc::dd(f.lat, f.lon).into());
-                let speed = f.kph.map(|k| format!(" · {k:.0} km/h")).unwrap_or_default();
-                d.set_line2(format!("{} · ±{:.0} m{speed}{}", merc::dm(f.lat, f.lon), f.acc_m, if f.stale { " · old fix" } else { "" }).into());
+                d.set_line1(u.fmt_coords(f.lat, f.lon).into());
+                let speed = f.kph.map(|k| format!(" · {}", u.fmt_speed(k))).unwrap_or_default();
+                d.set_line2(format!("{} · ±{}{speed}{}", merc::dm(f.lat, f.lon), u.fmt_metres(f.acc_m), if f.stale { " · old fix" } else { "" }).into());
             }
             None => {
                 d.set_me(false);
@@ -682,7 +683,7 @@ impl Map {
         d.set_layers(ModelRc::new(VecModel::from(self.hidden.iter().map(|h| !h).collect::<Vec<bool>>())));
         let (title, text, place) = match &sel {
             Some(Sel::Place(i)) => match self.places().get(*i) {
-                Some(p) => (format!("{}{}", p.name, if p.home { " · Home" } else { "" }), format!("{}\n{}\n{}", merc::dd(p.lat, p.lon), merc::dm(p.lat, p.lon), from_here(fix, p.lat, p.lon)), true),
+                Some(p) => (format!("{}{}", p.name, if p.home { " · Home" } else { "" }), format!("{}\n{}\n{}", crate::units::cur().fmt_coords(p.lat, p.lon), merc::dm(p.lat, p.lon), from_here(fix, p.lat, p.lon)), true),
                 None => (String::new(), String::new(), false),
             },
             Some(Sel::Target(id)) => match self.targets.iter().find(|t| &t.id == id) {
@@ -722,10 +723,10 @@ fn target_text(t: &Target, fix: Option<Fix>, now: Instant) -> String {
     };
     let mut first = format!("{kind} {}", t.id);
     if let Some(a) = t.alt_m {
-        first += &format!(" · {a:.0} m");
+        first += &format!(" · {}", crate::units::cur().fmt_alt(a));
     }
     if let Some(s) = t.speed_kph {
-        first += &format!(" · {s:.0} km/h");
+        first += &format!(" · {}", crate::units::cur().fmt_speed(s));
     }
     if let Some(h) = t.heading {
         first += &format!(" · heading {h:03.0}°");

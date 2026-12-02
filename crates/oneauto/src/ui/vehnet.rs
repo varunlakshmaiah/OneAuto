@@ -154,7 +154,10 @@ pub fn panel(id: &str, i: &Info, s: &Settings) -> Vec<Row> {
             rows.push(r);
             for (k, v) in n.values.iter().enumerate() {
                 let decimals = (-i32::from(v.exp)).clamp(0, 3) as usize;
-                let reading = v.last.map_or("no reading".into(), |(x, _)| format!("{:.*} {}", decimals, x, if v.unit == "-" { "" } else { &v.unit }));
+                let reading = v.last.map_or("no reading".into(), |(x, _)| {
+                    let (shown, unit, decimals) = s.units().localise(&v.unit, x, decimals);
+                    format!("{shown:.decimals$} {}", if unit == "-" { "" } else { &unit })
+                });
                 let chosen = c.nodes.iter().find(|x| x.uid == format!("{:08x}", n.uid)).and_then(|x| x.map.get(k)).cloned().unwrap_or_default();
                 let to = match chosen.as_str() {
                     "-" => "not shown".to_string(),
@@ -176,10 +179,11 @@ pub fn panel(id: &str, i: &Info, s: &Settings) -> Vec<Row> {
 /// vehnet 7: the gear ratios learnt while driving, and the table to confirm once all five gears are known.
 pub fn gear_rows(i: &Info, s: &Settings) -> Vec<Row> {
     let (clusters, proposal) = &i.gears;
-    let list = |g: &[f64]| g.iter().map(|x| format!("{x:.1}")).collect::<Vec<_>>().join(", ");
+    let u = s.units();
+    let list = |g: &[f64]| g.iter().map(|x| format!("{:.1}", u.speed(*x))).collect::<Vec<_>>().join(", ");
     let mut rows = Vec::new();
     if clusters.is_empty() {
-        rows.push(info("Gear ratios: learnt while you drive steadily in each gear (km/h per 1000 rpm)", ""));
+        rows.push(info(format!("Gear ratios: learnt while you drive steadily in each gear ({} per 1000 rpm)", u.speed_unit()), ""));
     } else {
         let seen: Vec<f64> = clusters.iter().map(|c| c.0).collect();
         rows.push(info(format!("Gear ratios learnt: {} ({} of 5 gears)", list(&seen), clusters.len()), ""));

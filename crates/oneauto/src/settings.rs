@@ -140,6 +140,8 @@ pub struct Settings {
     pub screen: oneauto_screen::Settings,
     /// vehnet: the CAN interfaces, the sensor bus and the canbox.
     pub can: crate::vehicle::can::CanSettings,
+    /// The display units, the `[units]` table (crate::units): the values stay metric, only their showing changes.
+    pub units: crate::units::UnitSettings,
 }
 
 /// drive: the Drive displays' settings (Settings › Vehicle › Drive displays, and the Drive page's Sensors view).
@@ -501,7 +503,15 @@ impl Default for Settings {
             camera: Default::default(),
             screen: Default::default(),
             can: Default::default(),
+            units: Default::default(),
         }
+    }
+}
+
+impl Settings {
+    /// The units in force: the `[units]` table, its pressure (unset) the tyre setting's and its clock (unset) the layout's.
+    pub fn units(&self) -> crate::units::Units {
+        self.units.resolve(&self.drive.tyre_unit, &self.core)
     }
 }
 
@@ -658,6 +668,16 @@ pub fn load(path: &Path) -> Settings {
         }
         Some(Err(e)) => log::warn!("settings: screen: {}; using its defaults", e.message().lines().next().unwrap_or_default()),
     }
+    match table.get("units").cloned().map(toml::Value::try_into::<crate::units::UnitSettings>) {
+        None => {}
+        Some(Ok(mut u)) => {
+            if u.sanitize() {
+                log::warn!("settings: units has a value that is not one of its choices; those take their defaults");
+            }
+            s.units = u;
+        }
+        Some(Err(e)) => log::warn!("settings: units: {}; using its defaults", e.message().lines().next().unwrap_or_default()),
+    }
     // vehnet: the [can] table, as drive's.
     match table.get("can").cloned().map(toml::Value::try_into::<crate::vehicle::can::CanSettings>) {
         None => {}
@@ -765,6 +785,10 @@ pub enum SettingChange {
     Can(crate::vehicle::can::CanChange),
     /// g-batch: Messages › Radio's position sharing, one of `MESH_SHARE`.
     MeshShare(String),
+    /// Settings › Display & Home › Units: a preset ("metric", "uk", "us", "custom"), or one unit by its field and key
+    /// (`units::FIELDS`); a unit makes the preset "custom".
+    UnitPreset(String),
+    Unit(&'static str, String),
 }
 
 /// The settings shared across threads.
@@ -945,6 +969,22 @@ impl SettingsHub {
             SettingChange::HotspotPassword(v) => {
                 log::warn!("settings: hotspot_password {v:?} is not one of {HOTSPOT_PASSWORD:?}; ignored");
                 false
+            }
+            SettingChange::UnitPreset(p) => {
+                let mut u = self.get().units;
+                let ok = u.set_preset(&p);
+                if !ok {
+                    log::warn!("settings: unit preset {p:?} is not one of {:?}; ignored", crate::units::PRESET_KEYS);
+                }
+                ok && self.set(|s| s.units = u)
+            }
+            SettingChange::Unit(field, v) => {
+                let mut u = self.get().units;
+                let ok = u.set(field, &v);
+                if !ok {
+                    log::warn!("settings: unit {field} {v:?} is not a choice; ignored");
+                }
+                ok && self.set(|s| s.units = u)
             }
             SettingChange::MeshShare(v) if MESH_SHARE.contains(&v.as_str()) => self.set(|s| s.mesh_share = v),
             SettingChange::MeshShare(v) => {

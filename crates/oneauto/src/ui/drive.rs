@@ -12,6 +12,7 @@ use slint::{ComponentHandle, SharedString};
 use super::app::{App, ButtonId, DriveData, DriveFig, DriveTile, SensorRow, TyreCell};
 use super::put_rows;
 use crate::settings::DriveSettings;
+use crate::units::{Press, Units};
 use crate::vehicle::drive::{Cal, Drive, SENSORS, Shown};
 
 pub const VIEWS: [&str; 7] = ["Main", "Touring", "Engine", "Diagnostics", "Track day", "Night", "Sensors"];
@@ -62,9 +63,12 @@ fn tile(label: &str, value: String, unit: &str, foot: &str) -> DriveTile {
 }
 
 /// A channel's tile, or `None` when it is absent: fresh, stale (dimmed, its age), or the caution or critical fill.
-fn chan_tile(st: State, label: &str, d: usize, unit: &str, foot: &str, scale: f64, warn: Option<(f64, f64, bool)>) -> Option<DriveTile> {
+/// `unit` is the one the value is in (metric); the tile shows it in `u`'s, the thresholds `warn` stay metric.
+#[allow(clippy::too_many_arguments)]
+fn chan_tile(u: Units, st: State, label: &str, d: usize, unit: &str, foot: &str, scale: f64, warn: Option<(f64, f64, bool)>) -> Option<DriveTile> {
     let v = st.value()? * scale;
-    let mut t = tile(label, num(v, d), unit, foot);
+    let (shown, unit, dec) = u.localise(unit, v, d);
+    let mut t = tile(label, if shown.is_finite() { num(shown, dec) } else { "–".into() }, &unit, foot);
     if let State::Stale(..) = st {
         (t.kind, t.tag) = (2, age(st).into());
     } else if let Some((caution, critical, below)) = warn {
@@ -87,17 +91,13 @@ fn clock(secs: f64) -> String {
     format!("{}:{:02}", s / 3600, s / 60 % 60)
 }
 
-/// devices: a pressure in the maintainer's unit (Devices › Tyre sensors), the unit itself on the tile's tag.
-fn tyre_value(kpa: f64, unit: &str) -> String {
-    match unit {
-        "psi" => format!("{:.0}", kpa / 6.894_757),
-        "kPa" => format!("{kpa:.0}"),
-        _ => format!("{:.2}", kpa / 100.0),
-    }
+/// devices: a pressure in the user's unit (Settings › Units), the unit itself on the tile's tag: tyres show whole psi.
+fn tyre_value(kpa: f64, u: Units) -> String {
+    format!("{:.*}", if u.press == Press::Psi { 0 } else { u.press_dec() }, u.press(kpa))
 }
 
 /// Each corner's cell, and how many have a value.
-fn tyres(d: &Drive, s: &DriveSettings, now: Instant) -> (Vec<TyreCell>, usize) {
+fn tyres(d: &Drive, s: &DriveSettings, u: Units, now: Instant) -> (Vec<TyreCell>, usize) {
     let low = s.tyre_low_kpa as f64;
     let mut n = 0;
     let cells = (0..4)
@@ -108,20 +108,20 @@ fn tyres(d: &Drive, s: &DriveSettings, now: Instant) -> (Vec<TyreCell>, usize) {
                 return match d.known[c] {
                     Some((kpa, ..)) => {
                         n += 1;
-                        TyreCell { value: tyre_value(kpa, &s.tyre_unit).into(), note: "last known".into(), kind: 4 }
+                        TyreCell { value: tyre_value(kpa, u).into(), note: "last known".into(), kind: 4 }
                     }
                     None => TyreCell { value: "–".into(), note: "no signal".into(), kind: 5 },
                 };
             };
             n += 1;
-            let value = tyre_value(kpa, &s.tyre_unit).into();
+            let value = tyre_value(kpa, u).into();
             let temp = d.state(Chan::tyre_c(c), now).value();
             let (kind, note) = match st {
                 State::Stale(..) => (4, age(st)),
                 _ if kpa < low * 0.7 => (3, "puncture".into()),
                 _ if kpa < low => (2, "▲ low".into()),
                 _ if temp.is_some_and(|t| t < 15.0) => (1, "cold".into()),
-                _ => (0, temp.map_or(String::new(), |t| format!("{t:.0} °C"))),
+                _ => (0, temp.map_or(String::new(), |t| u.fmt_temp(t))),
             };
             TyreCell { value, note: note.into(), kind }
         })
@@ -129,36 +129,36 @@ fn tyres(d: &Drive, s: &DriveSettings, now: Instant) -> (Vec<TyreCell>, usize) {
     (cells, n)
 }
 
-fn tyre_tile(n: usize, unit: &str) -> DriveTile {
-    let unit = unit.to_uppercase();
+fn tyre_tile(n: usize, u: Units) -> DriveTile {
+    let unit = u.press_unit().to_uppercase();
     DriveTile { kind: 5, tag: if n == 4 { unit.into() } else { format!("{n} OF 4 · {unit}").into() }, ..tile("Tyres", String::new(), "", "") }
 }
 
-fn coolant(d: &Drive, s: &DriveSettings, now: Instant, foot: &str) -> Option<DriveTile> {
+fn coolant(d: &Drive, s: &DriveSettings, u: Units, now: Instant, foot: &str) -> Option<DriveTile> {
     let c = s.coolant_c as f64;
-    chan_tile(d.state(Chan::CoolantC, now), "Coolant", 0, "°C", foot, 1.0, Some((c, c + 7.0, false))).map(|mut t| {
+    chan_tile(u, d.state(Chan::CoolantC, now), "Coolant", 0, "°C", foot, 1.0, Some((c, c + 7.0, false))).map(|mut t| {
         if t.kind >= 3 {
-            t.foot = format!("Above the alert's {c:.0} °C").into();
+            t.foot = format!("Above the alert's {}", u.fmt_temp(c)).into();
         }
         t
     })
 }
 
-fn battery(d: &Drive, s: &DriveSettings, now: Instant) -> Option<DriveTile> {
+fn battery(d: &Drive, s: &DriveSettings, u: Units, now: Instant) -> Option<DriveTile> {
     let st = d.state(Chan::BattV, now);
     let foot = if st.value().is_some_and(|v| v > 13.2) { "Charging" } else { "Not charging (engine off?)" };
     let low = s.battery_low_dv as f64 / 10.0;
-    chan_tile(st, "Battery", 1, "V", foot, 1.0, Some((low, low - 0.6, true)))
+    chan_tile(u, st, "Battery", 1, "V", foot, 1.0, Some((low, low - 0.6, true)))
 }
 
-fn economy(d: &Drive, now: Instant) -> Option<DriveTile> {
+fn economy(d: &Drive, u: Units, now: Instant) -> Option<DriveTile> {
     let rate = d.state(Chan::FuelLph, now);
     let kph = d.state(Chan::SpeedKph, now).value()?;
     let est = "estimated from the load";
     match (rate, kph) {
         (State::Absent, _) => None,
-        (r, k) if k >= 5.0 => chan_tile(r, "Economy", 1, "L/100 km", est, 100.0 / k, None),
-        (r, _) => chan_tile(r, "Fuel use", 1, "L/h", "Standing: per hour", 1.0, None),
+        (r, k) if k >= 5.0 => chan_tile(u, r, "Economy", 1, "L/100 km", est, 100.0 / k, None),
+        (r, _) => chan_tile(u, r, "Fuel use", 1, "L/h", "Standing: per hour", 1.0, None),
     }
 }
 
@@ -185,28 +185,28 @@ fn parking(d: &Drive, now: Instant) -> Option<DriveTile> {
     let (f, r) = (d.state(Chan::ParkFront, now), d.state(Chan::ParkRear, now));
     let near = if r.value().unwrap_or(f64::MAX) <= f.value().unwrap_or(f64::MAX) { r } else { f };
     let end = |s: State| s.value().map_or("–".to_string(), |v| if v >= 100.0 { "clear".into() } else { format!("{v:.0}") });
-    let mut t = chan_tile(near, "Parking", 0, "", &format!("Front {} · rear {}", end(f), end(r)), 1.0, Some((30.0, 10.0, true)))?;
+    let mut t = chan_tile(Units::default(), near, "Parking", 0, "", &format!("Front {} · rear {}", end(f), end(r)), 1.0, Some((30.0, 10.0, true)))?;
     t.fill = (1.0 - near.value()? / 100.0).clamp(0.0, 1.0) as f32;
     Some(t)
 }
 
 /// g-batch: Track day's chassis line: the steering angle and the four wheel speeds where they come (a car's CAN
 /// bus), "–" for a wheel without one; what is missing said instead when none comes.
-fn chassis(d: &Drive, now: Instant) -> String {
+fn chassis(d: &Drive, u: Units, now: Instant) -> String {
     let steer = d.state(Chan::SteeringDeg, now).value().map(|a| format!("Steering {}°", num(a, 0)));
     let wheels = [Chan::WheelSpd0, Chan::WheelSpd1, Chan::WheelSpd2, Chan::WheelSpd3].map(|c| d.state(c, now).value());
-    let wheels = wheels.iter().any(Option::is_some).then(|| format!("Wheels {} km/h", wheels.map(|w| w.map_or("–".into(), |v| num(v, 0))).join(" · ")));
+    let wheels = wheels.iter().any(Option::is_some).then(|| format!("Wheels {} {}", wheels.map(|w| w.map_or("–".into(), |v| num(u.speed(v), 0))).join(" · "), u.speed_unit()));
     match (steer, wheels) {
         (None, None) => "Steering, wheel speeds, brakes: need CAN".into(),
         (s, w) => [s, w].into_iter().flatten().collect::<Vec<_>>().join("\n"),
     }
 }
 
-fn trip_figs(d: &Drive, now: Instant) -> Vec<DriveFig> {
+fn trip_figs(d: &Drive, u: Units, now: Instant) -> Vec<DriveFig> {
     let t = &d.trip;
-    let avg = t.avg_speed().map_or("–".into(), |v| format!("{v:.0} km/h"));
-    let outside = d.state(Chan::AmbientC, now).value().map_or("–".into(), |v| format!("{v:.0} °C"));
-    vec![fig("Trip", format!("{:.1} km", t.distance_km)), fig("Time", clock(t.time_s)), fig("Average", avg), fig("Outside", outside)]
+    let avg = t.avg_speed().map_or("–".into(), |v| u.fmt_speed(v));
+    let outside = d.state(Chan::AmbientC, now).value().map_or("–".into(), |v| u.fmt_temp(v));
+    vec![fig("Trip", u.fmt_dist(t.distance_km, 1)), fig("Time", clock(t.time_s)), fig("Average", avg), fig("Outside", outside)]
 }
 
 /// Settings › Vehicle › Drive displays › Sensors: what the IMU's calibration is doing.
@@ -231,7 +231,7 @@ pub fn next_tyre(current: &str, heard: &[String]) -> String {
 }
 
 /// Every Drive property for `view` at `now`, and the alerts; each set only when it changed.
-pub fn show(app: &App, d: &Drive, s: &DriveSettings, view: usize, alerts: &(Option<Shown>, Option<Shown>, Option<Shown>), now: Instant) {
+pub fn show(app: &App, d: &Drive, s: &DriveSettings, u: Units, view: usize, alerts: &(Option<Shown>, Option<Shown>, Option<Shown>), now: Instant) {
     let g = app.global::<DriveData>();
     macro_rules! set {
         ($get:ident, $set:ident, $v:expr) => {{
@@ -287,33 +287,34 @@ pub fn show(app: &App, d: &Drive, s: &DriveSettings, view: usize, alerts: &(Opti
     set!(get_rpm, set_rpm, SharedString::from(rpm.value().map_or(String::new(), |r| format!("{} rpm", num(r, 0)))));
     set!(get_gear, set_gear, SharedString::from(st(Chan::Gear).fresh().map_or("–".into(), |g| format!("{g:.0}"))));
     let speed = st(Chan::SpeedKph);
-    set!(get_speed, set_speed, SharedString::from(speed.value().map_or("–".into(), |v| num(v, 0))));
+    set!(get_speed, set_speed, SharedString::from(speed.value().map_or("–".into(), |v| num(u.speed(v), 0))));
+    set!(get_speed_unit, set_speed_unit, SharedString::from(u.speed_unit()));
     set!(get_speed_fresh, set_speed_fresh, speed.fresh().is_some());
     set!(get_speed_fill, set_speed_fill, speed.value().map_or(0.0, |v| (v / 160.0).clamp(0.0, 1.0) as f32));
     set!(get_pedal, set_pedal, st(Chan::PedalPct).value().map_or(-1.0, |p| (p / 100.0) as f32));
 
-    let (cells, heard) = tyres(d, s, now);
+    let (cells, heard) = tyres(d, s, u, now);
     put_rows(g.get_tyres(), cells, |m| g.set_tyres(m));
-    let tyre = (heard > 0).then(|| tyre_tile(heard, &s.tyre_unit));
+    let tyre = (heard > 0).then(|| tyre_tile(heard, u));
     let mut hidden: Vec<&str> = Vec::new();
     let figs: Vec<DriveFig> = match view {
         0 => {
-            let boost = chan_tile(st(Chan::BoostKpa), "Boost", 2, "bar", "Manifold less outside air", 0.01, None).or_else(|| {
+            let boost = chan_tile(u, st(Chan::BoostKpa), "Boost", 2, "bar", "Manifold less outside air", 0.01, None).or_else(|| {
                 hidden.push("boost");
-                chan_tile(st(Chan::LoadPct), "Engine load", 0, "%", "Boost isn't reported by this ECU", 1.0, None).map(|t| DriveTile { kind: if t.kind == 2 { 2 } else { 1 }, tag: if t.kind == 2 { t.tag.clone() } else { "SUBSTITUTE".into() }, ..t })
+                chan_tile(u, st(Chan::LoadPct), "Engine load", 0, "%", "Boost isn't reported by this ECU", 1.0, None).map(|t| DriveTile { kind: if t.kind == 2 { 2 } else { 1 }, tag: if t.kind == 2 { t.tag.clone() } else { "SUBSTITUTE".into() }, ..t })
             });
-            let iat = chan_tile(st(Chan::IatC), "Intake air", 0, "°C", "After the intercooler", 1.0, None);
+            let iat = chan_tile(u, st(Chan::IatC), "Intake air", 0, "°C", "After the intercooler", 1.0, None);
             if iat.is_none() {
                 hidden.push("intake air");
             }
             if tyre.is_none() {
                 hidden.push(if s.tyres.iter().all(String::is_empty) { "tyres: no sensors paired" } else { "tyres: no signal" });
             }
-            let left: Vec<DriveTile> = [boost, coolant(d, s, now, "Normal 80–100"), iat].into_iter().flatten().collect();
-            let right: Vec<DriveTile> = [battery(d, s, now), tyre.clone(), economy(d, now)].into_iter().flatten().collect();
+            let left: Vec<DriveTile> = [boost, coolant(d, s, u, now, &format!("Normal {:.0}–{:.0}", u.temp(80.0), u.temp(100.0))), iat].into_iter().flatten().collect();
+            let right: Vec<DriveTile> = [battery(d, s, u, now), tyre.clone(), economy(d, u, now)].into_iter().flatten().collect();
             put_rows(g.get_left(), left, |m| g.set_left(m));
             put_rows(g.get_right(), right, |m| g.set_right(m));
-            trip_figs(d, now)
+            trip_figs(d, u, now)
         }
         1 => {
             let outside = st(Chan::AmbientC).value().is_some().then(|| {
@@ -324,25 +325,26 @@ pub fn show(app: &App, d: &Drive, s: &DriveSettings, view: usize, alerts: &(Opti
                     Some(oneauto_sensors::chan::Src::Bus) => "Sensor-bus node",
                     _ => "Outside air sensor",
                 };
-                chan_tile(st(Chan::AmbientC), "Outside", 0, "°C", src, 1.0, None)
+                chan_tile(u, st(Chan::AmbientC), "Outside", 0, "°C", src, 1.0, None)
             });
-            let cool = coolant(d, s, now, "").map(|mut t| {
-                t.fill = ((t.value.parse::<f32>().unwrap_or(40.0) - 40.0) / 90.0).clamp(0.0, 1.0);
-                t.foot = format!("C to H · {} °C", t.value).into();
+            let cool = coolant(d, s, u, now, "").map(|mut t| {
+                let c = st(Chan::CoolantC).value().unwrap_or(40.0);
+                t.fill = ((c - 40.0) / 90.0).clamp(0.0, 1.0) as f32;
+                t.foot = format!("C to H · {}", u.fmt_temp(c)).into();
                 t
             });
-            let trip = Some(tile("Trip", format!("{:.1}", d.trip.distance_km), "km", &format!("{} · {}", clock(d.trip.time_s), d.trip.avg_economy().map_or("–".into(), |e| format!("{e:.1} L/100 km")))));
+            let trip = Some(tile("Trip", format!("{:.1}", u.dist(d.trip.distance_km)), u.dist_unit(), &format!("{} · {}", clock(d.trip.time_s), d.trip.avg_economy().map_or("–".into(), |e| u.fmt_econ(e)))));
             // g-batch: the doors' outline and the parking sensors, where a car's bus gives them; none, no tile.
             let (door, marks) = doors(d, now).unzip();
             put_rows(g.get_doors(), marks.unwrap_or_else(|| vec![-1; 5]), |m| g.set_doors(m));
             let tiles: Vec<DriveTile> = [tyre.clone(), outside.flatten(), cool, trip, door, parking(d, now)].into_iter().flatten().collect();
             put_rows(g.get_touring(), tiles, |m| g.set_touring(m));
-            trip_figs(d, now)
+            trip_figs(d, u, now)
         }
         2 => {
             let load = st(Chan::LoadPct).value();
             let foot = format!("Load {} · engine {}", load.map_or("–".into(), |l| format!("{l:.0} %")), rpm.value().map_or("–".into(), |r| format!("{} rpm", num(r, 0))));
-            let boost = chan_tile(st(Chan::BoostKpa), "Boost", 2, "bar", &foot, 0.01, None)
+            let boost = chan_tile(u, st(Chan::BoostKpa), "Boost", 2, "bar", &foot, 0.01, None)
                 .map(|mut t| {
                     t.fill = (st(Chan::BoostKpa).value().unwrap_or(0.0) / 200.0) as f32;
                     t
@@ -350,21 +352,21 @@ pub fn show(app: &App, d: &Drive, s: &DriveSettings, view: usize, alerts: &(Opti
                 .unwrap_or_else(|| DriveTile { kind: 1, tag: "NOT REPORTED".into(), ..tile("Boost", "–".into(), "", "This ECU gives no manifold pressure") });
             set!(get_boost, set_boost, boost);
             let tiles: Vec<DriveTile> = [
-                coolant(d, s, now, "01·05"),
-                chan_tile(st(Chan::IatC), "Intake air", 0, "°C", "01·0F", 1.0, None),
-                chan_tile(st(Chan::FuelLph), "Fuel rate", 1, "L/h", "Estimated from the load", 1.0, None),
-                chan_tile(st(Chan::LoadPct), "Load", 0, "%", "01·04", 1.0, None),
-                chan_tile(st(Chan::PedalPct), "Pedal", 0, "%", "01·11", 1.0, None),
-                battery(d, s, now),
+                coolant(d, s, u, now, "01·05"),
+                chan_tile(u, st(Chan::IatC), "Intake air", 0, "°C", "01·0F", 1.0, None),
+                chan_tile(u, st(Chan::FuelLph), "Fuel rate", 1, "L/h", "Estimated from the load", 1.0, None),
+                chan_tile(u, st(Chan::LoadPct), "Load", 0, "%", "01·04", 1.0, None),
+                chan_tile(u, st(Chan::PedalPct), "Pedal", 0, "%", "01·11", 1.0, None),
+                battery(d, s, u, now),
                 // vehnet: from the sensor bus or a car's CAN bus, where they come; none, no tile.
-                chan_tile(st(Chan::OilC), "Oil", 0, "°C", "Oil temperature", 1.0, Some((130.0, 145.0, false))),
-                chan_tile(st(Chan::OilBar), "Oil pressure", 1, "bar", "", 1.0, None),
-                chan_tile(st(Chan::EgtC), "EGT", 0, "°C", "Exhaust gas", 1.0, Some((750.0, 850.0, false))),
+                chan_tile(u, st(Chan::OilC), "Oil", 0, "°C", "Oil temperature", 1.0, Some((130.0, 145.0, false))),
+                chan_tile(u, st(Chan::OilBar), "Oil pressure", 1, "bar", "", 1.0, None),
+                chan_tile(u, st(Chan::EgtC), "EGT", 0, "°C", "Exhaust gas", 1.0, Some((750.0, 850.0, false))),
             ]
             .into_iter()
             .flatten()
             // devices: each named analogue input (an oil pressure or fuel sender), in the maintainer's unit.
-            .chain(s.analog.iter().enumerate().filter(|(_, a)| !a.name.is_empty()).filter_map(|(n, a)| chan_tile(st(Chan::analog(n)), &a.name, 1, &a.unit, &format!("Analogue input A{n}"), 1.0, None)))
+            .chain(s.analog.iter().enumerate().filter(|(_, a)| !a.name.is_empty()).filter_map(|(n, a)| chan_tile(u, st(Chan::analog(n)), &a.name, 1, &a.unit, &format!("Analogue input A{n}"), 1.0, None)))
             .collect();
             put_rows(g.get_engine(), tiles, |m| g.set_engine(m));
             let v = |c, d: usize, u: &str| st(c).value().map_or("–".into(), |x| format!("{} {u}", num(x, d)));
@@ -372,7 +374,7 @@ pub fn show(app: &App, d: &Drive, s: &DriveSettings, view: usize, alerts: &(Opti
         }
         3 => {
             let v = |c, d: usize, u: &str| st(c).value().map_or("–".into(), |x| format!("{} {u}", num(x, d)).trim().to_string());
-            vec![fig("Codes", v(Chan::DtcActive, 0, "")), fig("Engine", v(Chan::Rpm, 0, "rpm")), fig("Coolant", v(Chan::CoolantC, 0, "°C")), fig("Battery", v(Chan::BattV, 1, "V"))]
+            vec![fig("Codes", v(Chan::DtcActive, 0, "")), fig("Engine", v(Chan::Rpm, 0, "rpm")), fig("Coolant", st(Chan::CoolantC).value().map_or("–".into(), |c| u.fmt_temp(c))), fig("Battery", v(Chan::BattV, 1, "V"))]
         }
         4 => {
             let (lat, lon) = (st(Chan::GLat).value(), st(Chan::GLon).value());
@@ -399,25 +401,25 @@ pub fn show(app: &App, d: &Drive, s: &DriveSettings, view: usize, alerts: &(Opti
             set!(get_delta_text, set_delta_text, SharedString::from(delta.map_or(String::new(), |x| format!("{}{:.2} s to best", if x < 0.0 { "−" } else { "+" }, x.abs()))));
             set!(get_best, set_best, SharedString::from(lap.best().map_or("–".into(), lap_time)));
             set!(get_last, set_last, SharedString::from(lap.last().map_or("–".into(), lap_time)));
-            let obd = st(Chan::SpeedKph).value().map_or(String::new(), |v| format!("OBD says {v:.0}"));
+            let obd = st(Chan::SpeedKph).value().map_or(String::new(), |v| format!("OBD says {:.0}", u.speed(v)));
             let gear = st(Chan::Gear).fresh().map_or(String::new(), |g| format!(" · gear {g:.0}"));
-            let ps = chan_tile(st(Chan::PosSpeed), "GNSS speed", 0, "km/h", &format!("{obd}{gear}"), 1.0, None).unwrap_or_else(|| DriveTile { kind: 1, tag: "NO FIX".into(), ..tile("GNSS speed", "–".into(), "", "No GNSS receiver or no fix") });
+            let ps = chan_tile(u, st(Chan::PosSpeed), "GNSS speed", 0, "km/h", &format!("{obd}{gear}"), 1.0, None).unwrap_or_else(|| DriveTile { kind: 1, tag: "NO FIX".into(), ..tile("GNSS speed", "–".into(), "", "No GNSS receiver or no fix") });
             set!(get_pos_speed, set_pos_speed, ps);
             let level = match (st(Chan::PitchDeg).value(), st(Chan::RollDeg).value()) {
                 (Some(p), Some(r)) => format!("Pitch {p:.0}°\nRoll {:.0}° {}", r.abs(), if r > 0.5 { "R" } else if r < -0.5 { "L" } else { "" }),
                 _ => "No IMU data (Sensors view)".into(),
             };
             set!(get_level, set_level, SharedString::from(level));
-            set!(get_track_hidden, set_track_hidden, SharedString::from(chassis(d, now)));
+            set!(get_track_hidden, set_track_hidden, SharedString::from(chassis(d, u, now)));
             let since = now.saturating_duration_since(d.session).as_secs_f64();
-            let cool = st(Chan::CoolantC).value().map_or("–".into(), |c| format!("{c:.0} °C"));
-            vec![fig("Session", format!("{}:{:02}", since as u64 / 60, since as u64 % 60)), fig("Laps", lap.laps.len().to_string()), fig("Top speed", format!("{:.0} km/h", d.top_kph)), fig("Coolant", cool)]
+            let cool = st(Chan::CoolantC).value().map_or("–".into(), |c| u.fmt_temp(c));
+            vec![fig("Session", format!("{}:{:02}", since as u64 / 60, since as u64 % 60)), fig("Laps", lap.laps.len().to_string()), fig("Top speed", u.fmt_speed(d.top_kph)), fig("Coolant", cool)]
         }
         5 => {
             let c = st(Chan::CoolantC).value();
             set!(get_night_a, set_night_a, c.map_or(0.0, |c| ((c - 40.0) / 90.0).clamp(0.0, 1.0) as f32));
-            set!(get_night_a_text, set_night_a_text, SharedString::from(c.map_or(String::new(), |c| format!("{c:.0} °C"))));
-            set!(get_night_b_text, set_night_b_text, SharedString::from(format!("{:.1} km", d.trip.distance_km)));
+            set!(get_night_a_text, set_night_a_text, SharedString::from(c.map_or(String::new(), |c| u.fmt_temp(c))));
+            set!(get_night_b_text, set_night_b_text, SharedString::from(u.fmt_dist(d.trip.distance_km, 1)));
             Vec::new()
         }
         _ => {
@@ -448,11 +450,11 @@ pub fn show(app: &App, d: &Drive, s: &DriveSettings, view: usize, alerts: &(Opti
             let heard = if d.heard.is_empty() {
                 format!("No tyre sensors heard yet{}. A corner's key gives it the next sensor heard.", if s.tpms { "" } else { " (the radio is off)" })
             } else {
-                let list: Vec<String> = d.heard.iter().map(|h| format!("{} {:.2} bar{} ({} s ago)", h.id, h.kpa / 100.0, h.temp_c.map_or(String::new(), |t| format!(" {t:.0} °C")), now.saturating_duration_since(h.at).as_secs())).collect();
+                let list: Vec<String> = d.heard.iter().map(|h| format!("{} {}{} ({} s ago)", h.id, u.fmt_press(h.kpa), h.temp_c.map_or(String::new(), |t| format!(" {}", u.fmt_temp(t))), now.saturating_duration_since(h.at).as_secs())).collect();
                 format!("Heard: {}. A corner's key gives it the next one.", list.join("; "))
             };
             set!(get_heard, set_heard, SharedString::from(heard));
-            vec![fig("Front", corner_pair(d, now, 0)), fig("Rear", corner_pair(d, now, 2)), fig("Link", if d.link.starts_with("Sensor process connected") { "connected".into() } else { "–".into() })]
+            vec![fig("Front", corner_pair(d, u, now, 0)), fig("Rear", corner_pair(d, u, now, 2)), fig("Link", if d.link.starts_with("Sensor process connected") { "connected".into() } else { "–".into() })]
         }
     };
     // "Not reported: boost, intake air; tyres: no sensors paired"
@@ -462,8 +464,8 @@ pub fn show(app: &App, d: &Drive, s: &DriveSettings, view: usize, alerts: &(Opti
     put_rows(g.get_strip(), figs, |m| g.set_strip(m));
 }
 
-fn corner_pair(d: &Drive, now: Instant, first: usize) -> String {
-    let v = |c| d.state(Chan::tyre_kpa(c), now).value().map_or("–".into(), |k| format!("{:.2}", k / 100.0));
+fn corner_pair(d: &Drive, u: Units, now: Instant, first: usize) -> String {
+    let v = |c| d.state(Chan::tyre_kpa(c), now).value().map_or("–".into(), |k| tyre_value(k, u));
     format!("{} · {}", v(first), v(first + 1))
 }
 
@@ -485,21 +487,45 @@ mod tests {
         use oneauto_sensors::chan::Src;
         let now = Instant::now();
         let s = DriveSettings::default();
+        let u = Units::default();
         let mut d = Drive::new(now);
-        assert_eq!(coolant(&d, &s, now, ""), None, "absent: no tile, never a zero");
+        assert_eq!(coolant(&d, &s, u, now, ""), None, "absent: no tile, never a zero");
         d.store.publish(Chan::CoolantC, 113.0, now, Src::Obd);
-        assert_eq!(coolant(&d, &s, now, "").map(|t| t.kind), Some(4));
+        assert_eq!(coolant(&d, &s, u, now, "").map(|t| t.kind), Some(4));
         d.store.publish(Chan::CoolantC, 106.0, now, Src::Obd);
-        assert_eq!(coolant(&d, &s, now, "").map(|t| (t.kind, t.tag.to_string())), Some((3, "▲ CAUTION".into())));
+        assert_eq!(coolant(&d, &s, u, now, "").map(|t| (t.kind, t.tag.to_string())), Some((3, "▲ CAUTION".into())));
         let later = now + std::time::Duration::from_secs(12);
-        assert_eq!(coolant(&d, &s, later, "").map(|t| (t.kind, t.tag.to_string())), Some((2, "12 s old".into())));
+        assert_eq!(coolant(&d, &s, u, later, "").map(|t| (t.kind, t.tag.to_string())), Some((2, "12 s old".into())));
         d.store.publish(Chan::TyreKpa0, 240.0, now, Src::Tpms);
         d.store.publish(Chan::TyreKpa1, 180.0, now, Src::Tpms);
         d.store.publish(Chan::TyreKpa2, 120.0, now, Src::Tpms);
-        let (cells, n) = tyres(&d, &s, now);
+        let (cells, n) = tyres(&d, &s, u, now);
         assert_eq!(n, 3);
         assert_eq!(cells.iter().map(|c| c.kind).collect::<Vec<_>>(), [0, 2, 3, 5]);
         assert_eq!(cells[3].value.as_str(), "–");
+    }
+
+    /// Units: the tiles show the user's units while the thresholds stay metric.
+    #[test]
+    fn tiles_follow_the_units_and_thresholds_stay_metric() {
+        use crate::units::{Temp, Speed, Dist};
+        use oneauto_sensors::chan::Src;
+        let us = Units { temp: Temp::F, press: Press::Psi, speed: Speed::Mph, dist: Dist::Mi, ..Units::default() };
+        let (now, s) = (Instant::now(), DriveSettings::default());
+        let mut d = Drive::new(now);
+        d.store.publish(Chan::CoolantC, 106.0, now, Src::Obd);
+        let t = coolant(&d, &s, us, now, "").unwrap();
+        assert_eq!((t.value.as_str(), t.unit.as_str(), t.kind), ("223", "°F", 3), "106 °C is caution (alert at 105 °C) and shows as 223 °F");
+        d.store.publish(Chan::TyreKpa0, 220.0, now, Src::Tpms);
+        assert_eq!(tyres(&d, &s, us, now).0[0].value.as_str(), "32");
+        assert_eq!(tyre_tile(1, us).tag.as_str(), "1 OF 4 · PSI");
+        d.store.publish(Chan::SpeedKph, 100.0, now, Src::Obd);
+        assert_eq!(trip_figs(&d, us, now)[0].value.as_str(), "0.0 mi");
+        d.store.publish(Chan::WheelSpd0, 100.0, now, Src::Can);
+        assert_eq!(chassis(&d, us, now), "Wheels 62 · – · – · – mph");
+        d.store.publish(Chan::FuelLph, 5.0, now, Src::Obd);
+        let mpg = Units { econ: crate::units::Econ::MpgUs, ..us };
+        assert_eq!(economy(&d, mpg, now).map(|t| (t.value.to_string(), t.unit.to_string())), Some(("47.0".into(), "MPG (US)".into())), "5 L/h at 100 km/h is 5 L/100 km");
     }
 
     /// g-batch: the doors' outline, the parking tile and Track day's chassis line, each gone without its channels.
@@ -509,7 +535,7 @@ mod tests {
         let now = Instant::now();
         let mut d = Drive::new(now);
         assert!(doors(&d, now).is_none() && parking(&d, now).is_none());
-        assert_eq!(chassis(&d, now), "Steering, wheel speeds, brakes: need CAN");
+        assert_eq!(chassis(&d, Units::default(), now), "Steering, wheel speeds, brakes: need CAN");
         d.store.publish(Chan::Door1, 1.0, now, Src::Can);
         d.store.publish(Chan::Boot, 0.0, now, Src::Can);
         let (t, marks) = doors(&d, now).unwrap();
@@ -521,6 +547,6 @@ mod tests {
         assert_eq!(parking(&d, now).map(|p| (p.value.to_string(), p.kind)), Some(("8".into(), 4)), "the nearer end, critical");
         d.store.publish(Chan::SteeringDeg, -12.4, now, Src::Can);
         d.store.publish(Chan::WheelSpd0, 52.0, now, Src::Can);
-        assert_eq!(chassis(&d, now), "Steering −12°\nWheels 52 · – · – · – km/h");
+        assert_eq!(chassis(&d, Units::default(), now), "Steering −12°\nWheels 52 · – · – · – km/h");
     }
 }

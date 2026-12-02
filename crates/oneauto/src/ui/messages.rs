@@ -200,7 +200,7 @@ impl Page {
                 rows.push(row("Channel (everyone in range)", if new > 0 { format!("{new} new") } else { String::new() }, Go::Open(BROADCAST)));
                 for r in m.rows(unix) {
                     let new = m.history.iter().filter(|x| x.peer == r.id && !x.read).count();
-                    let name = if r.away == "–" { r.name } else { format!("{} · {}", r.name, r.away) };
+                    let name = if r.away == "–" { r.name } else { format!("{} · {}", r.name, away(&r.away, crate::units::cur())) };
                     let detail = if new > 0 { format!("{new} new · {}", r.heard) } else { format!("{} · {}", r.heard, r.snr) };
                     rows.push(row(name, detail, Go::Open(r.id)));
                 }
@@ -399,9 +399,23 @@ impl Default for Page {
     }
 }
 
+/// The mesh crate's "12.3 km NE" in the units shown ("7.6 mi NE"); text of any other shape as it came.
+fn away(text: &str, u: crate::units::Units) -> String {
+    match text.split_once(" km ").and_then(|(n, dir)| Some((n.parse::<f64>().ok()?, dir))) {
+        Some((km, dir)) => format!("{} {dir}", u.fmt_dist(km, if u.dist(km) < 10.0 { 1 } else { 0 })),
+        None => text.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn node_distances_follow_the_units() {
+        let mi = crate::units::Units { dist: crate::units::Dist::Mi, ..Default::default() };
+        assert_eq!((away("3.2 km S", crate::units::Units::default()), away("12 km NE", mi), away("3.2 km S", mi), away("somewhere", mi)), ("3.2 km S".into(), "7.5 mi NE".into(), "2.0 mi S".into(), "somewhere".into()));
+    }
 
     fn up(region: u32) -> (Page, Instant) {
         let mut p = Page::simulated(region);

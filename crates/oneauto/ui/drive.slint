@@ -30,6 +30,7 @@ export global DriveData {
     in property <string> rpm;
     in property <string> gear: "–";
     in property <string> speed: "–";
+    in property <string> speed-unit: "km/h";
     in property <bool> speed-fresh;
     in property <float> speed-fill;
     // The accelerator pedal, 0 to 1; below 0: no signal (the bar is not drawn).
@@ -445,7 +446,7 @@ export component DrivePage inherits Rectangle {
                     font-size: self.height * 0.9;
                 }
                 Text {
-                    text: "km/h";
+                    text: DriveData.speed-unit;
                     color: Theme.dim;
                     font-size: Theme.t-m;
                     vertical-alignment: center;
@@ -541,7 +542,7 @@ export component DrivePage inherits Rectangle {
                 y: parent.cy + parent.r * 0.22;
                 width: parent.width;
                 height: Theme.t-m * 1.4;
-                text: "km/h · gear " + DriveData.gear;
+                text: DriveData.speed-unit + " · gear " + DriveData.gear;
                 color: Theme.dim;
                 font-size: Theme.t-m;
                 horizontal-alignment: center;
@@ -982,7 +983,7 @@ export component DrivePage inherits Rectangle {
                 vertical-alignment: center;
             }
             Text {
-                text: "km/h";
+                text: DriveData.speed-unit;
                 color: #6E665B;
                 font-size: Theme.t-l;
                 vertical-alignment: center;

@@ -8,16 +8,26 @@ use oneauto_obd::pid::Ch;
 use oneauto_obd::telemetry::{Logging, Source, Status, Telemetry};
 
 use super::app::Gauge;
+use crate::units::Units;
 
 /// The tiles, four to a row: the road and engine first, then air, then electrics and fuel.
 pub const GAUGES: [Ch; 12] = [Ch::Speed, Ch::Rpm, Ch::Boost, Ch::Coolant, Ch::Load, Ch::Throttle, Ch::Maf, Ch::Intake, Ch::Voltage, Ch::FuelLevel, Ch::FuelRate, Ch::Economy];
 
 pub fn gauge(t: &Telemetry, ch: Ch, now: Instant) -> Gauge {
+    gauge_in(t, ch, now, crate::units::cur())
+}
+
+/// A tile in the units given; its bar fills by the metric value, so the same fraction in any unit.
+pub fn gauge_in(t: &Telemetry, ch: Ch, now: Instant, u: Units) -> Gauge {
     let (i, r) = (ch.info(), t.get(ch));
-    let unit = if r.estimate { format!("{} est.", i.unit) } else { i.unit.to_string() };
+    let shown_unit = u.unit_of(i.unit);
+    let unit = if r.estimate { format!("{shown_unit} est.") } else { shown_unit };
     let (value, fill, fresh) = match (r.supported, r.value) {
         (Some(false), _) => ("n/a".to_string(), 0.0, false),
-        (_, Some(v)) => (format!("{v:.*}", i.decimals), ((v - i.range.0) / (i.range.1 - i.range.0)).clamp(0.0, 1.0), t.fresh(ch, now)),
+        (_, Some(v)) => {
+            let (shown, _, dec) = u.localise(i.unit, f64::from(v), i.decimals);
+            (if shown.is_finite() { format!("{shown:.dec$}") } else { "–".into() }, ((v - i.range.0) / (i.range.1 - i.range.0)).clamp(0.0, 1.0), t.fresh(ch, now))
+        }
         _ => ("–".to_string(), 0.0, false),
     };
     Gauge { name: i.name.into(), value: value.into(), unit: unit.into(), fill, fresh }
@@ -49,32 +59,40 @@ fn clock(secs: f64) -> String {
 
 /// The slow values that get no tile, where the car gives them.
 pub fn info_line(t: &Telemetry) -> String {
+    info_line_in(t, crate::units::cur())
+}
+
+pub fn info_line_in(t: &Telemetry, u: Units) -> String {
     let v = |ch| t.get(ch).value.filter(|_| t.get(ch).supported != Some(false));
     let mut parts = Vec::new();
     if let Some(a) = v(Ch::Ambient) {
-        parts.push(format!("Outside {a:.0} °C"));
+        parts.push(format!("Outside {}", u.fmt_temp(f64::from(a))));
     }
     if let Some(m) = v(Ch::Map) {
-        parts.push(format!("Manifold {m:.0} kPa"));
+        parts.push(format!("Manifold {}", u.fmt_abs(f64::from(m))));
     }
     if let Some(r) = v(Ch::Runtime) {
         parts.push(format!("Engine running {}", clock(f64::from(r))));
     }
     if let Some(d) = v(Ch::Distance) {
-        parts.push(format!("{d:.0} km since codes cleared"));
+        parts.push(format!("{} since codes cleared", u.fmt_dist(f64::from(d), 0)));
     }
     parts.join(" · ")
 }
 
 /// The trip: distance, driving time, average speed and economy (an estimate unless the car measures fuel).
 pub fn trip_line(t: &Telemetry) -> String {
+    trip_line_in(t, crate::units::cur())
+}
+
+pub fn trip_line_in(t: &Telemetry, u: Units) -> String {
     let trip = &t.trip;
-    let mut s = format!("{} {:.1} km · {}", if t.source == Source::Simulated { "Simulated trip" } else { "Trip" }, trip.distance_km, clock(trip.time_s));
+    let mut s = format!("{} {} · {}", if t.source == Source::Simulated { "Simulated trip" } else { "Trip" }, u.fmt_dist(trip.distance_km, 1), clock(trip.time_s));
     if let Some(v) = trip.avg_speed() {
-        s.push_str(&format!(" · avg {v:.0} km/h"));
+        s.push_str(&format!(" · avg {}", u.fmt_speed(v)));
     }
     if let Some(e) = trip.avg_economy() {
-        s.push_str(&format!(" · {e:.1} L/100 km{}", if t.get(Ch::FuelRate).estimate { " est." } else { "" }));
+        s.push_str(&format!(" · {}{}", u.fmt_econ(e), if t.get(Ch::FuelRate).estimate { " est." } else { "" }));
     }
     s
 }

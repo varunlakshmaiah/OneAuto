@@ -234,11 +234,12 @@ impl Alerts {
         let mut out = Vec::new();
         let mut add = |alert, tier, critical, title: &str, text: String, note: String| out.push(Shown { alert, tier, critical, title: title.into(), text, note });
         let cool = s.coolant_c as f64;
+        let u = crate::units::cur();
         if let Some(c) = store.state(Chan::CoolantC, now).value() {
             if c >= cool + 7.0 || was(Alert::CoolantCritical) && c >= cool + 3.0 {
-                add(Alert::CoolantCritical, 3, true, "Engine too hot", format!("Coolant {c:.0} °C"), format!("Pull over when it is safe and switch the engine off. Don’t open the coolant cap while it is hot. A red strip stays until it is below {:.0} °C.", cool - 4.0));
+                add(Alert::CoolantCritical, 3, true, "Engine too hot", format!("Coolant {}", u.fmt_temp(c)), format!("Pull over when it is safe and switch the engine off. Don’t open the coolant cap while it is hot. A red strip stays until it is below {}.", u.fmt_temp(cool - 4.0)));
             } else if c >= cool || was(Alert::CoolantHot) && c >= cool - 4.0 {
-                add(Alert::CoolantHot, 1, false, "Caution", format!("Coolant {c:.0} °C and rising. Ease off and watch it."), format!("Stays until below {:.0} °C", cool - 4.0));
+                add(Alert::CoolantHot, 1, false, "Caution", format!("Coolant {} and rising. Ease off and watch it.", u.fmt_temp(c)), format!("Stays until below {}", u.fmt_temp(cool - 4.0)));
             }
         }
         if let Some(v) = store.state(Chan::BattV, now).value() {
@@ -255,9 +256,9 @@ impl Alerts {
             let corner = CORNERS[c as usize];
             let confirmed = self.tyre_low[c as usize].is_some_and(|(a, b, n)| n >= PUNCTURE_READINGS && b.saturating_duration_since(a) >= PUNCTURE_SPAN);
             if (p < low * 0.7 || was(Alert::Puncture(c)) && p < low * 0.7 + 10.0) && confirmed {
-                add(Alert::Puncture(c), 3, true, "Puncture", format!("Tyre {corner} {:.1} bar", p / 100.0), "Slow down gently, avoid hard braking and stop where it is safe. Check the tyre before driving on.".into());
+                add(Alert::Puncture(c), 3, true, "Puncture", format!("Tyre {corner} {}", u.fmt_press_d(p, 1)), "Slow down gently, avoid hard braking and stop where it is safe. Check the tyre before driving on.".into());
             } else if p < low || was(Alert::TyreLow(c)) && p < low + 10.0 {
-                add(Alert::TyreLow(c), 1, false, "Caution", format!("Tyre {corner} {:.1} bar: low. Check it at the next stop.", p / 100.0), format!("Stays until above {:.1} bar", (low + 10.0) / 100.0));
+                add(Alert::TyreLow(c), 1, false, "Caution", format!("Tyre {corner} {}: low. Check it at the next stop.", u.fmt_press_d(p, 1)), format!("Stays until above {}", u.fmt_press_d(low + 10.0, 1)));
             }
         }
         if let Some(t) = self.test {

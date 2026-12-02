@@ -36,6 +36,7 @@ pub mod settings;
 /// f-install: the support bundle (Settings › System › About).
 pub mod support;
 pub mod ui;
+pub mod units;
 pub mod update;
 pub mod vehicle;
 pub mod video;

@@ -7,6 +7,7 @@ use aa_channels::{MediaUpdate, NavUpdate};
 use aa_wireless::WirelessState;
 
 use super::app;
+use crate::units::Units;
 
 /// The shell's measures for a screen `h` lines high, in pixels: everything scales with the height (`u`, 1 at 480
 /// lines), and the bottom bar is never below a touch target's 64 px (R40). The width does not enter: the four
@@ -78,24 +79,23 @@ pub struct WallClock {
     pub minute: u32,
 }
 
-/// The status bar's time and date, and the boot's greeting: "19:24" and "Sat 28 Nov" in 24 hours (Race), or
-/// "7:24" and "PM · Sat 28 Nov" in 12 (OneAuto); "--:--" without a time.
-pub fn clock_text(c: Option<WallClock>, h24: bool) -> (String, String, String) {
+/// The status bar's time and date, and the boot's greeting: "19:24" and "Sat 28 Nov" in 24 hours, or "7:24" and
+/// "PM · Sat 28 Nov" in 12 (the units' clock and date order); "--:--" without a time.
+pub fn clock_text(c: Option<WallClock>, u: Units) -> (String, String, String) {
     let Some(c) = c else { return ("--:--".into(), String::new(), "Welcome".into()) };
     const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    let date = format!("{} {} {}", DAYS[c.weekday as usize % 7], c.day, MONTHS[c.month as usize % 12]);
+    let date = u.fmt_date(DAYS[c.weekday as usize % 7], c.day, MONTHS[c.month as usize % 12]);
     let greeting = match c.hour {
         5..=11 => "Good morning",
         12..=16 => "Good afternoon",
         17..=21 => "Good evening",
         _ => "Good night",
     };
-    if h24 {
+    if u.h24 {
         return (format!("{:02}:{:02}", c.hour, c.minute), date, greeting.into());
     }
-    let h12 = if c.hour % 12 == 0 { 12 } else { c.hour % 12 };
-    (format!("{h12}:{:02}", c.minute), format!("{} · {date}", if c.hour < 12 { "AM" } else { "PM" }), greeting.into())
+    (format!("{}:{:02}", u.hour12(c.hour), c.minute), format!("{} · {date}", u.meridiem(c.hour)), greeting.into())
 }
 
 /// The status bar's links, each 0 off, 1 on, 2 in use, and how the phone is connected.
@@ -186,17 +186,23 @@ pub struct NavView {
 /// The card while Android Auto guides: a turn, a step or a distance (the older 0x8004/0x8005 or the newer
 /// 0x8006/0x8007, which current phones send alone), and no stop or "inactive" since.
 pub fn nav_view(n: &NavUpdate) -> NavView {
+    nav_view_in(n, crate::units::cur())
+}
+
+/// `nav_view` in the units given: the phone's distances in metres are shown in them; its own text (when it sent no
+/// metres) as it wrote it.
+pub fn nav_view_in(n: &NavUpdate, u: Units) -> NavView {
     let route = n.next_turn.is_some() || n.turn_distance.is_some() || n.state.is_some() || n.position.is_some();
     let guiding = n.guidance != Some(false) && !matches!(n.status, Some(0 | 2)) && route;
     if !guiding {
         return NavView::default();
     }
     let distance = n
-        .position
+        .turn_distance
         .as_ref()
-        .and_then(|p| p.display_distance.as_deref().filter(|d| !d.trim().is_empty()).map(|d| with_unit(d, p.unit)))
-        .or_else(|| n.turn_distance.as_ref().map(|d| distance_text(d.distance_m)))
-        .or_else(|| n.position.as_ref().and_then(|p| p.distance_m).map(distance_text))
+        .map(|d| u.fmt_turn(d.distance_m))
+        .or_else(|| n.position.as_ref().and_then(|p| p.distance_m).map(|m| u.fmt_turn(m)))
+        .or_else(|| n.position.as_ref().and_then(|p| p.display_distance.as_deref().filter(|d| !d.trim().is_empty()).map(|d| with_unit(d, p.unit))))
         .unwrap_or_default();
     let road = n.next_turn.as_ref().map(|t| t.road.clone()).filter(|r| !r.is_empty()).or_else(|| n.state.as_ref().and_then(|s| s.road.clone())).unwrap_or_default();
     let icon = match &n.next_turn {
@@ -218,7 +224,7 @@ pub fn nav_view(n: &NavUpdate) -> NavView {
         _ => "lane-straight",
     };
     let remaining = n.position.as_ref().map_or(String::new(), |p| {
-        let far = p.remaining_display.as_deref().filter(|d| !d.trim().is_empty()).map(|d| with_unit(d, p.remaining_unit)).or_else(|| p.remaining_m.map(distance_text));
+        let far = p.remaining_m.map(|m| u.fmt_metres(f64::from(m))).or_else(|| p.remaining_display.as_deref().filter(|d| !d.trim().is_empty()).map(|d| with_unit(d, p.remaining_unit)));
         let time = p.remaining_s.filter(|&s| s >= 0).map(|s| match s / 60 {
             m @ ..60 => format!("{m} min"),
             m => format!("{} h {} min", m / 60, m % 60),
@@ -289,13 +295,9 @@ fn with_unit(text: &str, unit: Option<i32>) -> String {
     if bare && !unit.is_empty() { format!("{} {unit}", text.trim()) } else { text.to_string() }
 }
 
-/// "250 m" to the nearest 10 m under a kilometre, then "1.4 km".
+/// "250 m" to the nearest 10 m under a kilometre, then "1.4 km" (in the units now shown).
 pub fn distance_text(m: i32) -> String {
-    match m {
-        ..=0 => "0 m".into(),
-        1..=999 => format!("{} m", (m + 5) / 10 * 10),
-        _ => format!("{:.1} km", f64::from(m) / 1000.0),
-    }
+    crate::units::cur().fmt_turn(m)
 }
 
 /// The icon for a next-turn type and side (m3-protocol 3.3): side 1 is left, anything else right.
@@ -432,12 +434,16 @@ mod tests {
     #[test]
     fn clock_text_in_12_and_24_hours() {
         let c = WallClock { year: 2026, month: 10, day: 28, weekday: 6, hour: 19, minute: 4 };
-        assert_eq!(clock_text(Some(c), true), ("19:04".into(), "Sat 28 Nov".into(), "Good evening".into()));
-        assert_eq!(clock_text(Some(c), false), ("7:04".into(), "PM · Sat 28 Nov".into(), "Good evening".into()));
+        let (h24, h12) = (Units { h24: true, ..Default::default() }, Units::default());
+        assert_eq!(clock_text(Some(c), h24), ("19:04".into(), "Sat 28 Nov".into(), "Good evening".into()));
+        assert_eq!(clock_text(Some(c), h12), ("7:04".into(), "PM · Sat 28 Nov".into(), "Good evening".into()));
         let midnight = WallClock { hour: 0, minute: 30, ..c };
-        assert_eq!(clock_text(Some(midnight), false).0, "12:30");
-        assert_eq!(clock_text(Some(midnight), false).1, "AM · Sat 28 Nov");
-        assert_eq!(clock_text(None, true).0, "--:--", "no time: no wrong time");
+        assert_eq!(clock_text(Some(midnight), h12).0, "12:30");
+        assert_eq!(clock_text(Some(midnight), h12).1, "AM · Sat 28 Nov");
+        assert_eq!(clock_text(Some(WallClock { hour: 12, minute: 0, ..c }), h12).1, "PM · Sat 28 Nov", "noon is PM");
+        let us = Units { date: crate::units::DateOrder::Mdy, ..h12 };
+        assert_eq!(clock_text(Some(c), us).1, "PM · Sat Nov 28", "month first");
+        assert_eq!(clock_text(None, h24).0, "--:--", "no time: no wrong time");
         assert_eq!(wall_clock(0, 0), None, "1970 is a clock that was never set");
         // 2026-11-28 19:24 UTC, a Saturday: in UTC, in India (+5:30, past midnight) and in New York (-5).
         let at = |off| wall_clock(1_795_893_840, off).map(|c| (c.year, c.month, c.day, c.weekday, c.hour, c.minute));
@@ -482,8 +488,10 @@ mod tests {
         };
         let v = nav_view(&n);
         assert_eq!((v.active, v.icon, v.distance.as_str(), v.road.as_str(), v.eta.as_str(), v.destination.as_str()), (true, "turn-left", "1.2 km", "Elm Street", "09:42", "Home"));
-        let shown = NavUpdate { position: Some(CurrentPosition { display_distance: Some("300 m".into()), ..Default::default() }), ..n.clone() };
-        assert_eq!(nav_view(&shown).distance, "300 m", "the phone's own text first");
+        let shown = NavUpdate { turn_distance: None, position: Some(CurrentPosition { display_distance: Some("300 m".into()), ..Default::default() }), ..n.clone() };
+        assert_eq!(nav_view(&shown).distance, "300 m", "the phone's own text when it sends no metres");
+        let miles = Units { dist: crate::units::Dist::Mi, ..Default::default() };
+        assert_eq!(nav_view_in(&n, miles).distance, "0.8 mi", "the metres, in the units shown");
         assert!(!nav_view(&NavUpdate { guidance: Some(false), ..Default::default() }).active);
         assert!(!nav_view(&NavUpdate { status: Some(2), ..n.clone() }).active, "inactive");
         assert!(!nav_view(&NavUpdate::default()).active);
@@ -501,7 +509,7 @@ mod tests {
         let position = CurrentPosition { distance_m: Some(320), display_distance: Some("300".into()), unit: Some(1), eta: Some("10:42".into()), ..Default::default() };
         let n = NavUpdate { status: Some(1), state: Some(state), position: Some(position.clone()), ..Default::default() };
         let v = nav_view(&n);
-        assert_eq!((v.active, v.icon, v.distance.as_str(), v.road.as_str(), v.eta.as_str(), v.destination.as_str()), (true, "turn-left", "300 m", "MG Road", "10:42", "Home"));
+        assert_eq!((v.active, v.icon, v.distance.as_str(), v.road.as_str(), v.eta.as_str(), v.destination.as_str()), (true, "turn-left", "320 m", "MG Road", "10:42", "Home"));
         let only = NavUpdate { position: Some(position), ..Default::default() };
         assert!(nav_view(&only).active && nav_view(&only).icon == "straight", "the position alone: a distance to show");
         assert!(!nav_view(&NavUpdate { status: Some(2), ..n.clone() }).active, "inactive");
