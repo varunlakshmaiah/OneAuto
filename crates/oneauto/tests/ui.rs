@@ -383,7 +383,7 @@ fn settings_page_changes_hub() {
     settings_at(&mut ui, 6, 1);
     keys(&mut ui, &[Enter, Down, Enter]);
     assert_eq!(load(&path).time_zone, "Asia/Kathmandu");
-    settings_at(&mut ui, 6, 2);
+    settings_at(&mut ui, 6, 3); // Software update, Date and time, Performance, then Diagnostics
     assert_eq!(keys(&mut ui, &[Enter]), [UiAction::OpenDiagnostics]);
     // Vehicle: Devices; Connections: Network.
     settings_at(&mut ui, 4, 0);
