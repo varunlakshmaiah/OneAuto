@@ -755,3 +755,17 @@ fn performance_is_off_by_default() {
     hub.apply(SettingChange::Performance("turbo".into()));
     assert_eq!(load(&p).performance, "dedicated");
 }
+
+/// `[media] isolate_decode`: on by default and in every file before it; off when the file says so; a wrong type keeps the default.
+#[test]
+fn media_isolate_decode_defaults_on() {
+    let p = dir("media").join("settings.toml");
+    assert!(Settings::default().media.isolate_decode);
+    std::fs::write(&p, "core = \"main\"\n").unwrap();
+    assert!(load(&p).media.isolate_decode, "an old file");
+    std::fs::write(&p, "[media]\nisolate_decode = false\n").unwrap();
+    assert!(!load(&p).media.isolate_decode);
+    assert!(oneauto::settings::check_strict(&p).is_ok());
+    std::fs::write(&p, "[media]\nisolate_decode = \"no\"\n").unwrap();
+    assert!(load(&p).media.isolate_decode, "a wrong type: the default");
+}
