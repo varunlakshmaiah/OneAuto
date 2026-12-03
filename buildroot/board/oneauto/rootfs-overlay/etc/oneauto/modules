@@ -87,6 +87,16 @@ bcm2835-mmc
 !saa7115
 !tuner
 !stk1160
+# CSI cameras (docs/design/cameras.md): built, and loaded by name by oneauto-modules only when the device tree has a camera
+# sensor (config.txt's imx219, imx477 or imx708 overlay, or camera_auto_detect=1 finding one).
+!i2c-mux
+!i2c-mux-pinctrl
+!bcm2835-unicam
+!bcm2835-isp
+!dw9807-vcm
+!imx219
+!imx477
+!imx708
 # 0.12 (f-vehnet): CAN (tier 3): built but not loaded from this list: oneauto-modules loads them by name after the
 # camera set, before it locks module loading. spi-bcm2835 and mcp251x bind only when oneauto-canup applies the CAN HAT's
 # overlay (OneAuto's first CAN request).

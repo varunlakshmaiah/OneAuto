@@ -111,6 +111,16 @@ BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_AUDIORESAMPLE=y
 BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VIDEOCONVERTSCALE=y
 # 0.12 (f-install): the reverse camera's test pattern (its simulator, Devices › Reverse camera).
 BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VIDEOTESTSRC=y
+# Cameras (docs/design/cameras.md): the CSI camera through libcamera's Raspberry Pi VC4 pipeline handler and its GStreamer
+# element (libcamera builds libcamerasrc itself when GStreamer is in the image), the dashcam's MPEG-TS segments
+# (splitmuxsink is in multifile, mpegtsmux in -bad), and the optional sound's ALSA source and AAC encoder (VisualOn, Apache-2.0).
+BR2_PACKAGE_LIBCAMERA=y
+BR2_PACKAGE_LIBCAMERA_PIPELINE_RPI_VC4=y
+BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_ALSA=y
+BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_MULTIFILE=y
+BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_MPEGTSMUX=y
+BR2_PACKAGE_VO_AACENC=y
+BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VOAACENC=y
 # M6: parsebin and decodebin, and typefind, which they use to tell a file's container.
 BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_PLAYBACK=y
 BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_TYPEFIND=y
