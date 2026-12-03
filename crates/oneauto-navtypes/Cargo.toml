@@ -1,0 +1,10 @@
+[package]
+name = "oneauto-navtypes"
+description = "The types the offline map, search, routing and guidance share (docs/design/offline-maps.md)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
