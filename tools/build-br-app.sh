@@ -30,6 +30,8 @@ ONEAUTO_DESCRIBE=$(git describe --tags --always --dirty 2>/dev/null || echo unkn
 ONEAUTO_BUILD_DATE=$(date -u -d "@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y-%m-%d)
 export ONEAUTO_DESCRIBE ONEAUTO_BUILD_DATE
 # --locked: build exactly what Cargo.lock pins (and never write it).
+# The package list is explicit on purpose: oneauto-mappack (the map pack tool, host only) is not in it and never goes
+# into the image; tools/test-br-app.sh pins this exact line.
 cargo build --locked --release --target aarch64-unknown-linux-gnu -p oneauto -p oneauto-storage -p oneauto-obd -p oneauto-net -p oneauto-update -p oneauto-sensors -p oneauto-can -p oneauto-mesh -p oneauto-radio -p oneauto-btaudio -p oneauto-mediad -p oneauto-mapread -p oneauto-screen
 rel=$CARGO_TARGET_DIR/aarch64-unknown-linux-gnu/release
 

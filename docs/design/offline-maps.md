@@ -29,6 +29,23 @@ maps/<id>/search.oas      the place index (oneauto-search)
   "attribution": "© OpenStreetMap contributors (ODbL)" }
 ```
 
+Rules the reader (`oneauto-maps::packs`, tested) applies, and the host tool's `verify` applies through the same code:
+`format` must be 1; `id` 1 to 40 of `a-z 0-9 - _`, unique across all volumes (the first in folder order wins, a later
+duplicate is unusable); `name` 1 to 100 bytes; `bbox` four finite numbers inside the world, west below east, south below
+north; `created` (optional) `YYYY-MM-DD`; `tiles` is required, `route` and `search` optional; each `file` is a bare name
+(no `/`, `\`, no leading dot), a regular file inside the pack's folder (a link, a folder or a missing, empty or over-1-TiB
+file makes the pack unusable), `sha256` (optional to the reader, required by `verify`) 64 hex digits; `route.profile`,
+if given, is `"car"`; `tiles.minzoom`/`maxzoom` whole numbers 0 to 22. JSON is read by a bounded reader of our own
+(nesting 8, 16 KiB, strict syntax). A pack folder, manifest or data file whose name starts with `.` is ignored (so the
+installer's `.<id>.part` folder, macOS's `._` files and `.Trashes` are never packs). At most 16 packs and 256 entries per
+`maps` folder are looked at.
+
+Precedence when packs overlap: usable packs only; the smaller bbox area first, then the newer `created`, then the id; a
+loose `.pmtiles` file has no bbox, covers everywhere and comes last. `Packs::covering(point, zoom)` lists the packs with
+tiles that contain the point (a zoom above a pack's `maxzoom` is covered, drawn enlarged; below `minzoom` it is not),
+`route_file(point)` is the route graph of the best covering pack that has one, `search_files()` every place index in the
+same order, `tile_files()` every tile file.
+
 `kind` is `"mvt"` or `"png"`. `sha256` is checked by `oneauto-mappack verify` on a computer and by the Maps screen's
 Check action, never at boot. Reads are always bounds-checked. A pack with a wrong `format`, a bad manifest or a file
 outside its folder (no `..`, no links) is listed as unusable with the reason; it never stops the others.
@@ -44,7 +61,7 @@ Licence: OpenStreetMap data is ODbL; the attribution line is shown on the map an
 | `oneauto-search` | lib; reader in the image, builder host-only | index file `search.oas`: build from OSM PBF, open, query |
 | `oneauto-mapread` | image (exists) | gains the vector renderer: MVT tile to 256x256 RGB, day and night styles |
 | `oneauto-maps` | image (exists) | gains pack discovery, manifests, several packs at once |
-| `oneauto-mappack` | host only (not in the image) | the laptop tool: `fetch`, `build`, `verify`, `list` |
+| `oneauto-mappack` | host only (not in the image) | the laptop tool: `list-regions`, `fetch`, `build`, `verify`, `install` (never installed in the image: the image build names its packages one by one) |
 | `oneauto-navd` | image, restricted process | serves route and search requests from the packs (wave 2) |
 | `oneauto-speech` | image | espeak-ng text to PCM in a restricted helper and a speech queue (wave 1) |
 

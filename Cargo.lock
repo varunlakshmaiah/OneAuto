@@ -3635,6 +3635,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oneauto-mappack"
+version = "0.18.0"
+dependencies = [
+ "flate2",
+ "oneauto-navtypes",
+]
+
+[[package]]
 name = "oneauto-mapread"
 version = "0.18.0"
 dependencies = [

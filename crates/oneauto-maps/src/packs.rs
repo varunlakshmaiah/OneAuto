@@ -101,7 +101,10 @@ pub struct Packs {
 impl Packs {
     /// The `maps` folders of each volume under `media` (`/run/media`), scanned.
     pub fn scan_media(media: &Path) -> Packs {
-        Packs::scan(&crate::tiles::map_dirs(media))
+        // The same folders as tiles::map_dirs (not called: this file is also built on its own by the host tool).
+        let mut dirs: Vec<PathBuf> = fs::read_dir(media).into_iter().flatten().flatten().map(|e| e.path().join("maps")).filter(|p| p.is_dir()).collect();
+        dirs.sort();
+        Packs::scan(&dirs)
     }
 
     /// The packs in `dirs` (each a `maps` folder): folders with a manifest, and loose `.pmtiles` files.
@@ -115,6 +118,10 @@ impl Packs {
             for p in entries {
                 if packs.len() >= PACKS {
                     break;
+                }
+                // Hidden names (macOS's ._ files and .Trashes, the installer's .part folders) are never packs.
+                if p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) {
+                    continue;
                 }
                 let Ok(meta) = fs::symlink_metadata(&p) else { continue };
                 let stem = p.file_stem().map_or(String::new(), |s| s.to_string_lossy().into_owned());
@@ -262,10 +269,10 @@ pub fn parse_manifest(dir: &Path, text: &str) -> Result<Pack, String> {
     let route = match j.get("route") {
         None => None,
         Some(r) => {
-            if let Some(p) = r.str("profile", 0, 16)? {
-                if p != "car" {
-                    return Err(format!("route.profile {p} is not supported (car)"));
-                }
+            if let Some(p) = r.str("profile", 0, 16)?
+                && p != "car"
+            {
+                return Err(format!("route.profile {p} is not supported (car)"));
             }
             Some(data_file(dir, r, "route")?)
         }
@@ -281,10 +288,10 @@ fn data_file(dir: &Path, sect: &Json, what: &str) -> Result<PathBuf, String> {
     if name.starts_with('.') || name.contains(['/', '\\', '\0']) {
         return Err(format!("{what}.file {name:?} is not a plain file name in the pack's folder"));
     }
-    if let Some(h) = sect.str("sha256", 0, 64)? {
-        if h.len() != 64 || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(format!("{what}.sha256 is not 64 hex digits"));
-        }
+    if let Some(h) = sect.str("sha256", 0, 64)?
+        && (h.len() != 64 || !h.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return Err(format!("{what}.sha256 is not 64 hex digits"));
     }
     let p = dir.join(&name);
     let m = fs::symlink_metadata(&p).map_err(|_| format!("{what} file {name} is missing"))?;
@@ -531,7 +538,7 @@ mod tests {
         let m = tmp("good");
         let man = manifest("blr", "[77.3,12.7,77.9,13.2]", "2026-12-03", r#","route":{"file":"route.oar","profile":"car"},"search":{"file":"search.oas"},"attribution":"(c) OSM ©""#);
         pack(&m, "blr", &man, &["tiles.pmtiles", "route.oar", "search.oas"]);
-        let ps = Packs::scan(&[m.clone()]);
+        let ps = Packs::scan(std::slice::from_ref(&m));
         assert_eq!(ps.list().len(), 1);
         let p = &ps.list()[0];
         assert!(p.usable(), "{:?}", p.state);
@@ -580,7 +587,7 @@ mod tests {
             let man = manifest(&format!("p{i}"), "[1,1,2,2]", "2026-01-01", "").replace("tiles.pmtiles", f);
             pack(&m, &format!("p{i}"), &man, &[]);
         }
-        let ps = Packs::scan(&[m.clone()]);
+        let ps = Packs::scan(std::slice::from_ref(&m));
         assert_eq!(ps.list().len(), 5);
         assert!(ps.list().iter().all(|p| !p.usable() && reason(p).contains("plain file name")), "{:?}", ps.list().iter().map(reason).collect::<Vec<_>>());
         // A link as the data file or as the manifest.
@@ -627,7 +634,8 @@ mod tests {
         let m = tmp("loose");
         fs::write(m.join("World.PMTILES"), b"x").unwrap();
         fs::write(m.join("notes.txt"), b"x").unwrap();
-        let ps = Packs::scan(&[m.clone()]);
+        fs::write(m.join("._World.pmtiles"), b"x").unwrap();
+        let ps = Packs::scan(std::slice::from_ref(&m));
         assert_eq!(ps.list().len(), 1);
         let p = &ps.list()[0];
         assert!(p.usable() && p.loose && p.id == "World" && p.bbox.is_none());

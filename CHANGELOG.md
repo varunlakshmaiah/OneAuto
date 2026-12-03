@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.18.0 — unreleased
+
+- **Map packs (library and host tool, not yet wired into the Map page):** `oneauto-maps::packs` finds map packs (a folder with `manifest.json`, `tiles.pmtiles` and optionally `route.oar` and `search.oas`, or a loose `.pmtiles` file) on Internal storage and USB drives, validates the manifest with a small bounded reader of its own (no new crate; no links, no `..`, bounded counts and sizes), lists each pack as usable or unusable with the reason, and answers which packs cover a point, which route graph to open and which search indexes to query, several packs at once (smaller area first, then newer). A new host-only tool `oneauto-mappack` (never in the image) lists regions (India's states and union territories, cities, countries), fetches a region's vector tiles from Protomaps' daily build by HTTP range requests (tried live: a Bengaluru extract), builds, verifies and installs packs with SHA-256 checksums. Route and search files are built only once `oneauto-route` and `oneauto-search` are merged and its `with-route-search` feature is turned on. Guide: `docs/user/offline-maps.md`, including the caution that following Indian law on how borders are shown is the user's responsibility and still needs checking.
+
 ## v0.17.0 — 3 December 2026
 
 A restricted media-decoding helper (opt-in), a power button, and Bluetooth sensor groundwork (not usable yet).
