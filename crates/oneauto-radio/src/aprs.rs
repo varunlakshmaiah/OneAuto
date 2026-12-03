@@ -405,12 +405,17 @@ pub fn ax25(src: &str, dest: &str, via: &[&str], info: &[u8]) -> Vec<u8> {
 
 /// The frame as AFSK audio at 48 kHz: `flags` opening flags, bit stuffing, NRZI, the FCS, a closing flag.
 pub fn modulate(frame: &[u8], flags: usize) -> Vec<f32> {
+    afsk(&hdlc_bits(frame, flags, fcs(frame)))
+}
+
+/// The frame as HDLC bits with the given check sequence (a wrong one makes a bad frame for the tests).
+fn hdlc_bits(frame: &[u8], flags: usize, sum: u16) -> Vec<bool> {
     let mut bits: Vec<bool> = Vec::new();
     let flag = |b: &mut Vec<bool>| b.extend((0..8).map(|i| (0x7Eu8 >> i) & 1 == 1));
     for _ in 0..flags {
         flag(&mut bits);
     }
-    let sum = fcs(frame).to_le_bytes();
+    let sum = sum.to_le_bytes();
     let mut ones = 0;
     for &byte in frame.iter().chain(sum.iter()) {
         for i in 0..8 {
@@ -425,9 +430,13 @@ pub fn modulate(frame: &[u8], flags: usize) -> Vec<f32> {
     }
     flag(&mut bits);
     flag(&mut bits);
+    bits
+}
+
+fn afsk(bits: &[bool]) -> Vec<f32> {
     let (mut phase, mut tone) = (0f32, true);
     let mut out = Vec::with_capacity(bits.len() * BIT);
-    for b in bits {
+    for &b in bits {
         if !b {
             tone = !tone;
         }
@@ -537,11 +546,8 @@ mod tests {
         assert!(heard(&noise).is_empty());
         // A frame with a bad FCS is dropped.
         let f = ax25("N0CALL", "APRS", &[], b"!4903.50N/07201.75W>x");
-        let mut a = modulate(&f, 20);
-        for x in a.iter_mut().skip(BIT * 300).take(BIT * 3) {
-            *x = -*x;
-        }
-        assert!(heard(&a).is_empty());
+        assert_eq!(heard(&afsk(&hdlc_bits(&f, 20, fcs(&f)))).len(), 1);
+        assert!(heard(&afsk(&hdlc_bits(&f, 20, fcs(&f) ^ 1))).is_empty());
         // A call sign with junk characters and out-of-range numbers.
         assert_eq!(parse(&ax25("N0CALL", "APRS", &[], b"!9999.99N/07201.75W>")), None);
         assert_eq!(parse(&ax25("N0CALL", "APRS", &[], b"!4903.50X/07201.75W>")), None);

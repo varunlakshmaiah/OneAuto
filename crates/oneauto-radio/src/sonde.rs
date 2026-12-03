@@ -392,7 +392,7 @@ impl SondeRx {
 pub fn make_frame(fix: &Fix) -> Vec<u8> {
     let mut f = vec![0u8; FRAME_STD];
     f[0x38] = 0x0F;
-    let mut put = |f: &mut Vec<u8>, at: usize, id: u8, data: &[u8]| {
+    let put = |f: &mut Vec<u8>, at: usize, id: u8, data: &[u8]| {
         f[at] = id;
         f[at + 1] = data.len() as u8;
         f[at + 2..at + 2 + data.len()].copy_from_slice(data);

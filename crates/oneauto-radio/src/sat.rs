@@ -41,7 +41,6 @@ pub struct Sat {
     ecco: f64,
     argpo: f64,
     mo: f64,
-    no: f64,
     // sgp4init's results.
     isimp: bool,
     aycof: f64,
@@ -168,7 +167,6 @@ impl Sat {
             ecco: ecc,
             argpo,
             mo,
-            no,
             isimp,
             aycof,
             con41,
