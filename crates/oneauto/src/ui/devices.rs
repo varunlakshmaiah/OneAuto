@@ -160,7 +160,7 @@ pub fn detected(i: &Info, id: &str) -> Option<(bool, String)> {
     match id {
         "obd" if i.obd_live => Some((true, i.obd.clone())),
         "obd" if !i.ports.is_empty() => Some((true, format!("USB serial port {}: an ELM327-type adapter, once added", i.ports.join(", ")))),
-        "obd" => Some((false, "no USB serial adapter plugged in; a Bluetooth one is used once it is paired (Settings › Phone and wireless)".into())),
+        "obd" => Some((false, "no USB serial adapter plugged in; a Bluetooth one is used once it is paired (Settings › Phone and wireless; a BLE one is found by its serial service, untested)".into())),
         "sound" if !i.outputs.is_empty() => Some((true, format!("Output: {}; microphone: {}", i.outputs.join(", "), if i.mics.is_empty() { "none".into() } else { i.mics.join(", ") }))),
         "sound" => Some((false, "no sound card".into())),
         "mesh" => i.mesh.clone(),

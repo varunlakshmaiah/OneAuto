@@ -543,7 +543,7 @@ impl Drive {
                 let src = match c {
                     Chan::AmbientC => Src::Temp,
                     Chan::GLat | Chan::GLon | Chan::PitchDeg | Chan::RollDeg | Chan::YawRate => Src::Imu,
-                    Chan::Ignition | Chan::Reverse | Chan::Lights => Src::Gpio,
+                    Chan::Ignition | Chan::Reverse | Chan::Lights | Chan::Button => Src::Gpio,
                     _ => Src::Gnss,
                 };
                 self.store.publish(c, v, now, src);

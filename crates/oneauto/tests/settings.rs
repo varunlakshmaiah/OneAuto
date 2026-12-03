@@ -755,3 +755,40 @@ fn performance_is_off_by_default() {
     hub.apply(SettingChange::Performance("turbo".into()));
     assert_eq!(load(&p).performance, "dedicated");
 }
+
+/// The power button's pin: off by default, steps through the free pins no other role has, and junk or a clash is off.
+#[test]
+fn power_button_pin_steps_and_holds_to_free_pins() {
+    use oneauto::settings::{DriveChange as D, DriveSettings};
+    let mut d = DriveSettings::default();
+    assert_eq!(d.pin_button, 0);
+    let seen: Vec<u8> = (0..4).map(|_| { d.apply(D::PinStep(5, 1)); d.pin_button }).collect();
+    assert_eq!(seen, [5, 19, 21, 0], "off, then each free pin, round");
+    d.apply(D::PinStep(5, 2));
+    assert_eq!(d.pin_button, 19, "a pick two along is two steps");
+    d.pin_reverse = 19;
+    d.sanitize();
+    assert_eq!(d.pin_button, 0, "a role took the pin: the button is off");
+    d.pin_button = 24; // the fan's
+    d.sanitize();
+    assert_eq!(d.pin_button, 0);
+    d.apply(D::PinStep(5, 1));
+    assert_eq!(d.pin_button, 5);
+    d.apply(D::PinStep(0, 1)); // the ignition's step never takes the button's pin
+    assert_ne!(d.pin_ignition, 5);
+    assert_eq!(oneauto::vehicle::hw_line(&d).split(' ').count(), 8);
+}
+
+/// `[media] isolate_decode`: off by default (until the image has run it) and in every file before it; on when the file says so; a wrong type keeps the default.
+#[test]
+fn media_isolate_decode_defaults_off() {
+    let p = dir("media").join("settings.toml");
+    assert!(!Settings::default().media.isolate_decode);
+    std::fs::write(&p, "core = \"main\"\n").unwrap();
+    assert!(!load(&p).media.isolate_decode, "an old file");
+    std::fs::write(&p, "[media]\nisolate_decode = true\n").unwrap();
+    assert!(load(&p).media.isolate_decode);
+    assert!(oneauto::settings::check_strict(&p).is_ok());
+    std::fs::write(&p, "[media]\nisolate_decode = \"no\"\n").unwrap();
+    assert!(!load(&p).media.isolate_decode, "a wrong type: the default");
+}

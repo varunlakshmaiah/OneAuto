@@ -1,4 +1,4 @@
-# Where untrusted audio and media are decoded (0.16.0 inventory)
+# Where untrusted audio and media are decoded (0.16.0 inventory, updated for 0.17.0)
 
 Read for ADR 0007. Which parsers of outside bytes run in a restricted helper (own uid, no new privileges, a seccomp
 filter, bounded buffers, respawned on the next use) and which still run inside OneAuto's process (uid `oneauto`).
@@ -10,7 +10,8 @@ filter, bounded buffers, respawned on the next use) and which still run inside O
 | Bluetooth music: RTP, SBC, AAC (LATM, FFmpeg through GStreamer) | `oneauto-btaudio` | `btaudio` helper (uid 1013, Unix sockets only, 10 s watchdog); OneAuto reads only whole S16 stereo samples | isolated (M5, 0.12.0) |
 | Radio signals (RDS, ADS-B, AIS, DAB decoders) | C decoders | `radio` helper | isolated |
 | Reverse camera | explicit `v4l2jpegdec` or raw caps, no `decodebin` | in OneAuto | in-process by design: hardware decoder or raw frames only (M5 fix 2) |
-| **Local music and video files (USB, library): demuxers and FFmpeg decoders for AAC/M4A, MP3, FLAC, ALAC, WMA, AC-3, DTS, Opus, APE, H.264/HEVC/MPEG-4/VP9...** | GStreamer `parsebin`/`decodebin`, `media/pipeline.rs` | **in OneAuto** | **not isolated: the largest remaining untrusted decode** |
+| Local music files (USB, library): demuxers and FFmpeg decoders for AAC/M4A, MP3, FLAC, ALAC, Ogg, Opus, WMA, AC-3, DTS, APE... | GStreamer `parsebin`/`decodebin`, `oneauto-mediad` | `mediad` helper (uid 1015, Unix sockets only, no file writes, 20 s watchdog); the file arrives as an open read-only descriptor; OneAuto reads only whole S32 stereo samples and bounded metadata frames | isolated (0.17.0; `[media] isolate_decode`, default on) |
+| **Local video files: demuxers and decoders for H.264/HEVC/MPEG-4/VP9... (and an audio file played where the image has no helper, or with `isolate_decode = false`)** | GStreamer `parsebin`/`decodebin`, `media/pipeline.rs` | **in OneAuto** | **not isolated: video frames go to the display thread as dmabufs** |
 | Local file tags, art, playlists, subtitles | `lofty`, `image`, Rust parsers, with size caps and `catch_unwind` | in OneAuto | in-process, safe Rust, bounded |
 | mSBC call audio (opt-in, off by default) | libsbc (`dlopen`ed at first use), `aa-wireless/src/sco.rs` | in OneAuto | not isolated; 57-byte frames, 120 samples out, fixed buffers; CVSD is plain PCM |
 | Android Auto video | `v4l2h264dec` (the firmware) | in OneAuto | in-process by design; no software FFmpeg path |
@@ -21,23 +22,57 @@ A crafted file on a USB stick reaches a C demuxer and decoder with OneAuto's rig
 BlueZ, root's request socket: C1, M2, M3 of the 0.12.0 review). No pairing or opt-in is needed beyond plugging the
 drive in and playing the file. Bluetooth music, the other large decoder, is already contained.
 
-## Why it is not moved in 0.16.0
+## What moved in 0.17.0: local audio files
 
-The seam exists: `media/run.rs` makes tracks through an engine factory returning `Box<dyn Track>` (play, pause, seek,
-`audio`, `events`, `video_out`). A `RemoteTrack` for audio-only files is the right shape. It is not small, and cannot be
-verified without the car's image, so it was left as a plan rather than shipped half-checked:
+`oneauto-mediad` (crate `oneauto-mediad`, binary `/usr/sbin/oneauto-mediad`) decodes audio-only local files. Root starts
+it on the first local audio file (oneauto-power request `e`, as `mediad:mediad`, no new privileges, in root's
+`/run/oneauto-mediad` `mediad:oneauto 0750`, GStreamer's prebuilt registry, one malloc arena per thread) and again after
+it died (`pidof` finds none). OneAuto (`media/remote.rs`: `RemoteTrack`, the `Track` the media thread plays) opens the
+file read-only, checks it is a regular file (a FIFO or device planted as a track name is refused), and sends the
+descriptor with an `Open` frame over a Unix socket (`SCM_RIGHTS`): the helper never gets a path, and needs no access to
+a drive (the drives' files are `fmask=0137`, owner `maps`, group `oneauto`: the helper's uid cannot open them, and does
+not have to). Nothing starts before the first frame: the helper is asked for at the first play, the engine is chosen at
+start from `[media] isolate_decode` (default false until the helper has run on the Pi image) (a change takes effect at the next boot).
 
-1. The helper needs `Pipeline` (today inside the `oneauto` crate with Slint and the UI), so it first moves into its own
-   crate (`oneauto-mediadec`), or the helper is a mode of the binary (which defeats minimal mappings).
-2. The protocol carries more than PCM: format, duration, tags, track list, seek, pause, end, errors, and gapless
-   trimming must stay identical. The file is handed over as an open file descriptor (`SCM_RIGHTS`, read-only), so the
-   helper needs no access to drives.
-3. Video files keep decoding in OneAuto unless the video path (dmabufs for the display thread) is moved too.
-4. Root's start request, a `users.table` uid, an `oneauto-power` start function and `test-rootfs.sh`, `test-power.sh`,
-   `build-br-app.sh`, `test-br-app.sh` entries follow the `btaudio` ones; GStreamer's plugin directory and registry
-   must be readable under the filter.
-5. Tests: decoded PCM identical to the in-process pipeline on `tools/make-media-fixtures.sh`'s files; a truncated and a
-   bit-flipped fixture must end the track (the helper dies, the player moves to the next track) without stopping
-   OneAuto.
+- **Decoder:** the in-process pipeline's audio half: a random-access `appsrc` reading the descriptor with `pread` (so
+  parsebin pulls as from a `filesrc`: Ogg and Opus keep their length and end trimming, MP4 with the index at the end
+  works; `fdsrc`'s push mode lost both), `parsebin ! decodebin ! audioconvert ! audioresample ! capsfilter ! appsink`,
+  S32LE stereo at the rate OneAuto's rule gives (the rule is a closure in the app, so `Open` carries its answers for 16
+  native rates and the helper uses the nearest). GstAudioDecoder's gapless trimming is unchanged. Every other stream
+  (a cover's picture, subtitles) goes to a fakesink.
+- **Protocol:** `[kind u8][len u32][payload]`, payload at most 64 KiB, strings at most 256 bytes, at most 64 tracks and
+  32 rates; every frame is parsed strictly (all bytes accounted for) and anything malformed or unknown ends the
+  connection, on either side. Frames: `Open`, `Play`, `Pause`, `Seek`; `Opened`, `Format`, `Tags`, `Duration`, `Tracks`,
+  `Pcm` (at most 32 KiB, whole stereo S32 samples), `Eos`, `Error`. `Pcm` and `Eos` carry the seek epoch, so what a
+  flush left in flight is dropped; the end is reported only after the last sample was taken.
+- **Failure:** a helper that dies, hangs (its watchdog ends it after 20 s without progress; a write blocked on a paused
+  OneAuto does not count), or sends anything malformed ends that track with an error (the player skips it); OneAuto and
+  the other tracks go on; the next open finds the socket refusing and asks root for a new helper. A file the helper
+  fails is never retried in process. Four connections at most (playing, the next of a gapless join, ones ending).
+- **Limits:** 1 GiB address space, no byte written (RLIMIT_FSIZE 0), 128 descriptors, no core; a Unix-sockets-only
+  system-call filter and a second: no exec, no file made or changed, no socket bound or connected.
+- **Tests (Docker, `cargo test -p oneauto-mediad`):** the real process, with its filters, against the in-process
+  pipeline on 16 fixtures: the PCM, format, duration, tags and track list identical, and a start position; 13 hostile
+  files (zero-length, text, truncated, bit-flipped, random, the repo's two bad fixtures) each end only their track and a
+  good file plays after; kill -9 mid-track, then respawn on the next open; seek, pause, end and seek back; the protocol's
+  bounds on a live connection (oversized, unknown, short, wrong-direction frames, an `Open` without a descriptor); the
+  connection cap. Frame and bounds unit tests are in the crate.
 
-Next smaller step: opt-in mSBC through the existing `btaudio` helper (a request of 57 bytes, a reply of 240).
+## What is left
+
+1. **Video files** still decode in OneAuto (`media/pipeline.rs`, dmabufs for the display thread). The helper would have
+   to hand dmabuf descriptors back, or decode software frames into shared memory.
+2. **The system-call filters are deny lists** (the same two the Bluetooth decoder runs under), not an allow list. An
+   allow list needs every call GStreamer, libav and the registry make on the image (strace on the Pi; the Docker image
+   has no strace and Debian's libc differs from Buildroot's), so none was written blind. Until then a compromised helper
+   can still use what a deny list leaves: read any file `mediad` can read (the squashfs, `/proc`), and talk to sockets
+   it is handed. It has no network, no exec, no file written, and no access to the drives or to OneAuto's data.
+3. **Not run on the image:** the start request (`e`, checked only as script text in `test-power.sh`), the uid, the
+   directory modes, the prebuilt GStreamer registry under the helper's uid, `MALLOC_ARENA_MAX`, the 1 GiB limit with the
+   image's plugin set, and a drive's files through the helper on the Pi are unverified. The helper is not in a built
+   image yet (`build-br-app.sh` and the tests that read it were updated, not run).
+4. **mSBC call audio** (opt-in) is still in OneAuto; the next small step is the `btaudio` helper.
+5. The in-process audio path stays for desktop builds, `isolate_decode = false`, and images without the helper; the
+   stream-linking functions are copied between `pipeline.rs` and the helper's `decode.rs` (a `shortcut:` note says merge
+   them when video moves).
+

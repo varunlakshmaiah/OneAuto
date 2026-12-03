@@ -8,6 +8,7 @@
 
 pub mod amp;
 pub mod backlight;
+pub mod button;
 pub mod ignition;
 
 use std::path::{Path, PathBuf};
@@ -358,6 +359,8 @@ pub struct PowerShared {
     /// The HDMI monitor: what it can do as the helper last said, and Detect asked for a new look (taken at the next tick).
     hdmi: Arc<Mutex<Option<oneauto_screen::hdmi::Caps>>>,
     hdmi_detect: Arc<std::sync::atomic::AtomicBool>,
+    /// The power button's short press blanked the screen (the backlight's floor); not saved, so every start is lit.
+    screen_off: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl PowerShared {
@@ -407,6 +410,15 @@ impl PowerShared {
     /// f-install: the banner's "Stay on" tapped: `STAY_MINUTES` from now, at the next tick.
     pub fn stay_on(&self) {
         self.stay.store(STAY_MINUTES, Relaxed);
+    }
+
+    /// The power button, pressed briefly: "Stay on" while the banner offers it, else the screen off or on again.
+    pub fn button_short(&self) {
+        if self.get().stay {
+            self.stay_on();
+        } else {
+            self.screen_off.fetch_xor(true, Relaxed);
+        }
     }
 
     /// The request asked and not yet taken, taken.
@@ -461,6 +473,8 @@ pub enum Request {
     StartBtAudio,
     /// g-mapproc: the map reader (oneauto-maps), started as its own uid if none runs.
     StartMaps,
+    /// Decoder isolation (0.17.0): local music's decoder (oneauto-mediad), started as its own uid if none runs.
+    StartMedia,
     /// g-mapproc: OneAuto's newest GPX track (the data partition's tracks/) copied to the first USB drive.
     CopyTrack,
     /// The HDMI display helper (oneauto-hdmi: the monitor's DDC/CI and CEC), started as root and dropping itself to its
@@ -496,6 +510,7 @@ fn byte(r: Request) -> u8 {
         Request::SupportCopy => b'b',
         Request::StartCan => b'c',
         Request::StartMaps => b'y',
+        Request::StartMedia => b'e',
         Request::CopyTrack => b'x',
         Request::StartHdmi => b'h',
     }
@@ -669,7 +684,7 @@ impl Power {
         if std::mem::discriminant(&before) != std::mem::discriminant(&phase) {
             log::info!("power: {before:?} -> {phase:?} (ignition {on:?}, under-voltage {low})");
         }
-        let monitor = backlight::level(s, self.machine.dimmed());
+        let monitor = if self.shared.screen_off.load(Relaxed) { backlight::MIN_LEVEL as u8 } else { backlight::level(s, self.machine.dimmed()) };
         // The monitor's own brightness, when it holds it: the software dim then draws nothing.
         let took = self.hdmi_tick(now, s, monitor, phase, &cfg);
         let level = if took { 100 } else { monitor };
@@ -1138,7 +1153,7 @@ mod tests {
         let e = request(&p.request, Request::PowerOff).unwrap_err();
         assert_eq!(e.raw_os_error(), Some(rustix::io::Errno::NXIO.raw_os_error()), "no reader: ENXIO at once, no wait");
         // Every request root accepts, each its own byte (the features merged in 0.12 each added one: keep them distinct).
-        let all = [(Request::PowerOff, b'p'), (Request::Reboot, b'r'), (Request::NewPassphrase, b'k'), (Request::StartObd, b'o'), (Request::StartNet, b'w'), (Request::StartSensors, b's'), (Request::GnssClock, b'g'), (Request::Devices, b'd'), (Request::AmpOn, b'a'), (Request::AmpOff, b'm'), (Request::SupportCopy, b'b'), (Request::StartCan, b'c'), (Request::StartMesh, b'n'), (Request::StartRadio, b'f'), (Request::RdsClock, b't'), (Request::StartBtAudio, b'u'), (Request::StartMaps, b'y'), (Request::CopyTrack, b'x')];
+        let all = [(Request::PowerOff, b'p'), (Request::Reboot, b'r'), (Request::NewPassphrase, b'k'), (Request::StartObd, b'o'), (Request::StartNet, b'w'), (Request::StartSensors, b's'), (Request::GnssClock, b'g'), (Request::Devices, b'd'), (Request::AmpOn, b'a'), (Request::AmpOff, b'm'), (Request::SupportCopy, b'b'), (Request::StartCan, b'c'), (Request::StartMesh, b'n'), (Request::StartRadio, b'f'), (Request::RdsClock, b't'), (Request::StartBtAudio, b'u'), (Request::StartMaps, b'y'), (Request::StartMedia, b'e'), (Request::CopyTrack, b'x')];
         let mut bytes: Vec<u8> = all.iter().map(|a| a.1).collect();
         bytes.sort_unstable();
         bytes.dedup();

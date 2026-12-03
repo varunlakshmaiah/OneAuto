@@ -688,7 +688,7 @@ pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
     ]),
     (ButtonId::CatPower, "Power", &[
         ("After the ignition", &[ButtonId::Grace, ButtonId::Shutdown, ButtonId::Bench]),
-        ("Restart or power off", &[ButtonId::Restart, ButtonId::PowerOff]),
+        ("Restart or power off", &[ButtonId::Restart, ButtonId::PowerOff, ButtonId::PowerButton]),
     ]),
     (ButtonId::CatSystem, "System", &[
         ("Software update", &[ButtonId::SoftwareUpdate]),
@@ -749,12 +749,17 @@ pub fn kind(b: ButtonId) -> Ctl {
         b if unit_field(b).is_some() => Ctl::Sheet,
         ButtonId::Volume | ButtonId::VolStart | ButtonId::VolMax | ButtonId::BrightDay | ButtonId::BrightNight | ButtonId::Loudness | ButtonId::AlertCoolant | ButtonId::AlertBattery | ButtonId::AlertTyre => Ctl::Slider,
         ButtonId::Grace => Ctl::Chips,
-        ButtonId::DisplayMode | ButtonId::Tier | ButtonId::Dpi | ButtonId::AaLayout | ButtonId::TimeZone | ButtonId::OutCard | ButtonId::MicCard | ButtonId::Pinned | ButtonId::Backlight | ButtonId::Hotspot | ButtonId::Country => Ctl::Sheet,
+        ButtonId::DisplayMode | ButtonId::Tier | ButtonId::Dpi | ButtonId::AaLayout | ButtonId::TimeZone | ButtonId::OutCard | ButtonId::MicCard | ButtonId::Pinned | ButtonId::Backlight | ButtonId::PowerButton | ButtonId::Hotspot | ButtonId::Country => Ctl::Sheet,
         ButtonId::Theme => Ctl::Cores,
         ButtonId::Scheme => Ctl::Schemes,
         ButtonId::Restart | ButtonId::PowerOff => Ctl::Danger,
         _ => Ctl::Link,
     }
+}
+
+/// The header's name for a power button pin (docs/user/pi4-pin-plan.md).
+fn button_pin(p: u8) -> String {
+    format!("GPIO {p} (pin {})", match p { 5 => 29, 19 => 35, _ => 40 })
 }
 
 /// The group Settings shows (its home's last one too), and the rows of its section shown.
@@ -842,6 +847,10 @@ fn choices(v: &View, b: ButtonId) -> Option<(Vec<(String, String)>, Option<usize
             (pins.iter().map(|a| (a.name.to_string(), String::new())).collect(), pins.iter().position(|a| a.id == s.pinned))
         }
         ButtonId::Backlight => of(&crate::power::backlight::OUTPUTS, &s.backlight, &named(&[("software", "Software dim", "Black over the picture"), ("pwm", "PWM on GPIO 18", "Needs a backlight wired to GPIO 18")])),
+        ButtonId::PowerButton => {
+            let pins = s.drive.button_choices();
+            (pins.iter().map(|&p| if p == 0 { ("Off".to_string(), String::new()) } else { (button_pin(p), "momentary switch to GND".to_string()) }).collect(), pins.iter().position(|&p| p == s.drive.pin_button))
+        }
         ButtonId::Hotspot => of(&crate::settings::HOTSPOT_PASSWORD, &s.hotspot_password, &named(&[("forget", "New after Forget", "Paired phones get the new one by themselves"), ("start", "New at every start", "A forgotten phone can never join again")])),
         ButtonId::Country => of(&COUNTRIES, &s.wifi_country, &plain),
         ButtonId::Night => of(&crate::settings::NIGHT_MODES, &s.night_mode, &named(&[("auto", "Auto", "follows the lights"), ("day", "Day", "always light"), ("night", "Night", "always dark")])),
@@ -910,6 +919,7 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
         ButtonId::BrightNight => SettingChange::BrightnessStep { night: true, by: 5 * by },
         ButtonId::Backlight => SettingChange::Backlight(next(&crate::power::backlight::OUTPUTS, &s.backlight)),
         ButtonId::Grace => SettingChange::GraceStep(30 * by),
+        ButtonId::PowerButton => SettingChange::Drive(DriveChange::PinStep(5, by)),
         ButtonId::Shutdown => SettingChange::Shutdown(next(&SHUTDOWNS, &s.shutdown)),
         ButtonId::AfterUnplug => SettingChange::AfterUnplug(next(&crate::settings::AFTER_UNPLUG, &s.after_unplug)),
         ButtonId::Hotspot => SettingChange::HotspotPassword(next(&crate::settings::HOTSPOT_PASSWORD, &s.hotspot_password)),
@@ -1039,6 +1049,11 @@ fn setting_row(v: &View, id: ButtonId) -> SettingRow {
         ),
         ButtonId::Grace => row(format!("Grace period: {}:{:02}", s.grace_s / 60, s.grace_s % 60), "from ignition off to the end", true),
         ButtonId::Shutdown => row(format!("At its end: {}", if s.shutdown == "stay" { "stay on, dimmed" } else { "power off" }), "low voltage always powers off", false),
+        ButtonId::PowerButton => row(
+            format!("Power button: {}", if s.drive.pin_button == 0 { "off".to_string() } else { button_pin(s.drive.pin_button) }),
+            "tap: screen off or on; hold 2 s: power off; wiring in docs/user/power-button-wiring.md",
+            false,
+        ),
         ButtonId::TimeZone => row(format!("Time zone: {}", s.time_zone), "", false),
         ButtonId::ConnectAtStart => row(format!("Connect at start: {}", on(s.vehicle_connect_at_start)), "OBD-II from boot, not when Vehicle opens", false),
         ButtonId::Pinned => row(format!("Pinned app: {}", apps::pinned(&s.pinned, v.phone, &v.wireless).name), "the rail's fifth key", false),
@@ -5171,7 +5186,7 @@ mod tests {
                 vec!["Coolant alert: 105 °C | the takeover from 7 °C more | true".into(), "Battery alert: below 11.8 V |  | true".into(), "Tyre alert: below 1.90 bar | a puncture below 70 % of it | true".into()],
                 vec!["Reverse camera | its picture now; set it up under Devices | false | link".into()],
                 vec!["Grace period: 5:00 | from ignition off to the end | true".into(), "At its end: power off | low voltage always powers off | false".into(), "Bench mode: off | resets at boot | false".into()],
-                vec!["Restart | the Pi starts again; Android Auto reconnects | false | link".into(), "Power off | a clean shutdown; the Pi waits for power again | false | link".into()],
+                vec!["Restart | the Pi starts again; Android Auto reconnects | false | link".into(), "Power off | a clean shutdown; the Pi waits for power again | false | link".into(), "Power button: off | tap: screen off or on; hold 2 s: power off; wiring in docs/user/power-button-wiring.md | false".into()],
                 vec!["Software update | check for and install a new version | false | link".into()],
                 vec!["Time zone: Asia/Kolkata |  | false".into(), "Clock: 12 hour |  | false".into(), "Date: Day, month |  | false".into()],
                 vec!["Performance: off | video and audio on core 3, the rest on the others; takes effect at once | false".into()],
@@ -5192,7 +5207,7 @@ mod tests {
              "Pair phone", "Wireless: off", "After unplugging: reconnect wirelessly", "Video: 1080p", "DPI: 200", "Android Auto layout: strip",
              "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages",
              "Devices", "Sensors and tyres", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera",
-             "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Restart", "Power off", "Software update", "Time zone: UTC", "Clock: 24 hour", "Date: Day, month", "Performance: off", "Diagnostics", "About", "Save a support bundle"]
+             "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Restart", "Power off", "Power button: off", "Software update", "Time zone: UTC", "Clock: 24 hour", "Date: Day, month", "Performance: off", "Diagnostics", "About", "Save a support bundle"]
         );
     }
 

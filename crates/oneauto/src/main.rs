@@ -183,6 +183,7 @@ fn main() {
     let mut loaded = settings::load(Path::new(SETTINGS_PATH));
     settings::at_start(&mut loaded); // pre2: the External DSP profile's start-up level (a min, nothing loaded)
     log::info!("settings loaded in {} ms", t.elapsed().as_millis());
+    let isolate_decode = loaded.media.isolate_decode;
     let hub = SettingsHub::new(loaded, PathBuf::from(SETTINGS_PATH)); // the display, input, audio, mic and session threads share it
     // The display thread first, so the splash is drawn as early as it can be; the phone search
     // below runs alongside it, not after it.
@@ -209,6 +210,7 @@ fn main() {
     // Tier 3: OBD-II telemetry; nothing runs until the Vehicle screen opens or ui-up says connect at start.
     let vehicle = Vehicle::new(VehicleConfig::default());
     let wired = vehicle.ignition(); // devices: the ignition from a GPIO input, for the power thread
+    let button = vehicle.button(); // the power button, for its thread
     // N-1, tier 3: Wi-Fi internet; nothing runs before ui-up, and nothing at all while it is off.
     let net = oneauto::net::Net::default();
     // N-2, tier 3: the Software update page's worker; no thread until the page opens or "check when online" asks.
@@ -272,7 +274,16 @@ fn main() {
         radio: Some(vehicle.radio().clone()), // g-batch: the assistant pauses it
     };
     let gate = first_commit.clone();
-    let start_media = move || oneauto::media::run::run(gate, media_io, oneauto::media::run::gstreamer());
+    // Decoder isolation: local audio files decode in oneauto-mediad (the image has it; `[media] isolate_decode = false`
+    // or a build without it decodes in process). Read once, here: a change takes effect at the next boot.
+    #[cfg(target_os = "linux")]
+    let engine = if isolate_decode { oneauto::media::remote::isolating(oneauto::media::run::gstreamer(), oneauto::media::remote::Helper::image()) } else { oneauto::media::run::gstreamer() };
+    #[cfg(not(target_os = "linux"))]
+    let engine = {
+        let _ = isolate_decode;
+        oneauto::media::run::gstreamer()
+    };
+    let start_media = move || oneauto::media::run::run(gate, media_io, engine);
     std::thread::Builder::new().name("media".into()).spawn(start_media).expect("start the media thread");
     // Waits for the splash like audio; the mic setting or ONEAUTO_MIC names the device, else the first capture card.
     let mic = Mic::spawn(outbox.clone(), std::env::var("ONEAUTO_MIC").ok(), first_commit.clone(), Some(hub.clone()));
@@ -339,6 +350,7 @@ fn main() {
     };
     std::thread::Builder::new().name("ui-up".into()).spawn(start_wireless).expect("start the ui-up thread");
     // Tier 2: ignition, backlight and the clock, once the splash is up (docs/design/power-clock.md).
+    oneauto::power::button::spawn(diag.power.clone(), button);
     oneauto::power::spawn(first_commit.clone(), hub.clone(), diag.power.clone(), audio.clone(), wired);
     loop {
         oneauto::health::SESSION.beat(); // a round: looking for a phone, or after a session; m1's reads beat within one

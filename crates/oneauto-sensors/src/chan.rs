@@ -46,6 +46,8 @@ pub enum Chan {
     Ignition,
     Reverse,
     Lights,
+    // The power button's pin (1 high, 0 low; pressed is low).
+    Button,
     CabinC,
     Analog0,
     Analog1,
@@ -76,7 +78,7 @@ pub enum Chan {
 
 /// Name, unit, and how long a value stays fresh: the fast OBD and GNSS channels 2 s (the canvas's stale mark), the IMU
 /// half a second, temperatures 30 s, tyres 6 min (a parked TPMS sensor sends every few minutes at best).
-pub const CHANS: [(Chan, &str, &str, u64); 59] = [
+pub const CHANS: [(Chan, &str, &str, u64); 60] = [
     (Chan::Rpm, "engine.rpm", "rpm", 2_000),
     (Chan::SpeedKph, "vehicle.speed_kph", "km/h", 2_000),
     (Chan::Gear, "trans.gear", "", 2_000),
@@ -113,6 +115,7 @@ pub const CHANS: [(Chan, &str, &str, u64); 59] = [
     (Chan::Ignition, "body.ignition", "", 2_000),
     (Chan::Reverse, "body.reverse", "", 2_000),
     (Chan::Lights, "body.lights", "", 2_000),
+    (Chan::Button, "body.button", "", 2_000),
     (Chan::CabinC, "cabin.temp_c", "°C", 30_000),
     (Chan::Analog0, "analog.0", "", 2_000),
     (Chan::Analog1, "analog.1", "", 2_000),

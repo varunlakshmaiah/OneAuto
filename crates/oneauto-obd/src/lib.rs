@@ -21,6 +21,7 @@
 use std::io;
 use std::time::Duration;
 
+pub mod ble;
 #[cfg(unix)]
 pub mod broker;
 pub mod did;

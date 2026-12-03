@@ -44,18 +44,18 @@ GPIO numbers are BCM numbers. "ALTn" is the pin function that the role uses.
 | 26 | 7 | **SPI0 CE1** (CAN HAT channel 1) | SPI0 CE1 | |
 | 27 | 0 | reserved: HAT ID EEPROM (I2C0 SDA) | UART2 TXD (ALT4) | Left alone so a HAT's EEPROM can be read. This is why UART2 is not used. |
 | 28 | 1 | reserved: HAT ID EEPROM (I2C0 SCL) | UART2 RXD (ALT4) | |
-| 29 | 5 | free | GPCLK1, UART3 RXD (ALT4) | Pulled up at reset. |
+| 29 | 5 | free (the optional **power button**) | GPCLK1, UART3 RXD (ALT4) | Pulled up at reset: a momentary switch to GND needs no resistor ([power-button-wiring.md](power-button-wiring.md)). |
 | 30 | GND | | | |
 | 31 | 6 | **GNSS PPS** (reserved; not used by the software yet) | GPCLK2 | |
 | 32 | 12 | **GNSS UART5 TXD** (to the module's RX) | PWM0 (ALT0), UART5 TXD (ALT4) | Turned on at run time when GNSS is added (below). |
 | 33 | 13 | **GNSS UART5 RXD** (from the module's TX) | PWM1 (ALT0), UART5 RXD (ALT4) | |
 | 34 | GND | | | |
-| 35 | 19 | free | PCM FS, SPI1 MISO, PWM1 (ALT5) | |
+| 35 | 19 | free (or the power button) | PCM FS, SPI1 MISO, PWM1 (ALT5) | As the power button it needs `gpio=19=pu` in config.txt. |
 | 36 | 16 | **Reverse input** | SPI1 CE2 | Pulled down at reset. |
 | 37 | 26 | free | | The old `gpio-poweroff` option's pin. The latch above replaces that option. |
 | 38 | 20 | **Illumination (lights) input** | PCM DIN, SPI1 MOSI | Pulled down at reset. |
 | 39 | GND | | | |
-| 40 | 21 | free | PCM DOUT, SPI1 SCLK | |
+| 40 | 21 | free (or the power button) | PCM DOUT, SPI1 SCLK | As the power button it needs `gpio=21=pu` in config.txt. |
 
 **What the Pi uses itself, off the header.**
 - Bluetooth uses the PL011 (UART0) on GPIO 30 to 33.

@@ -80,6 +80,8 @@ struct Inner {
     /// added, or as the canbox (or a DBC mapping) says it (vehicle::can::link): the camera reads it at each display
     /// pass, not through the Drive model's 4 Hz.
     reverse: AtomicU8,
+    /// The power button's pin as the sensor link last said: 0 no reading (or no pin), 1 released, 2 pressed (low).
+    button: Arc<AtomicU8>,
     hw: PathBuf,
     /// vehnet: the CAN process's link, its settings (and whether "CAN interfaces" and the canbox are added), and
     /// root's can file.
@@ -92,7 +94,7 @@ struct Inner {
 
 /// devices: OneAuto's word to root about what needs root (oneauto-power reads it as oneauto, digits only, after the
 /// first frame and at each `d`): the clock module, the GNSS UART (uart5), and the GPIO pins: ignition, keep-power and
-/// amplifier (0 unless the latch is added), reverse, lights. The inputs are always set up (a pin reading is harmless,
+/// amplifier (0 unless the latch is added), reverse, lights, and the power button's (0: none). The inputs are always set up (a pin reading is harmless,
 /// and Detect shows it); an output only once its device is added.
 pub const HW_PATH: &str = "/var/lib/oneauto/hw";
 
@@ -100,14 +102,15 @@ pub fn hw_line(s: &crate::settings::DriveSettings) -> String {
     let power = s.has("power");
     let b = |on: bool| u8::from(on);
     format!(
-        "{} {} {} {} {} {} {}\n",
+        "{} {} {} {} {} {} {} {}\n",
         b(s.has("rtc")),
         b(s.has("gnss")),
         s.pin_ignition,
         if power { s.pin_latch } else { 0 },
         if power { s.pin_remote } else { 0 },
         s.pin_reverse,
-        s.pin_lights
+        s.pin_lights,
+        s.pin_button
     )
 }
 
@@ -150,6 +153,7 @@ impl Vehicle {
             detect_pending: no(),
             ignition: Arc::new(AtomicU8::new(0)),
             reverse: AtomicU8::new(0),
+            button: Arc::new(AtomicU8::new(0)),
             hw: PathBuf::from(HW_PATH),
             can: can::Can::default(),
             can_settings: Mutex::new(None),
@@ -170,6 +174,11 @@ impl Vehicle {
     /// devices: the wired ignition the power thread reads (power::ignition::Wired).
     pub fn ignition(&self) -> Arc<AtomicU8> {
         self.0.ignition.clone()
+    }
+
+    /// The power button's reading for `power::button::spawn`.
+    pub fn button(&self) -> Arc<AtomicU8> {
+        self.0.button.clone()
     }
 
     /// f-install: reverse selected, as the wired input last said; `None` without a reading.
@@ -495,6 +504,9 @@ fn sensor_link(v: &Vehicle, request: &Path, socket: &Path) {
                     if let Line::Value(oneauto_sensors::chan::Chan::Ignition, x) = l {
                         v.0.ignition.store(if !s.has("power") { 0 } else if (x > 0.5) == s.inputs_high { 2 } else { 1 }, SeqCst);
                     }
+                    if let Line::Value(oneauto_sensors::chan::Chan::Button, x) = l {
+                        v.0.button.store(if s.pin_button == 0 { 0 } else if x > 0.5 { 1 } else { 2 }, SeqCst);
+                    }
                     if let Line::Value(oneauto_sensors::chan::Chan::Reverse, x) = l {
                         v.0.reverse.store(if !s.has("body") { 0 } else if (x > 0.5) == s.inputs_high { 2 } else { 1 }, SeqCst);
                     }
@@ -505,6 +517,7 @@ fn sensor_link(v: &Vehicle, request: &Path, socket: &Path) {
                 let latch = v.0.drive_settings.lock().unwrap_or_else(PoisonError::into_inner).has("power");
                 v.0.ignition.store(if latch { 3 } else { 0 }, SeqCst);
                 v.0.reverse.store(0, SeqCst);
+                v.0.button.store(0, SeqCst);
                 say("The sensor process stopped: starting it again".into());
                 asked = false;
             }

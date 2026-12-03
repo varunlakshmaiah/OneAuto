@@ -1,0 +1,28 @@
+[package]
+name = "oneauto-mediad"
+description = "OneAuto's restricted local-music decoder (decoder isolation, 0.17.0): a read-only file descriptor in, PCM and metadata out"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Its own uid (mediad), no network (a Unix-socket-only system-call filter). OneAuto opens a local audio file read-only
+# and hands the descriptor over (SCM_RIGHTS); the helper decodes it with GStreamer (parsebin/decodebin, as the
+# in-process pipeline) and sends S32LE stereo PCM and the file's metadata back over a bounded binary protocol. The
+# library (protocol and client) links no GStreamer; the binary does.
+[dependencies]
+oneauto-data = { path = "../oneauto-data" }
+gstreamer = "0.25"
+gstreamer-app = "0.25"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["net", "process", "fs"] }
+libc = "0.2"
+
+[dev-dependencies]
+oneauto = { path = "../oneauto" }
+
+[[bin]]
+name = "oneauto-mediad"
+path = "src/bin/oneauto-mediad.rs"
