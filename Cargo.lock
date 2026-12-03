@@ -3734,6 +3734,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oneauto-speech"
+version = "0.18.0"
+dependencies = [
+ "libc",
+ "oneauto-data",
+ "oneauto-navtypes",
+ "rustix 1.1.6",
+]
+
+[[package]]
 name = "oneauto-storage"
 version = "0.18.0"
 dependencies = [

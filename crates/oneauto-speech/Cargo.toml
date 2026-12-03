@@ -1,0 +1,22 @@
+[package]
+name = "oneauto-speech"
+description = "OneAuto's offline spoken directions: the restricted espeak-ng helper (oneauto-speechd), its protocol, the phrase layer and the speech queue"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Every one already in the lock (no new crate): libc for dlopen (the engine is loaded at run time, so nothing here links
+# espeak-ng), the system-call filter and limits in the helper; navtypes for the manoeuvres the phrases speak.
+[dependencies]
+oneauto-navtypes = { path = "../oneauto-navtypes" }
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+oneauto-data = { path = "../oneauto-data" }
+rustix = { version = "1", features = ["process"] }
+
+[[bin]]
+name = "oneauto-speechd"
+path = "src/bin/oneauto-speechd.rs"
