@@ -49,8 +49,8 @@ fn the_fixture_looks_like_a_map_in_day_colours() {
     assert_eq!(hash(&rgb), GOLDEN_DAY_Z14, "the day tile changed: look at it (ONEAUTO_RENDER_DIR) and update the hash if it is better");
 }
 
-const GOLDEN_DAY_Z14: u64 = 10726340585353800643;
-const GOLDEN_NIGHT_Z14: u64 = 18436396489290967203;
+const GOLDEN_DAY_Z14: u64 = 8785403259659550479;
+const GOLDEN_NIGHT_Z14: u64 = 17124269792070905690;
 const GOLDEN_DAY_Z16_OVER: u64 = 280307206701373633;
 
 #[test]
@@ -155,6 +155,10 @@ fn places_are_collected_for_labels() {
 }
 
 fn dense_tile(named: bool) -> Vec<u8> {
+    dense_tile_named(named, |i| format!("Street number {i}"))
+}
+
+fn dense_tile_named(named: bool, name: fn(i32) -> String) -> Vec<u8> {
     // 40×40 blocks of buildings, a street grid of 3 classes with bendy lines, two water bodies, parks: a busy city tile.
     let mut feats: Vec<fixture::Feat> = Vec::new();
     for i in 0..40 {
@@ -165,7 +169,7 @@ fn dense_tile(named: bool) -> Vec<u8> {
     }
     let buildings = mvt_layer("buildings", 4096, &feats);
     let mut roads: Vec<fixture::Feat> = Vec::new();
-    let names: Vec<String> = (0..41).map(|i| format!("Street number {i}")).collect();
+    let names: Vec<String> = (0..41).map(name).collect();
     let all_tags: Vec<[(&str, &str); 2]> = (0..41)
         .map(|i| {
             let k = match i % 8 {
@@ -296,16 +300,60 @@ fn colliding_labels_are_dropped_by_priority() {
     assert_ne!(hash(&city), hash(&apart));
 }
 
+const KN: &str = "ಬೆಂಗಳೂರು ವಿಧಾನಸೌಧ";
+const HI: &str = "नई दिल्ली रेलवे स्टेशन";
+const TA: &str = "சென்னை சென்ட்ரல்";
+const TE: &str = "హైదరాబాద్ చార్మినార్";
+const BN: &str = "কলকাতা হাওড়া";
+
 #[test]
-fn glyphs_the_font_lacks_are_skipped_not_boxed() {
+fn glyphs_no_face_has_are_skipped_not_boxed() {
     use super::text::width;
-    assert_eq!(width("ಬೆಂಗಳೂರು", 20.0), 0.0, "nothing of it is drawable");
-    assert_eq!(width("Ab \u{200b}ಬ", 20.0), width("Ab ", 20.0), "unknown characters take no room");
+    assert!(width("Ab \u{200b}ಬ", 20.0) > width("Ab ", 20.0), "Kannada has a face now; the zero-width space takes no room");
+    assert_eq!(width("ગુજરાત", 20.0), 0.0, "Gujarati has none: nothing of it is drawable, and no box");
     assert!(width("Zürich", 20.0) > 0.0 && width("Zürich", 20.0) < 1.2 * width("Zurich", 20.0), "Latin-1 letters are in the font");
-    // A Kannada-only place with no English name draws nothing at all; with `name:en` it draws that.
+    // A name no face can draw and no English one beside it draws nothing at all.
     let empty = draw("places", &[]);
-    assert_eq!(hash(&empty), hash(&draw("places", &[(1, &[("kind", "locality"), ("name", "ಬೆಂಗಳೂರು")], vec![vec![(2048, 2048)]])])));
-    assert_ne!(hash(&empty), hash(&draw("places", &[(1, &[("kind", "locality"), ("name", "ಬೆಂಗಳೂರು"), ("name:en", "Bengaluru")], vec![vec![(2048, 2048)]])])));
+    assert_eq!(hash(&empty), hash(&draw("places", &[(1, &[("kind", "locality"), ("name", "ગુજરાત")], vec![vec![(2048, 2048)]])])));
+}
+
+/// Shaped clusters, not one glyph per character: a conjunct is one glyph, a vowel sign is placed, not drawn apart; and
+/// every script has a face that covers its sample names.
+#[test]
+fn indian_scripts_are_shaped() {
+    use super::text::{glyph_count, width};
+    assert_eq!(glyph_count("क्ष"), 1, "Devanagari ksha: three characters, one conjunct glyph");
+    assert!(glyph_count("क्ष") < "क्ष".chars().count());
+    for (name, text) in [("kn", KN), ("hi", HI), ("ta", TA), ("te", TE), ("bn", BN)] {
+        let w = width(text, 20.0);
+        assert!(w > 20.0 * text.chars().count() as f32 * 0.25, "{name}: {w}");
+        let rgb = draw("places", &[(1, &[("kind", "locality"), ("name", text)], vec![vec![(2048, 2048)]])]);
+        assert!(count(&rgb, DAY.text, ALL) > 80, "{name}: drawn");
+        preview(&format!("labels-{name}.png"), &rgb);
+    }
+    // Mixed scripts on one line: Latin from Barlow, the rest shaped.
+    assert!(width("MG Road ಬೆಂಗಳೂರು", 20.0) > width("MG Road ", 20.0) + width("ಬೆಂಗಳೂರು", 20.0) * 0.99);
+}
+
+/// `[map] label_language`: auto and local draw the local name, english the English one; where only one exists it is drawn
+/// in every mode; the regional names (`name:kn`) are used when `name` is missing.
+#[test]
+fn the_label_language_chooses_the_name() {
+    let place = |tags: &[(&str, &str)], lang| {
+        let mut t = vec![("kind", "locality")];
+        t.extend_from_slice(tags);
+        render_in(&one("places", &[(1, &t, vec![vec![(2048, 2048)]])]), &DAY, 14, View::WHOLE, lang)
+    };
+    let both = [("name", "ಬೆಂಗಳೂರು"), ("name:en", "Bengaluru")];
+    let (auto, local, english) = (place(&both, LabelLang::Auto), place(&both, LabelLang::Local), place(&both, LabelLang::English));
+    assert_eq!(hash(&auto), hash(&local));
+    assert_ne!(hash(&local), hash(&english));
+    assert_eq!(hash(&english), hash(&place(&[("name", "Bengaluru")], LabelLang::Auto)), "english draws name:en as the plain name would be");
+    assert_eq!(hash(&place(&[("name", "ಬೆಂಗಳೂರು")], LabelLang::English)), hash(&local), "no English name: the local one");
+    assert_eq!(hash(&place(&[("name:kn", "ಬೆಂಗಳೂರು")], LabelLang::Local)), hash(&local), "a regional name stands in for `name`");
+    assert_eq!(hash(&place(&[("name", "ગુજરાત"), ("name:en", "Gujarat")], LabelLang::Auto)), hash(&place(&[("name", "Gujarat")], LabelLang::Auto)), "undrawable local: English");
+    preview("labels-kn-local.png", &local);
+    preview("labels-kn-english.png", &english);
 }
 
 #[test]
@@ -337,5 +385,36 @@ fn labels_cost_little() {
     assert!(count(&rgb, DAY.text, ALL) > 200);
     if !cfg!(debug_assertions) {
         assert!(with < without + std::time::Duration::from_millis(8), "{with:?} vs {without:?}");
+    }
+}
+
+/// The cost of shaping: the dense tile with every street and place named in an Indian script (the five in turn) against
+/// the same tile with English names. Shaping is once per label (the glyph outlines are cached by face and glyph), and the
+/// bound is the same one the Latin test has, plus the first use's table reading (warmed up first, as the helper's first
+/// tile would pay it once).
+#[test]
+fn indian_labels_cost_little() {
+    fn indic(i: i32) -> String {
+        [KN, HI, TA, TE, BN][i as usize % 5].to_string()
+    }
+    let tile = mvt::decode(&dense_tile_named(true, indic)).unwrap();
+    let bare = mvt::decode(&dense_tile(false)).unwrap();
+    let first = std::time::Instant::now();
+    std::hint::black_box(render(&tile, &DAY, 15, View::WHOLE));
+    let cold = first.elapsed();
+    let time = |t: &mvt::Tile| {
+        let t0 = std::time::Instant::now();
+        for _ in 0..10 {
+            std::hint::black_box(render(t, &DAY, 15, View::WHOLE));
+        }
+        t0.elapsed() / 10
+    };
+    let (with, without) = (time(&tile), time(&bare));
+    let rgb = render(&tile, &DAY, 15, View::WHOLE);
+    preview("vector-dense-indic-z15.png", &rgb);
+    println!("dense tile, 41 streets named in five Indian scripts: first {cold:?}, then {with:?} with labels, {without:?} without (release: {})", !cfg!(debug_assertions));
+    assert!(count(&rgb, DAY.text, ALL) > 200);
+    if !cfg!(debug_assertions) {
+        assert!(with < without + std::time::Duration::from_millis(12), "{with:?} vs {without:?}");
     }
 }

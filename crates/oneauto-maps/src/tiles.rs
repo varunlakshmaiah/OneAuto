@@ -469,6 +469,8 @@ mod tests {
                         Some(Req::Tile((z, ..))) if z > 4 => Reply::Absent,
                         Some(Req::Tile((z, ..))) => Reply::Tile(Arc::new(vec![z; TILE_BYTES])),
                         Some(Req::Styled((z, ..), Style::Night)) => Reply::Tile(Arc::new(vec![z + 100; TILE_BYTES])),
+                        Some(Req::Labeled((z, ..), _, LabelLang::Local)) => Reply::Tile(Arc::new(vec![z + 200; TILE_BYTES])),
+                        Some(Req::Labeled((z, ..), _, _)) => Reply::Tile(Arc::new(vec![z + 50; TILE_BYTES])),
                         Some(Req::Styled(..)) | None => return,
                     };
                     if proto::write(&mut w, &r).is_err() {
@@ -545,6 +547,21 @@ mod tests {
         assert_eq!(*wait(&mut t, (3, 5, 2)).unwrap(), vec![103; TILE_BYTES]);
         t.set_style(Style::Day);
         assert_eq!(*t.get((3, 5, 2), false).unwrap(), vec![3; TILE_BYTES], "both kept");
+    }
+
+    /// `[map] label_language`: the language is asked of the reader and cached apart (the auto tile is the plain request).
+    #[test]
+    fn the_label_language_is_part_of_the_cache_key() {
+        let mut t = Tiles::start(media("labels", &["a.pmtiles"]), BUDGET, fake(Arc::new(AtomicU32::new(0)), |_, _| false));
+        assert!(until(&mut t, |t| t.ready()));
+        assert_eq!(*wait(&mut t, (3, 5, 2)).unwrap(), vec![3; TILE_BYTES], "auto is the unchanged request");
+        t.set_labels(LabelLang::Local);
+        assert!(t.get((3, 5, 2), false).is_none(), "the auto tile is not the local one");
+        assert_eq!(*wait(&mut t, (3, 5, 2)).unwrap(), vec![203; TILE_BYTES]);
+        t.set_labels(LabelLang::English);
+        assert_eq!(*wait(&mut t, (3, 5, 2)).unwrap(), vec![53; TILE_BYTES]);
+        t.set_labels(LabelLang::Auto);
+        assert_eq!(*t.get((3, 5, 2), false).unwrap(), vec![3; TILE_BYTES], "all kept");
     }
 
     /// The reader stopping mid-request: started again and the tile asked again. A reader that always stops (a tile

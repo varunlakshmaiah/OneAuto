@@ -245,10 +245,10 @@ mod tests {
 
     #[test]
     fn requests_round_trip_and_junk_is_not_one() {
-        for r in [Req::Open("/run/media/usb-1/maps/a b.pmtiles".into()), Req::Tile((12, 3423, 1763)), Req::Styled((3, 1, 2), Style::Night), Req::Styled((0, 0, 0), Style::Day)] {
+        for r in [Req::Open("/run/media/usb-1/maps/a b.pmtiles".into()), Req::Tile((12, 3423, 1763)), Req::Styled((3, 1, 2), Style::Night), Req::Styled((0, 0, 0), Style::Day), Req::Labeled((5, 1, 2), Style::Night, LabelLang::Local), Req::Labeled((5, 1, 2), Style::Day, LabelLang::English), Req::Labeled((5, 1, 2), Style::Day, LabelLang::Auto)] {
             assert_eq!(Req::parse(r.line().trim_end_matches('\n')), Some(r));
         }
-        for junk in ["tile 2 4 0", "tile 25 0 0", "tile 1 0", "tile 1 0 0 0", "open ", "close x", "tile -1 0 0", "tile 1 0 0 dusk", "tile 1 0 0 day x", "tile 1 2 0 night"] {
+        for junk in ["tile 2 4 0", "tile 25 0 0", "tile 1 0", "tile 1 0 0 0", "open ", "close x", "tile -1 0 0", "tile 1 0 0 dusk", "tile 1 0 0 day x", "tile 1 2 0 night", "tile 1 0 0 local", "tile 1 0 0 day klingon", "tile 1 0 0 day local x"] {
             assert_eq!(Req::parse(junk), None, "{junk}");
         }
     }

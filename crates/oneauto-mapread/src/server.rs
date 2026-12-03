@@ -85,14 +85,24 @@ pub fn decode(b: &[u8], kind: Kind) -> Result<Vec<u8>> {
 pub const OVERZOOM: u8 = 6;
 
 /// A vector tile's bytes drawn as 256×256 RGB: tile z/x/y from data of zoom `data_z`.
-pub fn draw(b: &[u8], style: Style, (z, x, y): (u8, u32, u32), data_z: u8, lang: LabelLang) -> Result<Vec<u8>> {
+pub fn draw(b: &[u8], style: Style, at: (u8, u32, u32), data_z: u8) -> Result<Vec<u8>> {
+    draw_in(b, style, at, data_z, LabelLang::Auto)
+}
+
+/// `draw`, the labels' names chosen by `lang`.
+pub fn draw_in(b: &[u8], style: Style, (z, x, y): (u8, u32, u32), data_z: u8, lang: LabelLang) -> Result<Vec<u8>> {
     let tile = crate::mvt::decode(b).map_err(bad)?;
     Ok(crate::render::render_in(&tile, crate::style::palette(style), z, crate::render::View::child(z, x, y, data_z), lang))
 }
 
 /// Tile z/x/y from `a`: PNG, JPEG or WebP decoded as stored; a vector tile drawn in `style`, from its ancestor at the
 /// archive's deepest zoom when deeper than that (up to `OVERZOOM` levels).
-pub fn tile_rgb(a: &mut Archive, leaves: &mut Leaves, (z, x, y): (u8, u32, u32), style: Style, lang: LabelLang) -> Result<Option<Vec<u8>>> {
+pub fn tile_rgb(a: &mut Archive, leaves: &mut Leaves, at: (u8, u32, u32), style: Style) -> Result<Option<Vec<u8>>> {
+    tile_rgb_in(a, leaves, at, style, LabelLang::Auto)
+}
+
+/// `tile_rgb`, the labels' names chosen by `lang`.
+pub fn tile_rgb_in(a: &mut Archive, leaves: &mut Leaves, (z, x, y): (u8, u32, u32), style: Style, lang: LabelLang) -> Result<Option<Vec<u8>>> {
     if a.header.kind != Kind::Mvt {
         return a.tile(leaves, z, x, y)?.map(|b| decode(&b, a.header.kind)).transpose();
     }
@@ -101,7 +111,7 @@ pub fn tile_rgb(a: &mut Archive, leaves: &mut Leaves, (z, x, y): (u8, u32, u32),
         return Ok(None);
     }
     let (pz, px, py) = (z - dz, x >> dz, y >> dz);
-    a.tile(leaves, pz, px, py)?.map(|b| draw(&b, style, (z, x, y), pz, lang)).transpose()
+    a.tile(leaves, pz, px, py)?.map(|b| draw_in(&b, style, (z, x, y), pz, lang)).transpose()
 }
 
 /// One OneAuto link's state: the files it opened (the most detailed first), and their leaves.
@@ -140,7 +150,7 @@ impl Server {
         let mut i = 0;
         while i < self.maps.len() {
             let a = &mut self.maps[i];
-            match tile_rgb(a, &mut self.leaves, key, style, lang) {
+            match tile_rgb_in(a, &mut self.leaves, key, style, lang) {
                 Ok(Some(px)) => return Reply::Tile(Arc::new(px)),
                 Ok(None) => i += 1,
                 // The file is closed: a crafted or damaged one is not read again.

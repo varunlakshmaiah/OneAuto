@@ -233,6 +233,12 @@ pub(super) fn width(text: &str, px: f32) -> f32 {
     lay(text).map_or(0.0, |l| l.1 * px)
 }
 
+/// How many glyphs `text` shaped into (a test hook: a conjunct is one glyph for several characters).
+#[cfg(test)]
+pub(super) fn glyph_count(text: &str) -> usize {
+    lay(text).map_or(0, |l| l.0.len())
+}
+
 /// Glyph boxes already taken: x0, y0, x1, y1.
 #[derive(Default)]
 struct Taken(Vec<[f32; 4]>);

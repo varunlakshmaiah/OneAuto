@@ -231,7 +231,7 @@ pub fn vector_tile() -> Vec<u8> {
         4096,
         &[
             (1, &[("kind", "locality"), ("name", "Testville")], vec![vec![(2048, 1100)]]),
-            // A Kannada local name the font lacks, with the English one beside it.
+            // A Kannada local name (drawn shaped, in Noto Sans Kannada), with the English one beside it.
             (1, &[("kind", "locality"), ("kind_detail", "village"), ("name", "ಬೆಂಗಳೂರು"), ("name:en", "Bengaluru")], vec![vec![(700, 2000)]]),
         ],
     ));

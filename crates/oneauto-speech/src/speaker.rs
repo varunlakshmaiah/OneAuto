@@ -618,7 +618,7 @@ mod tests {
             assert!(c.render("en", "x").unwrap_err().contains("refused"));
             assert!(h.join().unwrap(), "not retried");
             // A request the helper would refuse is not sent at all.
-            assert!(c.render("xx", "x").is_err() && c.render("en", &"a".repeat(201)).is_err());
+            assert!(c.render("xx", "x").is_err() && c.render("en", &"a".repeat(proto::MAX_TEXT + 1)).is_err());
             let _ = std::fs::remove_dir_all(&d);
         }
     }
