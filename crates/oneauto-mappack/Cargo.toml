@@ -1,0 +1,30 @@
+[package]
+name = "oneauto-mappack"
+description = "OneAuto's map pack tool, for a computer (never in the image): list regions, fetch a region's vector tiles and OSM data, build, verify and install a map pack (docs/user/offline-maps.md)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# HOST ONLY. The image's build scripts name their packages one by one (tools/build-br-app.sh: -p oneauto -p ...), and this
+# one is not among them, so it is built by `cargo test --workspace` in CI and never installed (docs/dev/buildroot.md).
+#
+# flate2: PMTiles' directories and its metadata are gzip; already in the lock (oneauto-mapread uses it), so no new crate.
+# Everything else is std: SHA-256 and the PMTiles v3 reader and writer are written here (a few hundred lines, tested);
+# HTTP is the `curl` program every supported computer has (macOS, Linux, Windows 10+), behind a trait the tests fake.
+[dependencies]
+flate2 = "1"
+oneauto-navtypes = { path = "../oneauto-navtypes" }
+
+# After oneauto-route and oneauto-search are merged: add them here as optional dependencies and flip the feature on,
+#   oneauto-route = { path = "../oneauto-route", optional = true }
+#   oneauto-search = { path = "../oneauto-search", optional = true }
+#   with-route-search = ["dep:oneauto-route", "dep:oneauto-search"]   (and drop the empty line below)
+# `build` then writes route.oar and search.oas too (src/builders.rs).
+[features]
+with-route-search = []
+
+[[bin]]
+name = "oneauto-mappack"
+path = "src/main.rs"

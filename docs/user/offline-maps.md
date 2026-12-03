@@ -1,97 +1,161 @@
-# Offline maps: making a map file for your region
+# Offline maps: making a map pack for your region
 
-OneAuto's Map page works with no internet at all. It draws **raster map tiles** (pictures of the map, already
-drawn) from a **PMTiles** file: one file holding every tile of a region at several zoom levels. You make or download
-that file once, on another computer with internet, and copy it onto a USB drive or OneAuto's Internal storage.
+OneAuto's map works with no internet at all. The map data is never in OneAuto's image: you make or download the
+region you want once, on a computer with internet, and copy it onto OneAuto's Internal storage or a USB drive.
 
-Turn-by-turn navigation stays Android Auto's job. The Map page is a moving map: where you are, your track, saved
-places, and the aircraft, vessel and mesh-radio layers.
+Navigation inside Android Auto stays the phone's. The offline map, place search and routing (0.18.0) work with no
+phone and no data.
 
-## What OneAuto reads
+**Status:** the pack tool below is tried against Protomaps' live builds (a Bengaluru extract was fetched, built,
+verified and installed). Route and place data need the road-graph and place-index builders, which are not in the tool
+until `oneauto-route` and `oneauto-search` are merged (see "What the tool does today"). Nothing here has been run on
+a Pi or in a car, and the tool has been run on Linux only. The image side so far is the library that finds and checks
+packs (`oneauto-maps`, module `packs`); the Map page, routing and search are not yet wired to it, so steps 6 and the
+credit line below describe where this is going, not what a unit does today.
 
-- A file ending in `.pmtiles`, PMTiles version 3.
-- Raster tiles: PNG, JPEG or WebP, 256 px (512 px tiles also work, drawn at half their detail).
-- Its directories gzip-compressed or not compressed (gzip is what the `pmtiles` tool writes by default; brotli and
-  zstd are refused, with that reason on the page).
-- **Not** vector tiles. The free Protomaps basemaps and most "OpenMapTiles"/MapLibre downloads are vector tiles
-  (the page says "a vector map" and skips the file). They need a renderer on the Pi, which OneAuto does not have.
+## What a pack is
 
-## Where to put it
-
-Make a folder named `maps` at the top of a USB drive (or of Internal storage), and put the file in it:
+A pack is one folder inside a folder named `maps`:
 
 ```
-USB drive
-└── maps
-    ├── india-z0-11.pmtiles        the whole country, little detail
-    └── home-district-z12-16.pmtiles   close detail where you drive
+maps/bengaluru/manifest.json    what the pack is: name, area, source, checksums, credit
+maps/bengaluru/tiles.pmtiles    the map drawing: vector tiles (or raster picture tiles)
+maps/bengaluru/route.oar        the road network, for routing        (optional)
+maps/bengaluru/search.oas       the place names, for search          (optional)
 ```
 
-OneAuto opens every `.pmtiles` file in every `maps` folder (at most 16) each time the Map page opens. For each tile
-it uses the most detailed file that has it, and past a file's deepest zoom it enlarges that file's tiles. So a
-small country-wide file plus a detailed file for your own area is the best way to keep the size down.
+Only `tiles.pmtiles` is needed for a map. Routing needs `route.oar`, place search needs `search.oas`. You can keep
+several packs at once (a state and the city you live in, say): where they overlap OneAuto prefers the pack with the
+smaller area, then the newer one. A pack OneAuto can't use (wrong version, damaged manifest, a file missing) is shown
+with the reason and does not stop the others.
 
-**File size limit:** a drive formatted FAT32 cannot hold a file over 4 GB. Keep each file under 4 GB (split by
-area or by zoom, as above), or use a drive format OneAuto's storage helper mounts that has no such limit (to verify
-which formats it mounts besides FAT32).
+A loose file `maps/anything.pmtiles` (the older way) still works as a map with no routing or search.
 
-## How big a map is
+## Choosing a region
 
-Every zoom level has four times the tiles of the one before. Rough figures for India's land (about 3.3 million km²)
-with tiles of 10–30 KB each (estimates, not measured; sea tiles are all alike and PMTiles stores identical tiles once):
+`oneauto-mappack list-regions` prints the built-in list: every state and union territory of India, a dozen Indian
+cities, and some countries, each with a bounding box (west, south, east, north in degrees). For anything else use
+`--bbox W,S,E,N`, for instance read off from openstreetmap.org's Export page. A box is a rectangle and takes in some
+of the neighbours; that is intended.
 
-| Zoom | What you see | Tiles | Size |
-|---|---|---|---|
-| 0–8 | country, states, main roads | about 200 | a few MB |
-| 0–11 | districts, towns, highways | about 13,000 | 130–400 MB |
-| 12 | villages, main local roads | about 39,000 more | 0.4–1.2 GB more |
-| 13 | most roads | about 155,000 more | 1.5–4.5 GB more |
-| 14 | every road, streets in towns | about 620,000 more | 6–18 GB more |
+How big, roughly (zoom 0 to 15, vector tiles; the Bengaluru figure was measured, the others are estimates from it
+and from the size of the whole-world file, about 138 GB):
 
-So: the whole country to zoom 12, and zoom 13–16 only for the districts you drive in.
+| Region | Size of `tiles.pmtiles` |
+|---|---|
+| a city (Bengaluru, 60 x 55 km) | about 40 MB (measured: 39 MB) |
+| a small state or union territory | 50 to 300 MB |
+| a large state (Karnataka, Maharashtra) | 0.5 to 2 GB |
+| India | 3 to 8 GB |
 
-## Making a file (on another computer)
+Route and place files add to this: tens of MB for a city, up to a few hundred MB for a state (a guess; the builders
+are not measured yet). A USB drive formatted FAT32 can't hold a file of 4 GB or more: use a smaller region or format
+the drive exFAT or ext4 (the tool warns). To keep a country pack small, choose `--maxzoom 13` or 14.
 
-### The `pmtiles` command-line tool
+## What you need on the computer
 
-Protomaps' `pmtiles` tool (github.com/protomaps/go-pmtiles, a single program for Windows, macOS and Linux on its
-Releases page) converts and inspects PMTiles files:
+- The tool, built once: install Rust (rustup.rs), get OneAuto's source, then
+  `cargo build --release -p oneauto-mappack`. The program is `target/release/oneauto-mappack`
+  (`oneauto-mappack.exe` on Windows). It is never part of the image.
+- `curl`, which macOS, Linux and Windows 10 and later already have (the tool uses it for every download).
+- Free disk space: the map, plus the OpenStreetMap extract for routing and search (India's is about 2 GB, a country
+  or zone less; it is kept in a cache folder and reused for every later pack).
 
-```
-pmtiles convert region.mbtiles region.pmtiles     # MBTiles (a common raster tile file) to PMTiles
-pmtiles show region.pmtiles                       # check: tile type must be png, jpg or webp
-```
+## Step by step
 
-`pmtiles extract` cuts an area and zoom range out of a larger PMTiles file, also one on the web, without
-downloading all of it, e.g. `pmtiles extract <big file or URL> mine.pmtiles --bbox=<W,S,E,N> --maxzoom=14`
-(to verify: the exact flags with `pmtiles extract --help`).
+The commands are the same on macOS, Linux and Windows. On Windows use PowerShell, write paths as
+`C:\maps\work`, and run `.\oneauto-mappack.exe` instead of `oneauto-mappack`. (Windows has not been tried.)
 
-### Getting raster tiles of your region
+1. See the choices: `oneauto-mappack list-regions`
 
-1. **Render them yourself with QGIS** (free, qgis.org). Load the map data you want (for example OpenStreetMap data
-   for your state from Geofabrik's India extracts, download.geofabrik.de/asia/india.html, which QGIS opens as layers;
-   or your own GPS tracks and places), style it, then run Processing Toolbox › Raster tools › **Generate XYZ tiles
-   (MBTiles)** for your area and zoom range. Convert the result with `pmtiles convert`.
-2. **From a georeferenced image** you may use (a scanned Survey of India sheet, a satellite or drone image):
-   GDAL writes MBTiles: `gdal_translate -of MBTILES image.tif map.mbtiles`, then `gdaladdo -r average map.mbtiles 2 4 8 16`
-   for the smaller zoom levels, then `pmtiles convert`.
-3. **A ready-made raster PMTiles or MBTiles file** from a provider: check that its licence allows offline use in a
-   vehicle, and that it is raster (`pmtiles show`). To verify: which providers offer raster files for India.
+2. Fetch the region:
 
-**Do not bulk-download tiles from openstreetmap.org's own tile servers** (tile.openstreetmap.org) or from Google,
-Bing and similar: their terms forbid downloading tiles for offline use, and such tools get blocked.
+   ```
+   oneauto-mappack fetch --region Bengaluru --out work/bengaluru --accept-terms
+   ```
 
-## The attribution the map shows
+   `--accept-terms` says you have read the credit and licence terms below. The tool finds the newest daily map from
+   Protomaps (`https://build.protomaps.com/YYYYMMDD.pmtiles`, tried from yesterday back a week) and cuts your
+   region out of it with range requests: only your tiles are downloaded, not the 138 GB world. It then downloads the
+   OpenStreetMap extract to the cache folder (macOS `~/Library/Caches/oneauto-mappack`, Linux `~/.cache/oneauto-mappack`,
+   Windows `%LOCALAPPDATA%\oneauto-mappack`; change it with `--cache DIR`). A stopped download resumes when you run the
+   same command again. Useful options: `--maxzoom 14` (smaller), `--date 20261201` (a particular build),
+   `--tiles-only` (no OpenStreetMap download, so no routing or search), `--bbox W,S,E,N` instead of `--region`,
+   `--pbf-url URL` (use another OpenStreetMap extract). When it ends it prints the `build` command to run next.
 
-OpenStreetMap's data is free under the Open Database Licence, which requires the credit **"© OpenStreetMap
-contributors"** wherever the map is shown. OneAuto shows each file's own attribution text (from the file's
-metadata, its `attribution` field) along the map's foot; if a file has none, it shows "© OpenStreetMap
-contributors". When you make a file from other data (a Survey of India sheet, satellite images), put that source's
-required credit in the file's attribution (QGIS and GDAL keep MBTiles metadata; to verify that `pmtiles convert`
-carries the `attribution` field across).
+3. Build the pack:
 
-## Checking it on OneAuto
+   ```
+   oneauto-mappack build --tiles work/bengaluru/tiles.pmtiles --pbf ~/.cache/oneauto-mappack/india-latest.osm.pbf \
+       --out work/pack-bengaluru --id bengaluru --name "Bengaluru" --bbox 77.3,12.7,77.9,13.2
+   ```
 
-Open Apps › Map. With no file it shows a plain grid and says "No map file". A file it can't read is named with the
-reason (a vector map, an unsupported compression, cut short while copying). The map opens at your position when
-the GNSS receiver has a fix, else at the file's own centre.
+   This copies the tiles, builds the road graph and the place index, and writes `manifest.json` with a SHA-256 of every
+   file. The id is lowercase letters, digits, `-` and `_`.
+
+4. Check it: `oneauto-mappack verify work/pack-bengaluru` prints `ok` or what is wrong (a changed file, a wrong
+   checksum, a damaged PMTiles header, a file missing).
+
+5. Copy it to OneAuto's card or a USB drive:
+
+   ```
+   oneauto-mappack install --pack work/pack-bengaluru --to /Volumes/MUSIC/maps
+   ```
+
+   `--to` is the `maps` folder of the drive (made if missing): `/Volumes/NAME/maps` on macOS, `/media/you/NAME/maps` on
+   Linux, `E:\maps` on Windows. A progress bar shows the copy; afterwards the tool reads every file back and checks it
+   against the manifest. An older pack with the same id is replaced only with `--force`. Eject the drive properly
+   (macOS Eject, Windows "Safely remove", Linux `umount`) before pulling it out; an unfinished copy is the usual cause
+   of a pack that OneAuto lists as unusable.
+
+   For Internal storage, put the card's music partition in the computer (or use the usual way you copy music to
+   OneAuto) and give its `maps` folder as `--to`.
+
+6. Put the drive in OneAuto (or restart with the card). The map lists what it found; a pack it can't use is named with
+   the reason.
+
+## What the tool does today
+
+- `list-regions`, `fetch`, `build` (tiles), `verify`, `install` all work and are tested; `fetch` was run against the
+  live Protomaps and Geofabrik servers (tiles: yes, a Bengaluru extract; the large OpenStreetMap download: not run).
+- `build` makes `route.oar` and `search.oas` only when the tool was compiled with its `with-route-search` feature,
+  which is off until the two builder crates are merged and wired in (`crates/oneauto-mappack/src/builders.rs`, the
+  steps are in `Cargo.toml`). Without it `build` says so and writes a tiles-only pack. It never writes a half pack.
+- States and union territories of India have no OpenStreetMap download of their own on Geofabrik, only six large zones;
+  the tool uses the whole of India for them (about 2 GB, downloaded once). A region outside the table needs
+  `--pbf-url`, or an extract ordered from BBBike (https://extract.bbbike.org, free, needs an email address and takes
+  a while; download the `.osm.pbf` and pass it with `--pbf`). The Overpass API gives XML, not the PBF the builders need,
+  so it is not used.
+- The `pmtiles` command-line tool (github.com/protomaps/go-pmtiles) can also make a `tiles.pmtiles` (`pmtiles extract
+  URL OUT --bbox=W,S,E,N`); pass its output to `build --tiles`. The tool here does the same job itself and does not need it.
+- Raster maps: `build --tiles` takes a PNG-tile PMTiles file (made with QGIS or GDAL and `pmtiles convert`) as well; the
+  pack is then raster (`kind: png`).
+
+## Credit and licence
+
+The vector tiles come from Protomaps' public daily builds of OpenStreetMap data. Road and place data come from
+OpenStreetMap through Geofabrik. OpenStreetMap data is free under the Open Database Licence (ODbL) and requires the
+credit **"© OpenStreetMap contributors"** wherever the map is shown; OneAuto is to show each pack's attribution line on the
+map and in About while the pack is in use (design, not yet wired), and `build` writes "© OpenStreetMap contributors (ODbL); map tiles ©
+Protomaps". Keep that line if you edit a manifest. Protomaps' own terms (protomaps.com) and Geofabrik's apply to the
+downloads: do not run the tool in a loop against their servers, and do not republish packs without the credit.
+**Do not bulk-download tiles from tile.openstreetmap.org, Google or Bing:** their terms forbid it.
+
+## Borders on the map: your responsibility
+
+OpenStreetMap shows borders the way its contributors have mapped them, and the Protomaps basemap draws what is in
+that data. Some countries, **India among them**, have laws about how the country's borders and disputed territory
+may be shown on a map (including penalties for maps that show them differently from the official position). OneAuto
+does not edit, hide or add borders. **You are responsible for complying with the law that applies to you on how
+borders are displayed, in a pack you make, use or give to anyone else.** This has not been checked for you, and it
+needs checking (with the Survey of India's guidance and a lawyer) before packs are shared or the project's map is
+published or sold. The bounding boxes in `list-regions` are only rectangles to cut data with; they are not
+statements about any border, and the boxes for Jammu and Kashmir and Ladakh in particular are not authoritative.
+
+## If something goes wrong
+
+- `curl` not found: install it (Windows 10 and later, macOS and Linux have it).
+- "the source archive has no tiles in this region": the box is wrong (check west, south, east, north order and signs).
+- "has too many tiles": choose a smaller region or `--maxzoom 13`.
+- `verify` says a checksum differs: the file was damaged or changed; fetch or copy again.
+- OneAuto lists the pack as unusable: the reason is shown. Run `oneauto-mappack verify` on the copy on the drive.
