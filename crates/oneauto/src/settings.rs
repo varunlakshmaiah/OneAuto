@@ -154,6 +154,16 @@ pub struct Settings {
     pub media: MediaSettings,
     /// The `[speech]` table: offline spoken directions (crate::speech).
     pub speech: SpeechSettings,
+    /// The `[navigation]` table: offline guidance's options (crate::ui::navigate).
+    pub navigation: NavigationSettings,
+}
+
+/// The `[navigation]` table. `speed_alert`: say the posted limit (once) when the car goes over it (default off; the
+/// limit sign on the map is always shown while the map has a limit).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NavigationSettings {
+    pub speed_alert: bool,
 }
 
 /// The `[speech]` table. `voice`: the spoken directions on or off (nothing starts before the first prompt either way);
@@ -576,6 +586,7 @@ impl Default for Settings {
             units: Default::default(),
             media: Default::default(),
             speech: Default::default(),
+            navigation: Default::default(),
             performance: "off".into(),
         }
     }
@@ -768,6 +779,11 @@ pub fn load(path: &Path) -> Settings {
         }
         Some(Err(e)) => log::warn!("settings: speech: {}; using its defaults", e.message().lines().next().unwrap_or_default()),
     }
+    match table.get("navigation").cloned().map(toml::Value::try_into::<NavigationSettings>) {
+        None => {}
+        Some(Ok(n)) => s.navigation = n,
+        Some(Err(e)) => log::warn!("settings: navigation: {}; using its defaults", e.message().lines().next().unwrap_or_default()),
+    }
     // vehnet: the [can] table, as drive's.
     match table.get("can").cloned().map(toml::Value::try_into::<crate::vehicle::can::CanSettings>) {
         None => {}
@@ -862,6 +878,7 @@ pub enum SettingChange {
     CallCleanup(bool),
     /// Spoken directions on or off, and their level in steps of percent.
     SpeechVoice(bool),
+    SpeedAlert(bool),
     SpeechVolumeStep(i32),
     /// N-2: the Software update page's "Check when online".
     UpdateCheckOnline(bool),
@@ -1032,6 +1049,7 @@ impl SettingsHub {
             SettingChange::WifiInternet(on) => self.set(|s| s.wifi_internet = on),
             SettingChange::CallCleanup(on) => self.set(|s| s.call_cleanup = on),
             SettingChange::SpeechVoice(on) => self.set(|s| s.speech.voice = on),
+            SettingChange::SpeedAlert(on) => self.set(|s| s.navigation.speed_alert = on),
             SettingChange::SpeechVolumeStep(by) => self.set(|s| s.speech.volume = step(s.speech.volume, by, SPEECH_VOLUME)),
             SettingChange::VehicleConnectAtStart(on) => self.set(|s| s.vehicle_connect_at_start = on),
             SettingChange::Country(c) if valid_country(&c) => self.set(|s| s.wifi_country = c),

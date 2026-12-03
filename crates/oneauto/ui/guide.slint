@@ -119,7 +119,7 @@ export component GuideBanner inherits Panel {
         y: root.pad + root.tile * 0.68;
         width: root.rw;
         height: root.tile * 0.3;
-        text: Live.nav-current != "" ? "on " + Live.nav-current : Live.nav-destination != "" ? "to " + Live.nav-destination : "";
+        text: Live.nav-stop != "" ? Live.nav-stop + " · " + Live.nav-destination : Live.nav-current != "" ? "on " + Live.nav-current : Live.nav-destination != "" ? "to " + Live.nav-destination : "";
         color: root.sub;
         font-size: Theme.t-s;
         overflow: elide;
@@ -145,11 +145,18 @@ export component RouteCard inherits Panel {
     in property <string> problem;
     in property <bool> link;
     in property <bool> can-start;
+    // Add stop is offered (the route is there and fewer than five stops); Stops (the list) with more than one.
+    in property <bool> can-add;
+    in property <bool> has-stops;
     in property <ButtonId> focus-id;
     callback clicked(ButtonId);
     property <length> g: Theme.gap;
     property <length> t: Theme.tap;
     property <color> ink: Theme.text;
+    // The preview's keys in a row: Start, Add stop, Stops, Cancel, Maps settings.
+    property <length> add-x: root.g + (root.mode == 2 && root.can-start ? root.t * 2.6 + root.g : 0px);
+    property <length> stops-x: root.add-x + (root.can-add ? root.t * 2.4 + root.g : 0px);
+    property <length> cancel-x: root.stops-x + (root.has-stops ? root.t * 2.2 + root.g : 0px);
     height: root.t * 2.3 + root.g * 2;
     // Panel on every core: its Start key is the accent, which a Mosaic accent tile would hide.
     fill: Theme.panel;
@@ -191,8 +198,26 @@ export component RouteCard inherits Panel {
         focused: root.focus-id == ButtonId.nav-start;
         clicked => { root.clicked(ButtonId.nav-start); }
     }
+    if root.mode == 2 && root.can-add: Btn {
+        x: root.add-x;
+        y: root.by;
+        width: root.t * 2.4;
+        height: root.t;
+        label: "Add stop";
+        focused: root.focus-id == ButtonId.nav-add;
+        clicked => { root.clicked(ButtonId.nav-add); }
+    }
+    if root.mode == 2 && root.has-stops: Btn {
+        x: root.stops-x;
+        y: root.by;
+        width: root.t * 2.2;
+        height: root.t;
+        label: "Stops";
+        focused: root.focus-id == ButtonId.nav-stops;
+        clicked => { root.clicked(ButtonId.nav-stops); }
+    }
     if root.mode == 1 || root.mode == 2: Btn {
-        x: root.g * 2 + (root.mode == 2 && root.can-start ? root.t * 2.6 : 0px);
+        x: root.cancel-x;
         y: root.by;
         width: root.t * 2;
         height: root.t;
@@ -201,7 +226,7 @@ export component RouteCard inherits Panel {
         clicked => { root.clicked(ButtonId.nav-cancel); }
     }
     if root.mode == 2 && root.link: Btn {
-        x: root.g * 3 + (root.can-start ? root.t * 2.6 : 0px) + root.t * 2;
+        x: root.cancel-x + root.t * 2 + root.g;
         y: root.by;
         width: root.t * 3.4;
         height: root.t;
@@ -273,5 +298,32 @@ export component NavStrip inherits Panel {
     }
     TouchArea {
         clicked => { root.clicked(); }
+    }
+}
+
+// The posted speed limit as a round sign: a white face in a red ring, the number in the user's speed unit (the sign
+// carries no unit, as on the road). Over the limit the face takes the warning colour, in a heavier ring. Race rings it
+// thicker; the sign is round in every core.
+export component LimitSign inherits Rectangle {
+    in property <string> limit;
+    in property <bool> over;
+    property <length> ring: (Theme.core == 1 ? 9px : 7px) * Theme.u * (root.over ? 1.4 : 1);
+    width: Theme.tap * 1.2;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: root.over ? Theme.warn : #FFFFFF;
+    border-width: root.ring;
+    border-color: root.over ? Theme.bad : #D0201C;
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.limit;
+        // Dark digits on white or a bright warning face; white on a dark one (Daylight's).
+        color: root.over && Theme.light ? #FFFFFF : #101010;
+        font-family: Theme.data-font;
+        font-weight: 700;
+        font-size: root.width * (root.limit.character-count > 2 ? 0.33 : 0.42);
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
 }

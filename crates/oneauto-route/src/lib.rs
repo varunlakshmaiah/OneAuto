@@ -14,11 +14,11 @@
 //! forbidden transition (turn restriction) is simply no arc. Turn restrictions and turn costs are therefore exact
 //! without any special query logic. Weights are centiseconds (u32).
 //!
-//! # The file (version 1, little-endian, no alignment needed)
+//! # The file (version 2; version 1 files, without limits, still open, little-endian, no alignment needed)
 //!
 //! ```text
 //! header, 96 bytes
-//!    0  magic "ONEAUTOR"                  8  version u32 = 1          12  flags u32 (bit 0 left-hand traffic)
+//!    0  magic "ONEAUTOR"                  8  version u32 = 2          12  flags u32 (bit 0 left-hand traffic)
 //!   16  bbox west, south, east, north as i32 in 1e-7 degrees          32  n_nodes u32      36  n_segs u32
 //!   40  grid cols u32   44 grid rows u32  48 grid cell u32 (1e-7 deg) 52  n_sections u32
 //!   56  file length u64                  88  FNV-1a 64 of bytes 0..88
@@ -33,7 +33,7 @@
 //!                   (into GEOM; the segment's points end where the next segment's begin), speed km/h u8, class u8
 //!                   (0 motorway, 1 trunk, 2 primary, 3 secondary, 4 tertiary, 5 unclassified, 6 residential,
 //!                   7 service, 8 living street), flags u8 (1 a->b drivable, 2 b->a, 4 roundabout, 8 toll,
-//!                   16 slip road, 32 bridge), 0
+//!                   16 slip road, 32 bridge), posted limit km/h u8 (0 none; v1: always 0)
 //!    6 GEOM         shape points between a and b, (lat i32, lon i32) each
 //!    7 NAME_OFF     (names+1) x u32; name 0 is empty ("no name"); ends at the length of NAME_BYTES
 //!    8 NAME_BYTES   UTF-8, each distinct street name once
@@ -69,9 +69,11 @@
 mod format;
 mod query;
 mod reader;
+mod stitch;
 
 pub use reader::{ByteSource, FileSource, Graph, Snap, MAX_SNAP_M};
-pub use format::{fnv64, FNV_START, HEADER_LEN, VERSION};
+pub use format::{fnv64, FNV_START, HEADER_LEN, MIN_VERSION, VERSION};
+pub use stitch::{join_routes, route_chain};
 
 #[cfg(feature = "build")]
 mod ch;

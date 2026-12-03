@@ -36,7 +36,9 @@ export enum Screen { splash, home, settings, diagnostics, projection, media, bro
     // Settings › Connections › Maps: the installed map packs and their check.
     maps,
     // Offline navigation: the search page (opened from the Map page).
-    nav-search }
+    nav-search,
+    // Offline navigation: the route's stops (the list with Remove, Add stop).
+    nav-stops }
 
 // R114: how a page sits in the shell (ui::page_kind). normal: the status bar above it and the bottom bar under it;
 // tall: no bottom bar (Apps, Settings); map: the rail collapses to its icons and the page takes the rest of the
@@ -136,6 +138,8 @@ export enum ButtonId { none, android-auto, settings, diagnostics, back, display-
     // Offline navigation: the Map page's Navigate key; the search page's category chips; the route preview's Start and
     // Cancel; guidance's Stop; the arrival's Done; the link to Settings > Maps; a saved place's Go to.
     nav-go, nav-fuel, nav-charging, nav-parking, nav-food, nav-hospital, nav-atm, nav-start, nav-cancel, nav-stop, nav-done, nav-maps, nav-here,
+    // Several stops: the preview's Add stop and Stops, a stop's Remove, guidance's Skip stop; Settings' speed limit alert.
+    nav-add, nav-stops, nav-skip, nav-rm0, nav-rm1, nav-rm2, nav-rm3, nav-rm4, speed-alert,
     unit-preset, unit-speed, unit-distance, unit-temperature, unit-pressure, unit-economy, unit-time, unit-date, unit-altitude, unit-coords, hdmi-off, performance, call-cleanup, power-button, speech-voice, speech-volume }
 
 // w1-dsp: a slider of the DSP pages: its caption ("1k", "Level"), its value as shown ("+3.0 dB"), where the value

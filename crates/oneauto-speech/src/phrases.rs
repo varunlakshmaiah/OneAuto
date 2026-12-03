@@ -39,6 +39,10 @@ pub trait Language: Sync {
     /// "Turn left onto MG Road".
     fn now(&self, turn: Turn, street: Option<&str>) -> String;
     fn recalculating(&self) -> String;
+    /// An intermediate stop of a multi-stop route was reached.
+    fn stop_reached(&self) -> String;
+    /// Over the posted limit (km/h), only said when the driver turned the alert on.
+    fn speeding(&self, limit_kmh: u16) -> String;
 }
 
 /// The language for a tag ("en", "en-US"), if there is one.
@@ -125,6 +129,14 @@ impl Language for English {
     fn recalculating(&self) -> String {
         "Recalculating".into()
     }
+
+    fn stop_reached(&self) -> String {
+        "Stop reached".into()
+    }
+
+    fn speeding(&self, limit_kmh: u16) -> String {
+        format!("Speed limit {limit_kmh}")
+    }
 }
 
 /// "500 metres", "1.5 kilometres", "300 feet", "half a mile": rounded the way a driver wants to hear it. Metric: to 10 m
@@ -189,6 +201,14 @@ pub fn for_maneuver(lang: &dyn Language, m: &Maneuver, to_m: f64, speed_mps: f64
 
 pub fn recalculating(lang: &dyn Language) -> Spoken {
     Spoken { key: "recalculating".into(), text: lang.recalculating(), stage: Stage::Now }
+}
+
+pub fn stop_reached(lang: &dyn Language) -> Spoken {
+    Spoken { key: "stop-reached".into(), text: lang.stop_reached(), stage: Stage::Now }
+}
+
+pub fn speeding(lang: &dyn Language, limit_kmh: u16) -> Spoken {
+    Spoken { key: "speeding".into(), text: lang.speeding(limit_kmh), stage: Stage::Now }
 }
 
 #[cfg(test)]
@@ -262,6 +282,8 @@ mod tests {
         assert_eq!(say(Turn::Left, Some("MG Road"), 90.0, 5.0, Units::Imperial).as_deref(), Some("In 300 feet, turn left onto MG Road"));
         assert_eq!(say(Turn::Right, None, 2000.0, 14.0, Units::Metric), None, "too far to say anything");
         assert_eq!(recalculating(e).text, "Recalculating");
+        assert_eq!(stop_reached(e).text, "Stop reached");
+        assert_eq!(speeding(e, 50).text, "Speed limit 50");
         assert_eq!(for_lang("en-US").unwrap().tag(), "en");
         assert!(for_lang("hi").is_none(), "no Hindi phrases yet");
     }

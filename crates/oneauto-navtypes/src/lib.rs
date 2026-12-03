@@ -44,6 +44,12 @@ impl Bbox {
     pub fn contains(&self, p: LatLon) -> bool {
         p.lat >= self.south && p.lat <= self.north && p.lon >= self.west && p.lon <= self.east
     }
+
+    /// The box both share, if it has an area (boxes that only touch share none).
+    pub fn overlap(&self, o: &Bbox) -> Option<Bbox> {
+        let b = Bbox { west: self.west.max(o.west), south: self.south.max(o.south), east: self.east.min(o.east), north: self.north.min(o.north) };
+        (b.west < b.east && b.south < b.north).then_some(b)
+    }
 }
 
 /// What to do at a point of the route.
@@ -75,12 +81,28 @@ pub struct Maneuver {
     pub street: Option<String>,
 }
 
+/// The posted speed limit from route point `at` on, until the next span; `None` where none is posted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LimitSpan {
+    pub at: usize,
+    pub kmh: Option<u16>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Route {
     pub points: Vec<LatLon>,
     pub length_m: f64,
     pub time_s: f64,
     pub maneuvers: Vec<Maneuver>,
+    /// Posted limits along the route, sorted by `at`, consecutive spans differ; empty when the map has none.
+    pub limits: Vec<LimitSpan>,
+}
+
+impl Route {
+    /// The posted limit at route point `idx`.
+    pub fn limit_at(&self, idx: usize) -> Option<u16> {
+        self.limits.iter().rev().find(|s| s.at <= idx).and_then(|s| s.kmh)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,6 +113,9 @@ pub enum RouteError {
     NoRoadNear,
     /// No connected route between them.
     NoRoute,
+    /// The ends lie in different map packs and no road crosses from one to the other (the packs do not overlap, or the
+    /// road is in only one of them).
+    PacksDoNotConnect,
 }
 
 #[cfg(test)]

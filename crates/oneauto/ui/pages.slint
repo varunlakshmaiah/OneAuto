@@ -243,7 +243,7 @@ export component HomePage inherits Rectangle {
             vertical-alignment: center;
         }
         // The way on: a pill under the text (the whole card is the target).
-        if !Live.nav-active: Rectangle {
+        if !Live.nav-active && !Live.nav-offline: Rectangle {
             x: root.p;
             y: parent.height - self.height - root.p;
             width: root.nearby != "" && !root.phone ? parent.width - root.p * 2 : min(parent.width - root.p * 2, 230px * Theme.u);
@@ -276,7 +276,7 @@ export component HomePage inherits Rectangle {
             y: root.p + 152px * Theme.u;
             width: parent.width - root.p * 2;
             height: parent.height - self.y - root.p - 48px * Theme.u;
-            text: root.phone ? "Start a route on Android Auto, and the next turn shows here."
+            text: root.phone ? (Live.nav-offline ? "Navigate on the offline maps, or start a route on Android Auto: the next turn shows here." : "Start a route on Android Auto, and the next turn shows here.")
                 : root.cert-mismatch ? "Certificate and key don't match. Copy the headunit.key made with headunit.crt to the card's boot partition."
                 : root.cert-missing ? "No Android Auto certificate. Copy headunit.crt and headunit.key to the card's boot partition."
                 : root.nearby != "" ? root.nearby-line
@@ -288,6 +288,18 @@ export component HomePage inherits Rectangle {
             overflow: elide;
             vertical-alignment: top;
         }
+    }
+
+    // Offline maps installed: Navigate on the idle card (a sibling after the card, which would take the touch).
+    if !Live.nav-active && Live.nav-offline: Btn {
+        x: root.p;
+        y: root.height - self.height - root.p;
+        width: Theme.tap * 2.4;
+        height: Theme.tap;
+        label: "Navigate";
+        primary: true;
+        focused: root.focused == ButtonId.nav-go;
+        clicked => { root.clicked(ButtonId.nav-go); }
     }
 
     // What is playing: the local player first, then Android Auto's; the tile opens Now Playing or Media (R163).

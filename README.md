@@ -214,6 +214,8 @@ Planned work, roughly in order. Nothing here is built yet unless marked; contrib
 
 **Navigation and maps**
 - [x] Offline turn-by-turn navigation: place search, routing, spoken directions, rerouting (0.18.0: software-complete, tested on the simulator only, not yet on real roads)
+- [x] Several stops (up to five), speed-limit sign with an optional spoken alert, names on the map, and a Navigate key on Home (0.19.0: simulator and unit tests only)
+- [x] Routes across neighbouring map packs, and a pack check that does not hold up routing (0.19.0: packs built with `--margin` overlap and a route joins them; tested on synthetic grids only)
 - [x] Vector map tiles (0.18.0: drawn from vector PMTiles, day and night; not yet seen on a Pi)
 
 **Radio**
