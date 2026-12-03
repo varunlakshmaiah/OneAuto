@@ -3382,6 +3382,8 @@ impl Ui {
             let (saved, dir) = (v.map.places().clone(), v.map.data());
             v.guide.search.open(saved, dir);
             v.nav_seen = None;
+            drop(v);
+            self.nav_sync();
         }
         if changed && s == Screen::Map {
             let mut v = self.view.borrow_mut();
@@ -6221,5 +6223,211 @@ mod seam_tests {
         ui.msgs = None;
         ui.set_screen(Screen::Messages);
         assert_eq!(ui.msgs.as_ref().unwrap().share, oneauto_mesh::app::Share::Periodic, "a new page starts from the store");
+    }
+}
+
+/// Offline navigation in the UI: the guide's state on the Map page's properties, Home's turn card and the Search page;
+/// Android Auto's guidance outranking ours; the voice's settings.
+#[cfg(test)]
+mod nav_tests {
+    use super::*;
+    use crate::nav::{LatLon, Nav};
+    use std::sync::Mutex;
+
+    const FIX: map::Fix = map::Fix { lat: 12.9716, lon: 77.5946, heading: Some(0.0), kph: Some(0.0), acc_m: 5.0, stale: false };
+
+    #[derive(Default)]
+    struct Rec(Mutex<Vec<String>>);
+    impl navigate::Speak for Rec {
+        fn maneuver(&self, m: &crate::nav::Maneuver, to_m: f64, _: f64) {
+            self.0.lock().unwrap().push(format!("{:?} {to_m:.0}", m.turn));
+        }
+        fn recalculating(&self) {}
+        fn arrived(&self) {
+            self.0.lock().unwrap().push("arrived".into());
+        }
+        fn cancel(&self) {}
+        fn apply(&self, s: &Settings) {
+            self.0.lock().unwrap().push(format!("voice {} {}", s.speech.voice, s.speech.volume));
+        }
+    }
+
+    fn ui(demo: bool) -> Ui {
+        let mut ui = Ui::new(800, 480);
+        ui.load_shell(false);
+        let mut s = Settings::default();
+        s.drive.demo = demo;
+        ui.set_settings(&s, false);
+        ui.set_nav(Nav::demo());
+        let dir = std::env::temp_dir().join(format!("oneauto-navui-{}-{demo}", std::process::id()));
+        let _ = std::fs::create_dir_all(dir.join("data"));
+        ui.set_map_dirs(dir.clone(), dir.join("data"));
+        ui.set_map_reader(Arc::new(|| Err(std::io::Error::other("no map reader in this test"))));
+        ui
+    }
+
+    /// Steps the guide with `fix` until `done`, a second of clock a step.
+    fn pump(ui: &mut Ui, t0: Instant, from: u64, fix: Option<map::Fix>, done: impl Fn(&Ui) -> bool) -> u64 {
+        for s in from..from + 600 {
+            ui.set_map_fix_at(fix, t0 + Duration::from_secs(s));
+            if done(ui) {
+                return s;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        panic!("never settled: {:?}", ui.guide().phase());
+    }
+
+    fn data(ui: &Ui) -> (i32, String, String, bool) {
+        let d = ui.app.global::<app::MapData>();
+        (d.get_nav_mode(), d.get_nav_title().into(), d.get_nav_problem().into(), d.get_nav_link())
+    }
+
+    fn live(ui: &Ui) -> (bool, bool, String, String) {
+        let l = ui.app.global::<Live>();
+        (l.get_nav_active(), l.get_nav_own(), l.get_nav_distance().into(), l.get_nav_destination().into())
+    }
+
+    /// Search to arrival through the buttons: the Search page's chip and row, the preview, Start, the demo car along
+    /// the route (on a page that is not the map, too), the arrival and Done.
+    #[test]
+    fn the_flow_through_the_pages_and_their_properties() {
+        let mut ui = ui(true);
+        let t0 = Instant::now();
+        let say = Arc::new(Rec::default());
+        ui.set_speaker(say.clone());
+        ui.set_map_fix_at(Some(FIX), t0);
+        // The Map page's Navigate key opens the Search page: saved places (none here) and the chips.
+        ui.set_screen(Screen::Map);
+        assert!(ui.focus_map().iter().any(|s| s.0 == "NavGo"));
+        ui.press(ButtonId::NavGo);
+        assert_eq!(ui.take_actions(), [UiAction::OpenNavSearch]);
+        ui.set_screen(Screen::NavSearch);
+        assert_eq!(ui.app.get_nav_rows().row_count(), 0);
+        assert!(ui.app.get_nav_empty().contains("No saved or recent places"));
+        ui.press(ButtonId::NavFuel);
+        assert_eq!(ui.field_text(), "fuel", "the field shows the search");
+        pump(&mut ui, t0, 1, Some(FIX), |u| u.app.get_nav_rows().row_count() == 1);
+        let row = ui.app.get_nav_rows().row_data(0).unwrap();
+        assert_eq!(row.text, "Demo Fuel Station");
+        assert!(row.note.starts_with("Fuel · Demo city · "), "{}", row.note);
+        assert!(ui.app.get_nav_chips().row_data(0).unwrap() && !ui.app.get_nav_chips().row_data(1).unwrap());
+        // The row opens the Map page, asking for its route; the preview shows it.
+        ui.press_row(0);
+        assert_eq!(ui.take_actions(), [UiAction::OpenMap]);
+        ui.set_screen(Screen::Map);
+        assert_eq!(data(&ui).0, 1, "finding a route");
+        let s = pump(&mut ui, t0, 10, Some(FIX), |u| u.guide().phase() == navigate::Phase::Preview);
+        let d = ui.app.global::<app::MapData>();
+        assert_eq!((d.get_nav_mode(), d.get_nav_title().to_string(), d.get_nav_can_start()), (2, "Demo Fuel Station".into(), true));
+        assert!(d.get_nav_summary().contains(" km · ") && d.get_nav_summary().contains(" min"), "{}", d.get_nav_summary());
+        assert!(!live(&ui).0, "no turn card before Start");
+        assert!(ui.focus_map().iter().any(|s| s.0 == "NavStart") && ui.focus_map().iter().any(|s| s.0 == "NavCancel"));
+        // Start: guidance; Home's card has our turn; the car (the demo's) follows the route while the user is on Media.
+        ui.press(ButtonId::NavStart);
+        assert_eq!(ui.guide().phase(), navigate::Phase::Guiding);
+        ui.set_screen(Screen::Media);
+        let s = pump(&mut ui, t0, s + 1, Some(FIX), |u| live(u).0);
+        let (active, own, dist, dest) = live(&ui);
+        assert!(active && own && dist.ends_with(" m") && dest == "Demo Fuel Station", "{:?}", live(&ui));
+        assert_eq!(data(&ui).0, 3);
+        ui.set_screen(Screen::Map);
+        assert_eq!(ui.focus_map().iter().filter(|s| s.0 == "NavStop").count(), 1, "End is on the banner");
+        pump(&mut ui, t0, s + 1, Some(FIX), |u| u.guide().phase() == navigate::Phase::Arrived);
+        assert_eq!(data(&ui).0, 4);
+        assert!(say.0.lock().unwrap().iter().any(|m| m.starts_with("Right") || m.starts_with("Left")), "the turn was spoken: {:?}", say.0.lock().unwrap());
+        assert_eq!(say.0.lock().unwrap().iter().filter(|m| *m == "arrived").count(), 1);
+        assert!(!live(&ui).0, "arrived: the turn card is gone");
+        ui.press(ButtonId::NavDone);
+        assert_eq!((data(&ui).0, ui.guide().phase()), (0, navigate::Phase::Idle));
+    }
+
+    #[test]
+    fn route_problems_show_with_a_link_to_maps_and_no_fix_explains() {
+        let mut ui = ui(false);
+        let t0 = Instant::now();
+        ui.set_screen(Screen::Map);
+        // No position yet.
+        ui.view.borrow_mut().guide.choose(navigate::Dest { name: "Cafe".into(), pos: LatLon::new(12.98, 77.6) });
+        ui.set_map_fix_at(None, t0);
+        let d = data(&ui);
+        assert_eq!((d.0, d.2.contains("No position yet"), d.3), (2, true, false));
+        assert!(!ui.focus_map().iter().any(|s| s.0 == "NavStart"), "nothing to start");
+        ui.press(ButtonId::NavCancel);
+        // A destination no pack covers.
+        ui.set_map_fix_at(Some(FIX), t0 + Duration::from_secs(1));
+        ui.view.borrow_mut().guide.choose(navigate::Dest { name: "Far away".into(), pos: LatLon::new(40.0, 10.0) });
+        pump(&mut ui, t0, 2, Some(FIX), |u| u.guide().phase() == navigate::Phase::Preview);
+        let d = data(&ui);
+        assert_eq!((d.0, d.1.as_str(), d.2.starts_with("No installed map covers this area"), d.3), (2, "Far away", true, true));
+        assert!(ui.focus_map().iter().any(|s| s.0 == "NavMaps"), "the link to Settings > Maps");
+        ui.press(ButtonId::NavMaps);
+        assert_eq!(ui.take_actions(), [UiAction::OpenMaps]);
+    }
+
+    #[test]
+    fn android_autos_guidance_outranks_ours_and_ours_comes_back() {
+        use aa_channels::{CurrentPosition, RouteState};
+        let mut ui = ui(true);
+        let t0 = Instant::now();
+        let say = Arc::new(Rec::default());
+        ui.set_speaker(say.clone());
+        ui.set_map_fix_at(Some(FIX), t0);
+        ui.view.borrow_mut().guide.choose(navigate::Dest { name: "Demo Cafe".into(), pos: LatLon::new(12.9756, 77.6006) });
+        pump(&mut ui, t0, 1, Some(FIX), |u| u.guide().phase() == navigate::Phase::Preview);
+        ui.press(ButtonId::NavStart);
+        let s = pump(&mut ui, t0, 5, Some(FIX), |u| live(u).1);
+        // The phone starts guiding: its turn card, none of ours on the map, nothing said.
+        let state = RouteState { maneuver: Some(8), road: Some("MG Road".into()), destination: Some("Home".into()), ..Default::default() };
+        let position = CurrentPosition { distance_m: Some(320), ..Default::default() };
+        ui.set_metadata(&NavUpdate { status: Some(1), state: Some(state), position: Some(position), ..Default::default() }, &MediaUpdate::default());
+        assert_eq!((live(&ui).1, live(&ui).3.as_str()), (false, "Home"));
+        ui.set_map_fix_at(Some(FIX), t0 + Duration::from_secs(s + 1));
+        assert_eq!(data(&ui).0, 0, "nothing of ours on the map");
+        let before = say.0.lock().unwrap().len();
+        for k in 2..8 {
+            ui.set_map_fix_at(Some(FIX), t0 + Duration::from_secs(s + k));
+        }
+        assert_eq!(say.0.lock().unwrap().len(), before, "nothing said while the phone guides");
+        // The phone stops: ours is shown again, still on its route.
+        ui.set_metadata(&NavUpdate { status: Some(0), ..Default::default() }, &MediaUpdate::default());
+        ui.set_map_fix_at(Some(FIX), t0 + Duration::from_secs(s + 9));
+        assert_eq!((live(&ui).1, data(&ui).0), (true, 3));
+    }
+
+    #[test]
+    fn the_voice_follows_the_settings() {
+        let mut ui = ui(false);
+        let say = Arc::new(Rec::default());
+        ui.set_speaker(say.clone());
+        let mut s = Settings::default();
+        s.speech.voice = false;
+        s.speech.volume = 40;
+        ui.set_settings(&s, false);
+        let log = say.0.lock().unwrap().clone();
+        assert_eq!(log.last().map(String::as_str), Some("voice false 40"), "{log:?}");
+    }
+
+    /// The strip over the status bar's row on pages that have no turn card of their own, only while ours guides.
+    #[test]
+    fn the_strip_shows_on_other_pages_while_guiding() {
+        let (w, h) = (800u32, 480u32);
+        let mut ui = ui(true);
+        let t0 = Instant::now();
+        ui.set_map_fix_at(Some(FIX), t0);
+        ui.view.borrow_mut().guide.choose(navigate::Dest { name: "Demo Cafe".into(), pos: LatLon::new(12.9756, 77.6006) });
+        pump(&mut ui, t0, 1, Some(FIX), |u| u.guide().phase() == navigate::Phase::Preview);
+        ui.set_screen(Screen::Media);
+        let mut before = vec![0u8; (w * h * 4) as usize];
+        ui.redraw();
+        ui.render_into(&mut before);
+        ui.press(ButtonId::NavStart);
+        pump(&mut ui, t0, 5, Some(FIX), |u| live(u).0);
+        let mut after = vec![0u8; (w * h * 4) as usize];
+        ui.redraw();
+        ui.render_into(&mut after);
+        let row = |b: &[u8]| b[(8 * w * 4) as usize..((8 + 40) * w * 4) as usize].to_vec();
+        assert_ne!(row(&before), row(&after), "the strip is drawn over the status bar's row");
+        assert!(ui.app.global::<Live>().get_nav_own());
     }
 }
