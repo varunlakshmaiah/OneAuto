@@ -163,3 +163,20 @@ is refused with a reason). Nothing here changes raster maps: PNG, JPEG and WebP 
 - **Phrases (`phrases.rs`):** a `Language` impl per language (English first); `Prepare` within about 40 s of the manoeuvre
   (300 m to 1.2 km), `Now` within about 4 s (at least 40 m); distances rounded for the ear in metres and kilometres or
   feet and miles.
+
+## 8. The navigation helper (`oneauto-navd`, wave 2a)
+
+- **Process:** uid `navd` (1017) with primary group `oneauto`: the media volumes are mounted read-only for owner `maps`, group
+  `oneauto`, modes 0640/0750, so group access is how it reads packs (the map reader is the owner). `/run/oneauto-navd`
+  `navd:oneauto 0750`, started by root on request byte `q` at the first request. Order: bind the socket, set the limits
+  (512 MiB, no file written, 64 descriptors, no core), install the filters (no socket may be created, so no network and no
+  connection to another helper; no exec, clone, file made or changed), then one connection and one request at a time,
+  10 s watchdog (SIGALRM), re-armed for each megabyte a Check reads.
+- **Protocol (`proto.rs`):** frames `[kind u8][len u32][payload]`, requests at most 4 KiB, replies at most 4 MiB; Packs,
+  Search{text<=100 bytes, near, limit<=50}, Route{from, to, via<=8}, Snap{pos, heading}, Check{pack id}. Replies: Packs, Hits,
+  Route, Snap, Progress (Check, not final), Checked, Error{kind, msg} (NoPack, NoRouteFile, NoSearchFiles, NoRoadNear,
+  NoRoute, Damaged, UnknownPack, Refused). Counts are checked against the bytes left before anything is allocated.
+- **Which pack answers:** packs are scanned for every request; a route or snap uses the first usable pack (smaller area first)
+  whose box covers every point and that has `route.oar`; a search asks every `search.oas`, those covering `near` first, same
+  place in two packs once. Road graphs and indexes are opened at first use and kept until the file changes.
+- **Client:** `oneauto::nav::Nav` (API in the header of `crates/oneauto-navd/src/client.rs`), `Nav::demo()` simulated city.
