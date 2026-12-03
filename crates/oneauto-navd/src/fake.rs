@@ -131,7 +131,7 @@ impl Fake {
             let distance_m = corners.get(i + 1).map_or(0.0, |n| corners[i].distance_m(*n));
             maneuvers.push(Maneuver { turn, at: idx, distance_m, street: (i > 0 || turn == Turn::Depart).then(|| STREET.to_string()) });
         }
-        Ok(Route { points, length_m, time_s: length_m / SPEED_MPS, maneuvers })
+        Ok(Route { points, length_m, time_s: length_m / SPEED_MPS, maneuvers, limits: vec![] })
     }
 }
 

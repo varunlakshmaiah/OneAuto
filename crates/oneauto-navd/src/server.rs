@@ -191,7 +191,7 @@ impl Server {
             Ok(g) => g,
             Err(e) => return Reply::Error(e),
         };
-        Reply::Snap(g.snap(pos, heading).map(|s| SnapInfo { point: s.point, dist_m: s.dist_m, street: s.street }))
+        Reply::Snap(g.snap(pos, heading).map(|s| SnapInfo { point: s.point, dist_m: s.dist_m, street: s.street, speed_limit_kmh: s.limit_kmh }))
     }
 
     /// Hashes each file of the pack against its manifest; a progress frame each `STEP` bytes; the report last. A client
