@@ -33,6 +33,8 @@ oneauto-update = { path = "../oneauto-update" }
 oneauto-net = { path = "../oneauto-net" }
 # f-install: the reverse camera (tier 3).
 oneauto-camera = { path = "../oneauto-camera" }
+# The dashcam (tier 3): nothing runs until it is enabled and the ignition is on.
+oneauto-dashcam = { path = "../oneauto-dashcam" }
 # f-install: the in-dash display's setup (touch calibration, night by the clock; tier 3).
 oneauto-screen = { path = "../oneauto-screen" }
 # As aa-wireless's: the OBD adapters' BlueZ profile (src/vehicle/bluez.rs).

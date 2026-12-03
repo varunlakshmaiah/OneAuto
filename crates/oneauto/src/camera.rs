@@ -35,6 +35,10 @@ pub struct CameraRun {
     warm_tried: bool,
     /// M5: the capture as MJPEG (hardware JPEG decoder) rather than raw: tried after a raw capture fails, and back.
     mjpeg: bool,
+    /// The dashcam is recording from this same camera: its frames are the picture, and this opens nothing.
+    pub shared: bool,
+    /// "auto" as last resolved, and when (sysfs is read every few seconds, not every pass).
+    auto: Option<(Instant, String)>,
 }
 
 impl CameraRun {
@@ -66,6 +70,16 @@ impl CameraRun {
     /// the capture to match. Reverse counts only with a camera added: without one it takes no screen. M2 (security
     /// review 0.12.0): nor while `fast` (a fresh OBD speed above `MAX_KPH`): no takeover while driving forward.
     pub fn tick(&mut self, reverse: Option<bool>, fast: bool, s: &Settings, now: Instant) -> Option<Why> {
+        let resolved;
+        let s = if s.device == oneauto_camera::AUTO {
+            if self.auto.as_ref().is_none_or(|a| now.saturating_duration_since(a.0) >= Duration::from_secs(3)) {
+                self.auto = Some((now, oneauto_camera::resolve(&s.device, std::path::Path::new("/sys"))));
+            }
+            resolved = Settings { device: self.auto.as_ref().map(|a| a.1.clone()).unwrap_or_default(), ..s.clone() };
+            &resolved
+        } else {
+            s
+        };
         self.shown.reverse(reverse.filter(|_| s.added()).map(|r| r && !fast), now);
         let why = self.shown.why(now, Duration::from_secs(s.keep_s.into()));
         self.finish_open(now);
@@ -74,7 +88,7 @@ impl CameraRun {
             (self.cam, self.playing, self.failed) = (None, false, Some((now, e)));
             self.mjpeg = !self.mjpeg; // the other format at the next try (the test pattern has only one)
         }
-        match why {
+        match why.filter(|_| !self.shared) {
             Some(_) => {
                 let desc = pipeline_for(s, self.mjpeg);
                 if self.asked.is_none() {

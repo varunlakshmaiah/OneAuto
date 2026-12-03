@@ -55,9 +55,17 @@ impl Camera {
 
     /// Makes `desc` and starts it (or only warms it: READY) on a thread of its own; the result arrives on the receiver.
     pub fn open_async(desc: String, play: bool) -> Receiver<Result<Camera, String>> {
+        Camera::open_async_with(desc, play, Box::new(|_| {}))
+    }
+
+    /// `open_async`, with `setup` run on the made pipeline before it starts (the dashcam's segment namer).
+    pub fn open_async_with(desc: String, play: bool, setup: Box<dyn FnOnce(&Camera) + Send>) -> Receiver<Result<Camera, String>> {
         let (tx, rx) = channel();
         let open = move || {
-            let r = Camera::make(&desc).and_then(|c| if play { c.play() } else { c.warm() }.map(|()| c));
+            let r = Camera::make(&desc).and_then(|c| {
+                setup(&c);
+                if play { c.play() } else { c.warm() }.map(|()| c)
+            });
             let _ = tx.send(r);
         };
         if let Err(e) = std::thread::Builder::new().name("camera-open".into()).spawn(open) {
