@@ -184,8 +184,6 @@ pub struct Map {
     pub heading_up: bool,
     /// The app's night state: vector maps are drawn in the night style.
     pub night: bool,
-    /// The app's night state: vector maps are drawn in the night style.
-    pub night: bool,
     /// The knob holds the map (Move pushed): the arrows pan it and a turn zooms, until a push or Back.
     pub moving: bool,
     fix: Option<Fix>,
@@ -563,12 +561,6 @@ impl Map {
     pub fn sync(&mut self, app: &App, demo: bool) {
         self.demo(demo);
         self.read_targets(Instant::now());
-        // Vector maps in the day or the night style (the tile cache keeps both).
-        let style = if self.night { oneauto_maps::proto::Style::Night } else { oneauto_maps::proto::Style::Day };
-        if let Some(t) = self.tiles.as_mut().filter(|t| t.style() != style) {
-            t.set_style(style);
-            self.dirty = true;
-        }
         // Vector maps in the day or the night style (the tile cache keeps both).
         let style = if self.night { oneauto_maps::proto::Style::Night } else { oneauto_maps::proto::Style::Day };
         if let Some(t) = self.tiles.as_mut().filter(|t| t.style() != style) {

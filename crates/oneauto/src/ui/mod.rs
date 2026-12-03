@@ -3614,7 +3614,6 @@ impl Ui {
         self.map_events();
         let v = &mut *self.view.borrow_mut();
         v.map.night = v.settings.night;
-        v.map.night = v.settings.night;
         v.map.sync(&self.app, v.settings.drive.demo); // the demo drive's simulated aircraft, vessels and nodes too
     }
 
