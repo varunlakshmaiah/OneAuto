@@ -17,13 +17,22 @@ pub const TEXT: usize = 1024;
 /// Zoom levels past this are refused (4^z must fit a PMTiles tile id).
 pub const MAX_ZOOM: u8 = 24;
 
+/// How a vector map is drawn (a raster map has one look; the style is ignored for it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Style {
+    Day,
+    Night,
+}
+
 /// What OneAuto asks.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Req {
     /// Open this map file (a path in a volume's `maps` folder: the reader checks it).
     Open(String),
-    /// Tile z/x/y from the most detailed open file that has it.
+    /// Tile z/x/y from the most detailed open file that has it (a vector one in the day style).
     Tile(Key),
+    /// The same tile in an explicit style: the line `tile z x y night` (or `day`). `Tile` and its line are unchanged.
+    Styled(Key, Style),
 }
 
 impl Req {
@@ -31,6 +40,7 @@ impl Req {
         match self {
             Req::Open(p) => format!("open {p}\n"),
             Req::Tile((z, x, y)) => format!("tile {z} {x} {y}\n"),
+            Req::Styled((z, x, y), s) => format!("tile {z} {x} {y} {}\n", if *s == Style::Day { "day" } else { "night" }),
         }
     }
 
@@ -41,7 +51,16 @@ impl Req {
         }
         let mut w = line.strip_prefix("tile ")?.split(' ');
         let (z, x, y) = (w.next()?.parse::<u8>().ok()?, w.next()?.parse::<u32>().ok()?, w.next()?.parse::<u32>().ok()?);
-        (w.next().is_none() && z <= MAX_ZOOM && u64::from(x) < 1 << z && u64::from(y) < 1 << z).then_some(Req::Tile((z, x, y)))
+        let style = match w.next() {
+            None => None,
+            Some("day") => Some(Style::Day),
+            Some("night") => Some(Style::Night),
+            Some(_) => return None,
+        };
+        if w.next().is_some() || z > MAX_ZOOM || u64::from(x) >= 1 << z || u64::from(y) >= 1 << z {
+            return None;
+        }
+        Some(style.map_or(Req::Tile((z, x, y)), |s| Req::Styled((z, x, y), s)))
     }
 }
 
@@ -185,10 +204,10 @@ mod tests {
 
     #[test]
     fn requests_round_trip_and_junk_is_not_one() {
-        for r in [Req::Open("/run/media/usb-1/maps/a b.pmtiles".into()), Req::Tile((12, 3423, 1763))] {
+        for r in [Req::Open("/run/media/usb-1/maps/a b.pmtiles".into()), Req::Tile((12, 3423, 1763)), Req::Styled((3, 1, 2), Style::Night), Req::Styled((0, 0, 0), Style::Day)] {
             assert_eq!(Req::parse(r.line().trim_end_matches('\n')), Some(r));
         }
-        for junk in ["tile 2 4 0", "tile 25 0 0", "tile 1 0", "tile 1 0 0 0", "open ", "close x", "tile -1 0 0"] {
+        for junk in ["tile 2 4 0", "tile 25 0 0", "tile 1 0", "tile 1 0 0 0", "open ", "close x", "tile -1 0 0", "tile 1 0 0 dusk", "tile 1 0 0 day x", "tile 1 2 0 night"] {
             assert_eq!(Req::parse(junk), None, "{junk}");
         }
     }

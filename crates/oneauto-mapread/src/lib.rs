@@ -6,9 +6,14 @@
 //! RGB pixels over oneauto_maps::proto and checks their length, nothing more.
 //!
 //! - [`pmtiles`]: the archive reader, bounded.
+//! - [`mvt`], [`style`], [`render`]: vector tiles (Mapbox Vector Tile, Protomaps schema v4): the bounded decoder, the
+//!   day and night styles as data, and the software rasteriser (docs/design/offline-maps.md).
 //! - [`server`]: the protocol's reader side: the path checked and opened without links, the tiles read and decoded.
 //! - [`fixture`]: a PMTiles writer for the tests (OneAuto's too) and the raw pieces of crafted files.
 
 pub mod fixture;
+pub mod mvt;
 pub mod pmtiles;
+pub mod render;
 pub mod server;
+pub mod style;

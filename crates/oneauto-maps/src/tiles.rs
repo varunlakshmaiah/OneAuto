@@ -433,7 +433,7 @@ mod tests {
                         Some(Req::Open(_)) => Reply::File(info(4)),
                         Some(Req::Tile((z, ..))) if z > 4 => Reply::Absent,
                         Some(Req::Tile((z, ..))) => Reply::Tile(Arc::new(vec![z; TILE_BYTES])),
-                        None => return,
+                        Some(Req::Styled(..)) | None => return,
                     };
                     if proto::write(&mut w, &r).is_err() {
                         return;

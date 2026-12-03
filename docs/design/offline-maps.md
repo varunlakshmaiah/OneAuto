@@ -92,3 +92,30 @@ Unit tests use small synthetic or hand-built OSM data committed as fixtures (no 
 extract (BBBike) runs as `#[ignore]` tests and in the pack tool's `--self-check`. Rendering is compared with golden
 PNGs rendered by the same code; routes against known distances. All third-party crates are justified in the commit and
 kept out of the image unless they must be in it (host-only crates live only in `oneauto-mappack` and the builders).
+
+## 6. The vector renderer (`oneauto-mapread`, built)
+
+Tiles are Mapbox Vector Tiles in the **Protomaps basemap schema v4** (layers `earth`, `water`, `landuse`, `natural`,
+`roads` with `kind` highway, major_road, medium_road, minor_road, other, path, rail, `buildings`, `boundaries`, `places`;
+`pois` and `transit` are decoded but not drawn), gzip or uncompressed inside PMTiles (header tile type 1; type 6, MLT,
+is refused with a reason). Nothing here changes raster maps: PNG, JPEG and WebP tiles decode as before, byte for byte.
+
+- `mvt.rs`: the decoder and its own protobuf reader. Caps: 32 layers, 250 000 features, 4 M points, 4096 keys and
+  250 000 values a layer, strings of 1 KiB and 8 MiB together, extent at most 65 536; a length is checked against the
+  bytes left; a tile past a cap or malformed is an error, so the file is closed with the reason (like any bad tile).
+- `style.rs`: `DAY` and `NIGHT` palettes as constants (earth, water, parks, buildings, boundary, rail, and a fill and a
+  casing for each road class) and the per-zoom width and visibility of each class (thick roads, few small things:
+  highways from z4, major from z6, medium from z9, minor from z12, service roads from z15, paths from z16;
+  buildings from z14; country borders from z1, regions from z5).
+- `render.rs`: 256x256 RGB. Polygons are filled with 4 sub-scanlines a pixel row and exact horizontal coverage (even-odd,
+  so holes work); lines are distance fields with round joins and round or butt caps; one coverage mask a colour class,
+  composited once; roads drawn lowest class first, each with its casing. Overzoom: a tile up to 6 levels deeper than the
+  archive's deepest is drawn from the ancestor's data (`View::child`) with the requested zoom's widths.
+- **Labels are not drawn yet** (no font in the helper). `render::labels` returns the place names and their pixel
+  positions so the UI or a later pass can draw them; road names, a built-in bitmap font and collision are the TODO.
+- Protocol: `tile z x y` is unchanged (day); `tile z x y day|night` (`Req::Styled`) picks the style. The style is
+  ignored for raster maps. `Info` is unchanged: the client sends the style it wants and never needs the file's kind.
+- Looking at it: `tools/render-tile.sh FILE.pmtiles Z X Y [day|night] out.png`, or `--fixture out.png`; the tests write
+  PNGs to `$ONEAUTO_RENDER_DIR`. The golden check is a hash of the fixture's pixels (`render/tests.rs`).
+- Speed: a dense tile (1 685 features, 58 KB) decodes in 0.3 ms and draws in about 5 ms on the Mac's arm64 Docker VM
+  (release); a Pi 4 is not measured and is expected several times slower, still well inside the reader's 3 s watchdog.

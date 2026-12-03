@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.18.0 — unreleased
+
+- **Offline maps, vector renderer (library, not wired to the Map page yet):** `oneauto-mapread` draws Mapbox Vector Tiles (Protomaps basemap schema v4) from PMTiles to 256x256 tiles with day and night styles, thick glanceable roads with casing, parks, water, buildings, rail and boundaries, and overzoom from the deepest tile; a bounded MVT decoder with its own protobuf reader (hostile-input caps, fuzz-style tests); `tile z x y day|night` in the reader protocol (the old line and raster tiles are unchanged); `tools/render-tile.sh` renders a tile to a PNG. No new crates. Place and road labels are not drawn yet, and nothing has run on a Pi. See `docs/design/offline-maps.md` section 6.
+
 ## v0.17.0 — 3 December 2026
 
 A restricted media-decoding helper (opt-in), a power button, and Bluetooth sensor groundwork (not usable yet).

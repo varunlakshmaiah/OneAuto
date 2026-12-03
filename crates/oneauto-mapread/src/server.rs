@@ -12,7 +12,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use oneauto_maps::proto::{self, LINE, Reply, Req};
+use oneauto_maps::proto::{self, LINE, Reply, Req, Style};
 use oneauto_maps::tiles::{FILES, SIZE, TILE_BYTES};
 
 use crate::pmtiles::{Archive, Kind, Leaves, bad};
@@ -55,6 +55,7 @@ pub fn decode(b: &[u8], kind: Kind) -> Result<Vec<u8>> {
         Kind::Png => image::ImageFormat::Png,
         Kind::Jpeg => image::ImageFormat::Jpeg,
         Kind::Webp => image::ImageFormat::WebP,
+        Kind::Mvt => return Err(bad("a vector tile is drawn by `draw`, not decoded")),
     };
     let mut r = image::ImageReader::with_format(std::io::Cursor::new(b), fmt);
     let mut limits = image::Limits::default();
@@ -77,6 +78,30 @@ pub fn decode(b: &[u8], kind: Kind) -> Result<Vec<u8>> {
         }
         (w, h) => Err(bad(format!("a {w}×{h} tile: OneAuto draws 256 or 512 px square tiles"))),
     }
+}
+
+/// Vector tiles may be drawn from an ancestor this many zoom levels up (overzoom): past that the shapes are magnified
+/// beyond use and the tile is absent, as a raster map's is past its deepest zoom.
+pub const OVERZOOM: u8 = 6;
+
+/// A vector tile's bytes drawn as 256×256 RGB: tile z/x/y from data of zoom `data_z`.
+pub fn draw(b: &[u8], style: Style, (z, x, y): (u8, u32, u32), data_z: u8) -> Result<Vec<u8>> {
+    let tile = crate::mvt::decode(b).map_err(bad)?;
+    Ok(crate::render::render(&tile, crate::style::palette(style), z, crate::render::View::child(z, x, y, data_z)))
+}
+
+/// Tile z/x/y from `a`: PNG, JPEG or WebP decoded as stored; a vector tile drawn in `style`, from its ancestor at the
+/// archive's deepest zoom when deeper than that (up to `OVERZOOM` levels).
+pub fn tile_rgb(a: &mut Archive, leaves: &mut Leaves, (z, x, y): (u8, u32, u32), style: Style) -> Result<Option<Vec<u8>>> {
+    if a.header.kind != Kind::Mvt {
+        return a.tile(leaves, z, x, y)?.map(|b| decode(&b, a.header.kind)).transpose();
+    }
+    let dz = z.saturating_sub(a.header.max_zoom);
+    if dz > OVERZOOM {
+        return Ok(None);
+    }
+    let (pz, px, py) = (z - dz, x >> dz, y >> dz);
+    a.tile(leaves, pz, px, py)?.map(|b| draw(&b, style, (z, x, y), pz)).transpose()
 }
 
 /// One OneAuto link's state: the files it opened (the most detailed first), and their leaves.
@@ -105,24 +130,27 @@ impl Server {
                     Err(e) => Reply::Refused(e.to_string()),
                 }
             }
-            Some(Req::Tile((z, x, y))) => {
-                let mut i = 0;
-                while i < self.maps.len() {
-                    let a = &mut self.maps[i];
-                    match a.tile(&mut self.leaves, z, x, y).and_then(|b| b.map(|b| decode(&b, a.header.kind)).transpose()) {
-                        Ok(Some(px)) => return Reply::Tile(Arc::new(px)),
-                        Ok(None) => i += 1,
-                        // The file is closed: a crafted or damaged one is not read again.
-                        Err(e) => {
-                            let id = self.maps.remove(i).id;
-                            self.leaves.forget(id);
-                            return Reply::Broken(id, format!("tile {z}/{x}/{y}: {e}"));
-                        }
-                    }
+            Some(Req::Tile(k)) => self.tile(k, Style::Day),
+            Some(Req::Styled(k, s)) => self.tile(k, s),
+        }
+    }
+
+    fn tile(&mut self, key @ (z, x, y): (u8, u32, u32), style: Style) -> Reply {
+        let mut i = 0;
+        while i < self.maps.len() {
+            let a = &mut self.maps[i];
+            match tile_rgb(a, &mut self.leaves, key, style) {
+                Ok(Some(px)) => return Reply::Tile(Arc::new(px)),
+                Ok(None) => i += 1,
+                // The file is closed: a crafted or damaged one is not read again.
+                Err(e) => {
+                    let id = self.maps.remove(i).id;
+                    self.leaves.forget(id);
+                    return Reply::Broken(id, format!("tile {z}/{x}/{y}: {e}"));
                 }
-                Reply::Absent
             }
         }
+        Reply::Absent
     }
 
     fn open(&mut self, path: &str, id: usize) -> Result<proto::Info> {
@@ -224,6 +252,41 @@ mod tests {
         for r in refused {
             assert!(open_map(&m, &r).is_err(), "{r}");
         }
+    }
+
+    /// A vector archive (its tiles gzipped or not) answers day and night, overzooms to 6 levels past its deepest zoom
+    /// and no further, and a bad tile closes its file with a reason; the plain `tile` line is the day style.
+    #[test]
+    fn a_vector_archive_is_drawn_in_a_style_and_overzoomed() {
+        let m = media("vector");
+        let f = path(&m, "v.pmtiles");
+        let tile = |s: &mut Server, line: &str| match s.handle(line) {
+            Reply::Tile(p) => p,
+            r => panic!("{line}: {r:?}"),
+        };
+        for gz in [false, true] {
+            std::fs::write(&f, fixture::vector_pmtiles(gz)).unwrap();
+            let mut s = Server::new(&m);
+            let Reply::File(info) = s.handle(&format!("open {f}")) else { panic!("not opened") };
+            assert_eq!((info.min_zoom, info.max_zoom), (14, 14));
+            let (day, night) = (tile(&mut s, "tile 14 0 0"), tile(&mut s, "tile 14 0 0 night"));
+            assert_eq!(day.len(), TILE_BYTES);
+            assert_eq!(day, tile(&mut s, "tile 14 0 0 day"));
+            assert_ne!(day, night);
+            assert_eq!(night[..3], crate::style::NIGHT.earth, "night's top-left pixel is earth");
+            tile(&mut s, "tile 16 3 3");
+            tile(&mut s, "tile 20 63 0 night");
+            assert_eq!(s.handle("tile 21 0 0"), Reply::Absent, "past the overzoom");
+            assert_eq!(s.handle("tile 14 1 0"), Reply::Absent, "no such tile");
+            assert_eq!(s.handle("tile 13 0 0"), Reply::Absent, "above the archive's zooms");
+        }
+        // A cut tile ends the file with the reason.
+        let cut = fixture::vector_tile();
+        std::fs::write(&f, fixture::pmtiles(&[(14, 0, 0, cut[..cut.len() - 5].to_vec())], 1, false, "x")).unwrap();
+        let mut s = Server::new(&m);
+        assert!(matches!(s.handle(&format!("open {f}")), Reply::File(_)));
+        assert!(matches!(s.handle("tile 14 0 0"), Reply::Broken(0, w) if w.contains("not a vector tile")));
+        assert_eq!(s.handle("tile 14 0 0"), Reply::Absent);
     }
 
     fn rnd(seed: &mut u64) -> u64 {
