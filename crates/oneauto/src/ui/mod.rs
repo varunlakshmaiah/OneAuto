@@ -5226,6 +5226,7 @@ mod tests {
                 vec!["Wi-Fi internet: off |  | false".into(), "Network | Wi-Fi internet: off | false | link".into(), "Wi-Fi country: IN | the hotspot's after restart | false".into()],
                 vec!["Hotspot password: new after Forget | paired phones get the new one by themselves | false".into()],
                 vec!["Share my position: off | with the mesh radio's other units | false".into(), "Messages | the off-grid mesh messenger | false | link".into()],
+                vec!["Maps | installed map packs, check their files | false | link".into()],
                 vec!["Devices | detect and add the OBD adapter, sensors, clock, inputs and knob | false | link".into(), "Sensors and tyres | IMU calibration, tyre sensors, each sensor's state | false | link".into()],
                 vec!["Controls | keys, remotes, knobs and the steering wheel's buttons | false | link".into()],
                 vec!["Demo drive: off | a synthetic drive in place of the car and the sensors | false".into(), "Test alert | the strip, the block and the takeover, once | false | link".into()],
