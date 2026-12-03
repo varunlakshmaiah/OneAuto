@@ -51,17 +51,17 @@ pub fn ads_volts(raw: i16) -> f64 {
 }
 
 /// Root's list of the GPIO inputs it set up (oneauto-power): lines "<role> <BCM pin> <sysfs number>", the roles
-/// ignition, reverse and lights. Anything else is skipped.
+/// ignition, reverse, lights and button. Anything else is skipped.
 pub fn gpio_inputs(text: &str) -> Vec<(&str, u8, u32)> {
     text.lines()
         .filter_map(|l| {
             let mut p = l.split(' ');
-            let role = p.next().filter(|r| ["ignition", "reverse", "lights"].contains(r))?;
+            let role = p.next().filter(|r| ["ignition", "reverse", "lights", "button"].contains(r))?;
             let pin = p.next()?.parse().ok().filter(|&b: &u8| b <= 27)?;
             let n = p.next()?.parse().ok().filter(|&n: &u32| n < 4096)?;
             p.next().is_none().then_some((role, pin, n))
         })
-        .take(3)
+        .take(4)
         .collect()
 }
 
@@ -96,8 +96,8 @@ mod tests {
 
     #[test]
     fn gpio_list_is_strict() {
-        let t = "ignition 17 529\nreverse 16 528\nlights 20 532\nlatch 27 539\nignition x 1\nlights 99 1\n";
-        assert_eq!(gpio_inputs(t), [("ignition", 17, 529), ("reverse", 16, 528), ("lights", 20, 532)]);
+        let t = "ignition 17 529\nreverse 16 528\nlights 20 532\nbutton 5 517\nlatch 27 539\nignition x 1\nlights 99 1\n";
+        assert_eq!(gpio_inputs(t), [("ignition", 17, 529), ("reverse", 16, 528), ("lights", 20, 532), ("button", 5, 517)]);
         assert!(gpio_inputs("ignition 17 529 extra\n").is_empty());
     }
 }

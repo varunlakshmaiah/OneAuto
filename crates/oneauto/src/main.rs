@@ -209,6 +209,7 @@ fn main() {
     // Tier 3: OBD-II telemetry; nothing runs until the Vehicle screen opens or ui-up says connect at start.
     let vehicle = Vehicle::new(VehicleConfig::default());
     let wired = vehicle.ignition(); // devices: the ignition from a GPIO input, for the power thread
+    let button = vehicle.button(); // the power button, for its thread
     // N-1, tier 3: Wi-Fi internet; nothing runs before ui-up, and nothing at all while it is off.
     let net = oneauto::net::Net::default();
     // N-2, tier 3: the Software update page's worker; no thread until the page opens or "check when online" asks.
@@ -339,6 +340,7 @@ fn main() {
     };
     std::thread::Builder::new().name("ui-up".into()).spawn(start_wireless).expect("start the ui-up thread");
     // Tier 2: ignition, backlight and the clock, once the splash is up (docs/design/power-clock.md).
+    oneauto::power::button::spawn(diag.power.clone(), button);
     oneauto::power::spawn(first_commit.clone(), hub.clone(), diag.power.clone(), audio.clone(), wired);
     loop {
         oneauto::health::SESSION.beat(); // a round: looking for a phone, or after a session; m1's reads beat within one
