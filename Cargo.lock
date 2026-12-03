@@ -3580,6 +3580,7 @@ dependencies = [
  "oneauto-maps",
  "oneauto-mediad",
  "oneauto-mesh",
+ "oneauto-navd",
  "oneauto-net",
  "oneauto-obd",
  "oneauto-radio",
@@ -3659,6 +3660,8 @@ version = "0.18.0"
 dependencies = [
  "flate2",
  "oneauto-navtypes",
+ "oneauto-route",
+ "oneauto-search",
 ]
 
 [[package]]

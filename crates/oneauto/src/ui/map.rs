@@ -182,6 +182,10 @@ pub struct Map {
     /// The map follows the position (and turns with the heading if `heading_up`); a drag lets it go.
     pub follow: bool,
     pub heading_up: bool,
+    /// The app's night state: vector maps are drawn in the night style.
+    pub night: bool,
+    /// The app's night state: vector maps are drawn in the night style.
+    pub night: bool,
     /// The knob holds the map (Move pushed): the arrows pan it and a turn zooms, until a push or Back.
     pub moving: bool,
     fix: Option<Fix>,
@@ -559,6 +563,18 @@ impl Map {
     pub fn sync(&mut self, app: &App, demo: bool) {
         self.demo(demo);
         self.read_targets(Instant::now());
+        // Vector maps in the day or the night style (the tile cache keeps both).
+        let style = if self.night { oneauto_maps::proto::Style::Night } else { oneauto_maps::proto::Style::Day };
+        if let Some(t) = self.tiles.as_mut().filter(|t| t.style() != style) {
+            t.set_style(style);
+            self.dirty = true;
+        }
+        // Vector maps in the day or the night style (the tile cache keeps both).
+        let style = if self.night { oneauto_maps::proto::Style::Night } else { oneauto_maps::proto::Style::Day };
+        if let Some(t) = self.tiles.as_mut().filter(|t| t.style() != style) {
+            t.set_style(style);
+            self.dirty = true;
+        }
         let fresh = self.tiles.as_mut().is_some_and(Tiles::poll);
         if self.said.as_ref().is_some_and(|s| s.1.elapsed() >= SAID_FOR) {
             (self.said, self.dirty) = (None, true);

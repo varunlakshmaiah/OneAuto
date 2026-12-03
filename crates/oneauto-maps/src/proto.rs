@@ -18,7 +18,7 @@ pub const TEXT: usize = 1024;
 pub const MAX_ZOOM: u8 = 24;
 
 /// How a vector map is drawn (a raster map has one look; the style is ignored for it).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Style {
     Day,
     Night,

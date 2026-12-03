@@ -3582,7 +3582,9 @@ impl Ui {
     pub fn map_tick(&mut self) {
         self.map_events();
         let v = &mut *self.view.borrow_mut();
-        v.map.sync(&self.app, v.settings.drive.demo); // the demo drive's simulated aircraft, vessels and nodes too
+        v.map.night = v.settings.night;
+                v.map.night = v.settings.night;
+                v.map.sync(&self.app, v.settings.drive.demo); // the demo drive's simulated aircraft, vessels and nodes too
     }
 
     /// f-maps: a source of targets for the Map page's layers (f-radio's aircraft and vessels, f-mesh's nodes): see

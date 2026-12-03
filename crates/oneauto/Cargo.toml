@@ -41,6 +41,8 @@ zbus = { version = "5.19", default-features = false, features = ["async-io", "bl
 oneauto-maps = { path = "../oneauto-maps" }
 # Offline spoken directions: the phrases, the queue and the client of the speech helper (tier 3: nothing before the first prompt).
 oneauto-speech = { path = "../oneauto-speech" }
+# Offline route and place search: the client of the navigation helper (tier 3: no thread, no helper before the first call).
+oneauto-navd = { path = "../oneauto-navd" }
 # The audio DSP (w2-dsp): tier 3, made only at the first audio with its setting on.
 oneauto-dsp = { path = "../oneauto-dsp" }
 # std: logging.rs installs its logger with set_boxed_logger.

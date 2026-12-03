@@ -296,7 +296,7 @@ mod tests {
     #[test]
     fn tiles_only_without_the_builders_and_damage_is_found() {
         let d = tmpdir("dmg");
-        let notes = build(&args(&d, "pack", true), &crate::builders::Real, &mut |_| {}).unwrap();
+        let notes = build(&args(&d, "pack", false), &crate::builders::Real, &mut |_| {}).unwrap();
         assert_eq!(notes.len(), 1);
         let t = d.join("pack/tiles.pmtiles");
         let mut b = fs::read(&t).unwrap();

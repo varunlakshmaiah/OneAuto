@@ -17,13 +17,15 @@ publish.workspace = true
 flate2 = "1"
 oneauto-navtypes = { path = "../oneauto-navtypes" }
 
-# After oneauto-route and oneauto-search are merged: add them here as optional dependencies and flip the feature on,
-#   oneauto-route = { path = "../oneauto-route", optional = true }
-#   oneauto-search = { path = "../oneauto-search", optional = true }
-#   with-route-search = ["dep:oneauto-route", "dep:oneauto-search"]   (and drop the empty line below)
-# `build` then writes route.oar and search.oas too (src/builders.rs).
+# The builders for route.oar and search.oas (their `build` feature: the OSM PBF reader, host only, so never in the image:
+# the image's package list does not name this crate). `with-route-search` is on by default; without it `build` writes a
+# tiles-only pack and says so (src/builders.rs).
+oneauto-route = { path = "../oneauto-route", features = ["build"], optional = true }
+oneauto-search = { path = "../oneauto-search", features = ["build"], optional = true }
+
 [features]
-with-route-search = []
+default = ["with-route-search"]
+with-route-search = ["dep:oneauto-route", "dep:oneauto-search"]
 
 [[bin]]
 name = "oneauto-mappack"
