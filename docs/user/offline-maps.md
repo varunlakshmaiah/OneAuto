@@ -167,6 +167,13 @@ the last being the destination: at each stop OneAuto says "Stop reached" and car
 off or after a short wait; you can skip a stop. Older packs still work, they just show no limits. Lane guidance is not
 available.
 
+## Names on the map
+
+The map draws place names, road names and (zoomed in) points of interest, in Latin letters only. A name written only in
+Kannada, Hindi, Tamil or another script is left off the map rather than drawn as blanks; where the map has an English
+`name:en` that is shown instead. So in a region where OpenStreetMap carries only local-script names, the map shows its
+roads and areas but few names. Searching by name works on both scripts either way.
+
 ## Credit and licence
 
 The vector tiles come from Protomaps' public daily builds of OpenStreetMap data. Road and place data come from

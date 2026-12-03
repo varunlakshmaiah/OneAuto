@@ -651,7 +651,11 @@ impl Guide {
         if let Some(r) = self.reroute.as_mut().and_then(Pending::try_get) {
             self.reroute = None;
             match r {
-                Ok(route) if self.phase == Phase::Guiding && self.navigator.set_route(route.clone(), self.t(now)) => (self.route, self.problem) = (Some(route), None),
+                Ok(route) if self.phase == Phase::Guiding && self.navigator.set_route(route.clone(), self.t(now)) => {
+                    (self.route, self.problem) = (Some(route), None);
+                    // The demo car starts the new route (the next leg, or a reroute) from its start.
+                    self.sim = self.sim.map(|(_, at)| (0.0, at));
+                }
                 Ok(_) => {}
                 Err(e) => self.problem = Some(Problem::from_err(&e)),
             }
@@ -729,9 +733,6 @@ impl Guide {
             }
             _ => {}
         }
-        if let Guidance::OnRoute(OnRoute { speed_limit_kmh: Some(l), speeding, .. }) = out.guidance {
-            (v.limit, v.speeding) = (u.speed(f64::from(l)).round().to_string(), speeding);
-        }
         Some(v)
     }
 }
@@ -793,6 +794,10 @@ pub fn banner(g: &Guidance, dest: &str, problem: Option<&Problem>, u: Units, clo
             v.current_road = r.street.clone().unwrap_or_default();
             v.remaining = [u.fmt_metres(r.remaining_m), duration_text((r.remaining_s / 60.0).round().max(0.0) as i64)].join(" · ");
             v.eta = arrive(r.remaining_s, u, clock).unwrap_or_default();
+            if let Some(l) = r.speed_limit_kmh {
+                // The number only, in the user's speed unit, as the sign on the road.
+                (v.limit, v.speeding) = (u.speed(f64::from(l)).round().to_string(), r.speeding);
+            }
         }
         Guidance::OffRoute { .. } | Guidance::Rerouting => {
             v.rerouting = true;
@@ -828,6 +833,12 @@ mod tests {
         }
         fn cancel(&self) {
             self.0.lock().unwrap().push("cancel".into());
+        }
+        fn stop_reached(&self) {
+            self.0.lock().unwrap().push("stop reached".into());
+        }
+        fn speeding(&self, l: u16) {
+            self.0.lock().unwrap().push(format!("speeding {l}"));
         }
     }
 
@@ -912,7 +923,7 @@ mod tests {
         assert!(card.can_start && card.problem.is_empty(), "{card:?}");
         assert!(card.summary.starts_with("1.") && card.summary.contains(" km · ") && card.summary.contains("arrive "), "{}", card.summary);
         assert!(g.overlay().route.len() > 10 && g.overlay().dest.is_some());
-        assert_eq!(g.controls(), [ButtonId::NavStart, ButtonId::NavCancel]);
+        assert_eq!(g.controls(), [ButtonId::NavStart, ButtonId::NavAdd, ButtonId::NavCancel]);
         assert!(g.start(t0));
         assert_eq!(g.phase(), Phase::Guiding);
         let total = g.route().unwrap().length_m;
@@ -977,6 +988,7 @@ mod tests {
             (e(ErrKind::NoRouteFile, "x"), "The map for this area has no road data, so it can't plan a route. Install a pack made with roads.", true),
             (e(ErrKind::NoRoadNear, "x"), "No road near the start or the destination. Move onto a road, or pick a place nearer one.", true),
             (e(ErrKind::NoRoute, "x"), "No route between here and the destination on the installed maps.", true),
+            (e(ErrKind::NoRoute, "the map packs do not connect here: no road crosses"), "The map packs do not connect here. Install a pack that covers the whole way, or packs that overlap (Settings > Maps).", true),
             (e(ErrKind::Unavailable, "x"), "The route helper is busy or not answering. Try again in a moment.", false),
             (Problem::NoFix, "No position yet. Wait for the GPS fix, then try again.", false),
             (e(ErrKind::Refused, "arguments out of bounds"), "arguments out of bounds", false),
@@ -1044,6 +1056,142 @@ mod tests {
         for (t, i) in [(Turn::Left, "turn-left"), (Turn::Roundabout(2), "roundabout"), (Turn::Arrive, "flag"), (Turn::Straight, "straight"), (Turn::UTurn, "uturn-left")] {
             assert_eq!(icon(t), i);
         }
+    }
+
+    const A: LatLon = LatLon::new(12.9756, 77.6006);
+    const B: LatLon = LatLon::new(12.9616, 77.6066);
+    const D: LatLon = LatLon::new(12.9816, 77.5896);
+
+    fn plan(g: &mut Guide, t0: Instant) {
+        until(g, Some(HERE), t0, |g| g.phase() == Phase::Preview);
+    }
+
+    /// Stops are added after the first, taken out again, and the preview totals every leg; five at most.
+    #[test]
+    fn stops_are_added_removed_and_routed_leg_by_leg() {
+        let mut g = Guide::with(Nav::demo());
+        let t0 = Instant::now();
+        g.step(Some(HERE), false, t0);
+        g.choose(Dest { name: "A".into(), pos: A });
+        plan(&mut g, t0);
+        let one = g.overlay().route.len();
+        let card = g.card(Units::default(), None);
+        assert!(card.stops.is_empty() && card.can_add && !card.summary.contains("stops"));
+        assert_eq!(g.controls(), [ButtonId::NavStart, ButtonId::NavAdd, ButtonId::NavCancel]);
+        assert!(g.begin_add() && g.adding());
+        g.add_stop(Dest { name: "B".into(), pos: B });
+        assert_eq!((g.phase(), g.adding()), (Phase::Planning, false));
+        plan(&mut g, t0);
+        let card = g.card(Units::default(), None);
+        assert_eq!(card.stops, ["A", "B"]);
+        assert_eq!(card.title, "B", "the last is the destination");
+        assert!(card.summary.starts_with("2 stops · "), "{}", card.summary);
+        assert!(g.overlay().route.len() > one, "the preview draws every leg");
+        assert_eq!(g.controls(), [ButtonId::NavStart, ButtonId::NavAdd, ButtonId::NavStops, ButtonId::NavCancel]);
+        for (i, p) in [D, A, B].into_iter().enumerate() {
+            if g.stops().len() < MAX_STOPS {
+                assert!(g.begin_add());
+                g.add_stop(Dest { name: format!("S{i}"), pos: p });
+            }
+        }
+        assert_eq!(g.stops().len(), MAX_STOPS);
+        plan(&mut g, t0);
+        assert!(!g.begin_add() && !g.controls().contains(&ButtonId::NavAdd), "five is the most");
+        g.remove_stop(1);
+        g.remove_stop(0);
+        plan(&mut g, t0);
+        assert_eq!(g.stops().iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["S0", "S1", "S2"]);
+        g.remove_stop(9);
+        assert_eq!(g.stops().len(), 3, "out of range: nothing");
+        g.cancel();
+        assert!(g.stops().is_empty() && !g.adding());
+    }
+
+    /// Driving two stops: "Stop 1 of 2", "Stop reached" at the first (said once), then "Stop 2 of 2", arrival.
+    #[test]
+    fn guiding_through_a_stop_says_so_and_goes_on() {
+        let said = Arc::new(Said::default());
+        let mut g = Guide::with(Nav::demo());
+        g.set_speaker(said.clone());
+        let t0 = Instant::now();
+        g.step(Some(HERE), true, t0);
+        g.choose(Dest { name: "A".into(), pos: A });
+        plan(&mut g, t0);
+        g.begin_add();
+        g.add_stop(Dest { name: "B".into(), pos: B });
+        plan(&mut g, t0);
+        assert!(g.start(t0));
+        let (mut labels, mut stopped) = (Vec::new(), None);
+        for s in 1..400u64 {
+            g.step(None, true, t0 + Duration::from_millis(s * 1000));
+            std::thread::sleep(Duration::from_millis(3));
+            if let Some(v) = g.view(Units::default(), None) {
+                if labels.last() != Some(&v.stop) {
+                    labels.push(v.stop.clone());
+                }
+                if v.road == "Stop reached" && stopped.is_none() {
+                    stopped = Some((v.icon, v.destination.clone(), v.can_skip));
+                }
+            }
+            if g.phase() == Phase::Arrived {
+                break;
+            }
+        }
+        assert_eq!(g.phase(), Phase::Arrived, "{labels:?}");
+        assert_eq!(stopped, Some(("flag", "next: B".into(), false)), "{labels:?}");
+        assert!(labels.contains(&"Stop 1 of 2".to_string()) && labels.contains(&"Stop 2 of 2".to_string()), "{labels:?}");
+        let said = said.0.lock().unwrap().clone();
+        assert_eq!(said.iter().filter(|s| *s == "stop reached").count(), 1, "{said:?}");
+        assert_eq!(said.iter().filter(|s| *s == "arrived").count(), 1, "{said:?}");
+    }
+
+    /// Skip stop is offered while a stop other than the destination is ahead, and it drops that stop.
+    #[test]
+    fn skip_stop_drops_the_next_stop() {
+        let mut g = Guide::with(Nav::demo());
+        let t0 = Instant::now();
+        g.step(Some(HERE), true, t0);
+        g.choose(Dest { name: "A".into(), pos: A });
+        plan(&mut g, t0);
+        assert!(!g.can_skip() && !g.skip_stop());
+        g.begin_add();
+        g.add_stop(Dest { name: "B".into(), pos: B });
+        plan(&mut g, t0);
+        g.start(t0);
+        g.step(None, true, t0 + Duration::from_secs(1));
+        assert!(g.can_skip() && g.controls().contains(&ButtonId::NavSkip));
+        assert!(g.skip_stop());
+        for s in 2..40u64 {
+            g.step(None, true, t0 + Duration::from_secs(s));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!g.can_skip(), "only the destination is left");
+        assert_eq!(g.view(Units::default(), None).map(|v| v.stop), Some("Stop 2 of 2".into()));
+    }
+
+    /// The limit sign's number in the user's unit, the over-the-limit flag, and the banner at a stop.
+    #[test]
+    fn the_banner_has_the_limit_and_the_stop() {
+        let on = |limit, speeding| OnRoute {
+            matched: oneauto_guidance::RouteMatch { index: 0, fraction: 0.5, pos: C },
+            distance_along_m: 0.0,
+            remaining_m: 900.0,
+            remaining_s: 120.0,
+            next: None,
+            then: None,
+            street: None,
+            speed_limit_kmh: limit,
+            speeding,
+            dead_reckoned: false,
+        };
+        let (kmh, mph) = (Units::default(), Units { speed: crate::units::Speed::Mph, ..Units::default() });
+        let v = banner(&Guidance::OnRoute(on(Some(50), false)), "x", None, kmh, None);
+        assert_eq!((v.limit.as_str(), v.speeding), ("50", false));
+        let v = banner(&Guidance::OnRoute(on(Some(50), true)), "x", None, mph, None);
+        assert_eq!((v.limit.as_str(), v.speeding), ("31", true), "mph");
+        assert_eq!(banner(&Guidance::OnRoute(on(None, false)), "x", None, kmh, None).limit, "");
+        let v = banner(&Guidance::AtStop { index: 0, of: 3 }, "End", None, kmh, None);
+        assert_eq!((v.icon, v.road.as_str(), v.active), ("flag", "Stop reached", true));
     }
 
     #[test]

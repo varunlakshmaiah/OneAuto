@@ -462,7 +462,12 @@ impl Backend for Slow {
                 std::thread::sleep(Duration::from_millis(2500));
             }
         }
-        self.0.call(q, progress)
+        let mut r = self.0.call(q, progress);
+        // A posted limit of 50 along the whole route (the simulated city has none).
+        if let Ok(Reply::Route(route)) = &mut r {
+            route.limits = vec![oneauto_navd::navtypes::LimitSpan { at: 0, kmh: Some(50) }];
+        }
+        r
     }
 }
 
@@ -535,6 +540,11 @@ fn render_map_navigation() {
                 ui.render_into(buf);
                 nav_save(&out, core, name, w, h, buf);
             };
+            // Home with offline maps installed: its idle card offers Navigate.
+            ui.set_offline_maps(true);
+            ui.set_screen(Screen::Home);
+            frame(&mut ui, &mut buf, Some(CITY), 1);
+            shot(&mut ui, &mut buf, "00-home-navigate");
             // The Map page with its Navigate key; a saved place picked, with Go to.
             frame(&mut ui, &mut buf, Some(CITY), 1);
             ui.set_screen(Screen::Map);
@@ -665,6 +675,91 @@ fn render_map_navigation() {
             frame(&mut ui, &mut buf, Some(CITY), 0);
             shot(&mut ui, &mut buf, "14-route-no-map");
             let (x, y) = at(&mut ui, "NavCancel");
+            tap(&mut ui, x, y);
+            // Several stops: five places chosen from the saved and recent ones, the list, the drive past the first (Stop 1 of 5).
+            macro_rules! pick {
+                ($row:expr) => {{
+                    for _ in 0..200 {
+                        frame(&mut ui, &mut buf, Some(CITY), 0);
+                        if has_row(&mut ui) {
+                            break;
+                        }
+                    }
+                    let (x, y) = at(&mut ui, &format!("Row({})", $row));
+                    assert_eq!(tap(&mut ui, x, y), [UiAction::OpenMap]);
+                    ui.set_screen(Screen::Map);
+                    for _ in 0..1500 {
+                        frame(&mut ui, &mut buf, Some(CITY), 0);
+                        if ui.guide().phase() == oneauto::ui::navigate::Phase::Preview {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    frame(&mut ui, &mut buf, Some(CITY), 0);
+                }};
+            }
+            let (x, y) = at(&mut ui, "NavGo");
+            tap(&mut ui, x, y);
+            ui.set_screen(Screen::NavSearch);
+            pick!(0);
+            for row in [1, 2, 3, 4] {
+                let (x, y) = at(&mut ui, "NavAdd");
+                assert_eq!(tap(&mut ui, x, y), [UiAction::OpenNavSearch]);
+                ui.set_screen(Screen::NavSearch);
+                pick!(row);
+            }
+            assert_eq!(ui.guide().stops().len(), 5);
+            shot(&mut ui, &mut buf, "16-stops-preview");
+            let (x, y) = at(&mut ui, "NavStops");
+            assert_eq!(tap(&mut ui, x, y), [UiAction::OpenNavStops]);
+            ui.set_screen(Screen::NavStops);
+            frame(&mut ui, &mut buf, Some(CITY), 0);
+            shot(&mut ui, &mut buf, "17-stops-list");
+            let (x, y) = at(&mut ui, "Back");
+            assert_eq!(tap(&mut ui, x, y), [UiAction::OpenMap]);
+            ui.set_screen(Screen::Map);
+            frame(&mut ui, &mut buf, Some(CITY), 0);
+            let (x, y) = at(&mut ui, "NavStart");
+            tap(&mut ui, x, y);
+            for _ in 0..8 {
+                frame(&mut ui, &mut buf, Some(CITY), 1);
+            }
+            shot(&mut ui, &mut buf, "18-guiding-first-stop");
+            for _ in 0..400 {
+                frame(&mut ui, &mut buf, Some(CITY), 1);
+                if matches!(ui.guide().output().map(|o| &o.guidance), Some(oneauto_guidance::Guidance::AtStop { .. })) {
+                    break;
+                }
+            }
+            assert!(matches!(ui.guide().output().map(|o| &o.guidance), Some(oneauto_guidance::Guidance::AtStop { .. })), "the car reached the first stop");
+            frame(&mut ui, &mut buf, Some(CITY), 1);
+            shot(&mut ui, &mut buf, "19-at-stop");
+            // The helper takes a moment (real time) for the next leg.
+            for _ in 0..400 {
+                frame(&mut ui, &mut buf, Some(CITY), 1);
+                if matches!(ui.guide().output().map(|o| &o.guidance), Some(oneauto_guidance::Guidance::OnRoute(_))) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            for _ in 0..10 {
+                frame(&mut ui, &mut buf, Some(CITY), 1);
+            }
+            shot(&mut ui, &mut buf, "20-guiding-stop-2-of-5-speeding");
+            let (x, y) = at(&mut ui, "NavSkip");
+            tap(&mut ui, x, y);
+            for _ in 0..400 {
+                frame(&mut ui, &mut buf, Some(CITY), 1);
+                if !matches!(ui.guide().output().map(|o| &o.guidance), Some(oneauto_guidance::Guidance::Rerouting)) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            for _ in 0..10 {
+                frame(&mut ui, &mut buf, Some(CITY), 1);
+            }
+            shot(&mut ui, &mut buf, "21-guiding-after-skip");
+            let (x, y) = at(&mut ui, "NavStop");
             tap(&mut ui, x, y);
             // Off the route: recalculating (the helper takes a moment). A real (not demo) drive, off the first leg.
             let real = Settings { drive: oneauto::settings::DriveSettings { demo: false, ..Default::default() }, ..settings.clone() };

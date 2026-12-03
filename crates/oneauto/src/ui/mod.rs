@@ -5494,7 +5494,7 @@ mod tests {
                 vec!["Wi-Fi internet: off |  | false".into(), "Network | Wi-Fi internet: off | false | link".into(), "Wi-Fi country: IN | the hotspot's after restart | false".into()],
                 vec!["Hotspot password: new after Forget | paired phones get the new one by themselves | false".into()],
                 vec!["Share my position: off | with the mesh radio's other units | false".into(), "Messages | the off-grid mesh messenger | false | link".into()],
-                vec!["Maps | installed map packs, check their files | false | link".into()],
+                vec!["Maps | installed map packs, check their files | false | link".into(), "Speed limit alert: off | says the limit once when you go over it | false".into()],
                 vec!["Devices | detect and add the OBD adapter, sensors, clock, inputs and knob | false | link".into(), "Sensors and tyres | IMU calibration, tyre sensors, each sensor's state | false | link".into()],
                 vec!["Controls | keys, remotes, knobs and the steering wheel's buttons | false | link".into()],
                 vec!["Demo drive: off | a synthetic drive in place of the car and the sensors | false".into(), "Test alert | the strip, the block and the takeover, once | false | link".into()],
@@ -5520,7 +5520,7 @@ mod tests {
              "Units: Metric", "Speed: km/h", "Distance: km", "Temperature: °C", "Pressure: bar", "Fuel economy: L/100 km", "Altitude: m", "Coordinates: Decimal degrees", "Backlight: PWM on GPIO 18", "Turn the screen off with the ignition: off",
              "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources", "Call clean-up: on", "Voice prompts: on", "Voice volume: 80 %",
              "Pair phone", "Wireless: off", "After unplugging: reconnect wirelessly", "Video: 1080p", "DPI: 200", "Android Auto layout: strip",
-             "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages", "Maps",
+             "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages", "Maps", "Speed limit alert: off",
              "Devices", "Sensors and tyres", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera",
              "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Restart", "Power off", "Power button: off", "Software update", "Time zone: UTC", "Clock: 24 hour", "Date: Day, month", "Performance: off", "Diagnostics", "About", "Save a support bundle"]
         );
@@ -6467,6 +6467,75 @@ mod nav_tests {
         ui.set_metadata(&NavUpdate { status: Some(0), ..Default::default() }, &MediaUpdate::default());
         ui.set_map_fix_at(Some(FIX), t0 + Duration::from_secs(s + 9));
         assert_eq!((live(&ui).1, data(&ui).0), (true, 3));
+    }
+
+    /// Several stops through the buttons: Add stop opens the search, the next place joins, the card and the list show
+    /// them, Remove takes one out, Start then offers Skip stop.
+    #[test]
+    fn stops_are_added_listed_removed_and_skipped_through_the_buttons() {
+        let mut ui = ui(true);
+        let t0 = Instant::now();
+        ui.set_map_fix_at(Some(FIX), t0);
+        ui.set_screen(Screen::Map);
+        ui.view.borrow_mut().guide.choose(navigate::Dest { name: "Demo Cafe".into(), pos: LatLon::new(12.9756, 77.6006) });
+        pump(&mut ui, t0, 1, Some(FIX), |u| u.guide().phase() == navigate::Phase::Preview);
+        ui.press(ButtonId::NavAdd);
+        assert_eq!(ui.take_actions(), [UiAction::OpenNavSearch]);
+        ui.set_screen(Screen::NavSearch);
+        ui.view.borrow_mut().guide.query("12.9616, 77.6066");
+        ui.press_row(0);
+        assert_eq!(ui.take_actions(), [UiAction::OpenMap]);
+        ui.set_screen(Screen::Map);
+        let s = pump(&mut ui, t0, 5, Some(FIX), |u| u.guide().phase() == navigate::Phase::Preview && u.guide().stops().len() == 2);
+        let d = ui.app.global::<app::MapData>();
+        assert!(d.get_nav_has_stops() && d.get_nav_can_add() && d.get_nav_summary().starts_with("2 stops · "), "{}", d.get_nav_summary());
+        ui.press(ButtonId::NavStops);
+        assert_eq!(ui.take_actions(), [UiAction::OpenNavStops]);
+        ui.set_screen(Screen::NavStops);
+        assert_eq!(ui.app.get_nav_stop_names().row_count(), 2);
+        assert!(ui.focus_map().iter().filter(|s| s.0.starts_with("NavRm")).count() == 2);
+        ui.press(ButtonId::NavRm0);
+        assert_eq!(ui.guide().stops().len(), 1);
+        assert_eq!(ui.app.get_nav_stop_names().row_count(), 1);
+        // Back to the map and add one more, then drive: Skip stop is offered, drops the stop, and is gone.
+        ui.press(ButtonId::Back);
+        assert_eq!(ui.take_actions(), [UiAction::OpenMap]);
+        ui.set_screen(Screen::Map);
+        let s = pump(&mut ui, t0, s + 1, Some(FIX), |u| u.guide().phase() == navigate::Phase::Preview);
+        ui.press(ButtonId::NavAdd);
+        ui.take_actions();
+        ui.set_screen(Screen::NavSearch);
+        ui.view.borrow_mut().guide.query("12.9816, 77.5896");
+        ui.press_row(0);
+        ui.take_actions();
+        ui.set_screen(Screen::Map);
+        let s = pump(&mut ui, t0, s + 1, Some(FIX), |u| u.guide().phase() == navigate::Phase::Preview && u.guide().stops().len() == 2);
+        ui.press(ButtonId::NavStart);
+        let s = pump(&mut ui, t0, s + 1, Some(FIX), |u| u.guide().output().is_some());
+        assert!(ui.app.global::<Live>().get_nav_can_skip());
+        assert_eq!(ui.app.global::<Live>().get_nav_stop().to_string(), "Stop 1 of 2");
+        ui.press(ButtonId::NavSkip);
+        pump(&mut ui, t0, s + 1, Some(FIX), |u| !u.app.global::<Live>().get_nav_can_skip());
+        assert_eq!(ui.app.global::<Live>().get_nav_stop().to_string(), "Stop 2 of 2");
+    }
+
+    /// Home offers Navigate only with offline maps (and no guidance); the speed alert reaches the guide.
+    #[test]
+    fn home_offers_navigate_with_maps_and_the_speed_alert_is_set() {
+        let mut ui = ui(false);
+        ui.set_screen(Screen::Home);
+        assert!(!ui.focus_map().iter().any(|s| s.0 == "NavGo"), "no maps");
+        ui.set_offline_maps(true);
+        ui.set_screen(Screen::Map);
+        ui.set_screen(Screen::Home);
+        assert!(ui.focus_map().iter().any(|s| s.0 == "NavGo"));
+        ui.press(ButtonId::NavGo);
+        assert_eq!(ui.take_actions(), [UiAction::OpenNavSearch]);
+        let mut s = Settings::default();
+        s.navigation.speed_alert = true;
+        ui.set_settings(&s, false);
+        ui.set_nav(Nav::demo());
+        assert!(ui.view.borrow().settings.navigation.speed_alert);
     }
 
     #[test]

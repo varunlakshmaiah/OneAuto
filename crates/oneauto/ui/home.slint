@@ -31,12 +31,14 @@ component HomeBase inherits Rectangle {
     // The next turn's lines, or the way into Android Auto.
     out property <string> turn-label: Live.nav-active ? (Live.nav-rerouting ? "REROUTING" : "NEXT TURN") : root.phone ? "NAVIGATION" : "ANDROID AUTO";
     out property <string> turn-big: Live.nav-active ? Live.nav-distance : root.phone ? "No route" : root.nearby != "" ? root.nearby + " is nearby" : "Connect your phone";
-    out property <string> turn-road: Live.nav-active ? Live.nav-road : root.phone ? "Start a route on Android Auto"
+    out property <string> turn-road: Live.nav-active ? Live.nav-road : root.phone ? (Live.nav-offline ? "Navigate here, or start on Android Auto" : "Start a route on Android Auto")
         : root.cert-mismatch ? "Certificate and key don't match"
         : root.cert-missing ? "No Android Auto certificate"
         : root.nearby != "" ? root.nearby-pill : "Plug in a cable, or pair once for wireless";
     out property <string> turn-then: !Live.nav-active ? "" : Live.nav-then-road != "" ? "then " + Live.nav-then-road : Live.nav-destination != "" ? "To " + Live.nav-destination : "";
     out property <string> turn-eta: Live.nav-active && Live.nav-eta != "" ? "ETA " + Live.nav-eta : "";
+    // Our own offline maps can route: an idle card also offers Navigate.
+    out property <bool> nav-go: !Live.nav-active && Live.nav-offline;
     out property <bool> turn-warn: !root.phone && (root.cert-missing || root.cert-mismatch);
     // What is playing: the local player's, else the phone's.
     out property <bool> local: Live.media-target == 1;
@@ -302,6 +304,7 @@ export component CockpitHome inherits HomeBase {
             width: parent.width * 0.72;
             height: parent.height * 0.1;
             text: root.turn-road;
+            visible: !root.nav-go;
             color: root.turn-warn ? Theme.warn : Theme.text;
             font-family: Theme.head-font;
             font-weight: Theme.head-weight;
@@ -325,6 +328,16 @@ export component CockpitHome inherits HomeBase {
         TouchArea {
             clicked => { root.clicked(root.drive-id); }
         }
+        if root.nav-go: Btn {
+        x: (parent.width - self.width) / 2;
+        y: parent.height * 0.62;
+        width: Theme.tap * 2.4;
+        height: Theme.tap;
+        label: "Navigate";
+        primary: true;
+        focused: root.focused == ButtonId.nav-go;
+        clicked => { root.clicked(ButtonId.nav-go); }
+    }
     }
     if root.turn-eta != "": Rectangle {
         x: drive.x + (drive.width - self.width) / 2;
@@ -474,15 +487,25 @@ export component EditorialHome inherits HomeBase {
         Text {
             x: Theme.gap;
             y: parent.height * 0.8 + 4px * Theme.u;
-            width: parent.width - Theme.gap * 2;
             height: parent.height * 0.2 - 8px * Theme.u;
             text: Live.nav-active ? root.turn-then + (Live.nav-remaining != "" ? "  ·  " + Live.nav-remaining : "") : root.phone ? "" : "Tap to set up Android Auto";
+            width: parent.width - Theme.gap * 2 - (root.nav-go ? Theme.tap * 2.4 + Theme.gap : 0px);
             color: Theme.dim;
             font-family: Theme.data-font;
             font-size: Theme.t-l;
             overflow: elide;
             vertical-alignment: center;
         }
+        if root.nav-go: Btn {
+        x: parent.width - self.width - Theme.gap;
+        y: parent.height * 0.8 + 3px * Theme.u;
+        width: Theme.tap * 2.4;
+        height: Theme.tap;
+        label: "Navigate";
+        primary: true;
+        focused: root.focused == ButtonId.nav-go;
+        clicked => { root.clicked(ButtonId.nav-go); }
+    }
     }
     property <length> card-h: root.cards.length > 0 ? max(Theme.tap, 64px * Theme.u) : 0px;
     property <length> ctl-h: root.playing ? Theme.tap : 0px;
@@ -659,6 +682,16 @@ export component MosaicHome inherits HomeBase {
         touch := TouchArea {
             clicked => { root.clicked(root.drive-id); }
         }
+        if root.nav-go: Btn {
+        x: parent.width - self.width - Theme.gap * 2;
+        y: parent.height - self.height - Theme.gap;
+        width: Theme.tap * 2.4;
+        height: Theme.tap;
+        label: "Navigate";
+        primary: true;
+        focused: root.focused == ButtonId.nav-go;
+        clicked => { root.clicked(ButtonId.nav-go); }
+    }
     }
     // The speed and the volume.
     for t[i] in [

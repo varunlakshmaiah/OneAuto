@@ -213,6 +213,17 @@ fn render_screens_to_png() {
                 ui.set_metadata(&nav.nav, &nav.media);
                 draw(&mut ui, &format!("{theme}-{name}"), w, h);
             }
+            // Offline maps installed: Home's idle card offers Navigate, with a phone and without.
+            ui.set_offline_maps(true);
+            ui.set_metadata(&none.nav, &none.media);
+            for (name, phone) in [("home-navigate", true), ("home-navigate-no-phone", false)] {
+                ui.set_wireless(&ready, None);
+                ui.set_screen(Screen::Home);
+                ui.set_phone(phone);
+                ui.set_cert_missing(false);
+                draw(&mut ui, &format!("{theme}-{name}"), w, h);
+            }
+            ui.set_offline_maps(false);
             // f-mesh: the Messages page on the simulated mesh.
             ui.set_wireless(&ready, None);
             ui.set_messages_demo(10);
