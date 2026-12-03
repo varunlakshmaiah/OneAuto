@@ -148,6 +148,23 @@ pub struct Settings {
     pub performance: String,
     /// The display units, the `[units]` table (crate::units): the values stay metric, only their showing changes.
     pub units: crate::units::UnitSettings,
+    /// The `[media]` table: local music's decoding (read at start: a change takes effect at the next boot).
+    pub media: MediaSettings,
+}
+
+/// The `[media]` table. `isolate_decode` (default true): local audio files are decoded by the restricted
+/// `oneauto-mediad` process, not by GStreamer inside OneAuto (docs/security/decoder-isolation.md). Where the image has
+/// no helper (a desktop build) files decode in process either way; false forces that.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MediaSettings {
+    pub isolate_decode: bool,
+}
+
+impl Default for MediaSettings {
+    fn default() -> Self {
+        MediaSettings { isolate_decode: true }
+    }
 }
 
 /// drive: the Drive displays' settings (Settings › Vehicle › Drive displays, and the Drive page's Sensors view).
@@ -530,6 +547,7 @@ impl Default for Settings {
             screen: Default::default(),
             can: Default::default(),
             units: Default::default(),
+            media: Default::default(),
             performance: "off".into(),
         }
     }
@@ -706,6 +724,11 @@ pub fn load(path: &Path) -> Settings {
             s.units = u;
         }
         Some(Err(e)) => log::warn!("settings: units: {}; using its defaults", e.message().lines().next().unwrap_or_default()),
+    }
+    match table.get("media").cloned().map(toml::Value::try_into::<MediaSettings>) {
+        None => {}
+        Some(Ok(m)) => s.media = m,
+        Some(Err(e)) => log::warn!("settings: media: {}; using its defaults", e.message().lines().next().unwrap_or_default()),
     }
     // vehnet: the [can] table, as drive's.
     match table.get("can").cloned().map(toml::Value::try_into::<crate::vehicle::can::CanSettings>) {

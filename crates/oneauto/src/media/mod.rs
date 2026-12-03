@@ -16,6 +16,8 @@ pub mod pipeline;
 pub mod player;
 pub mod playlist;
 pub mod queue;
+#[cfg(target_os = "linux")]
+pub mod remote;
 pub mod resume;
 pub mod run;
 pub mod scan;

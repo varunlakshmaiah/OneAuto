@@ -476,6 +476,20 @@ btaudio() {
     setpriv --nnp chpst -u btaudio:btaudio /usr/sbin/oneauto-btaudio "$o/sock" </dev/null >/dev/null 2>>"$kmsg" &
   log "Bluetooth decoder started"
 }
+# Decoder isolation (0.17.0): local music's decoder, so no file from a USB drive is parsed in OneAuto: as uid and gid
+# mediad (no new privileges, Unix sockets only), in root's /run/oneauto-mediad made mediad:oneauto 0750, so OneAuto may
+# connect and nobody else; GStreamer's registry the squashfs's, never rebuilt, and one malloc arena a thread. OneAuto
+# hands it each file as an open read-only descriptor (it needs no access to a drive) and reads PCM back. On the first
+# local audio file, and again after one died (a crafted file ended it): pidof finds none. Its lines to the kernel log.
+mediad() {
+  [ -x /usr/sbin/oneauto-mediad ] || { log "no local music decoder in this image"; return 0; }
+  ! pidof oneauto-mediad >/dev/null || return 0
+  o=$run/oneauto-mediad
+  [ -d "$o" ] || { mkdir -m 0750 "$o" && chown mediad:oneauto "$o"; } || { log "no local music decoder directory"; return 0; }
+  GST_REGISTRY=/usr/lib/gstreamer-1.0/registry.bin GST_REGISTRY_UPDATE=no MALLOC_ARENA_MAX=2 \
+    setpriv --nnp chpst -u mediad:mediad /usr/sbin/oneauto-mediad "$o/sock" </dev/null >/dev/null 2>>"$kmsg" &
+  log "local music decoder started"
+}
 # The HDMI monitor's helper (DDC/CI brightness, CEC power), as OneAuto asks (h) once a monitor is added or detected: it
 # starts as root only to open the connector's DDC bus and /dev/cec0, then drops itself to uid and gid hdmi (no new
 # privileges, limits, a system-call filter that allows Unix sockets and refuses I2C_SLAVE_FORCE and I2C_RDWR), in root's
@@ -557,6 +571,7 @@ while :; do
     f) radio ;;
     t) rds_clock ;;
     u) btaudio ;;
+    e) mediad ;;
     h) hdmi ;;
     g) gnss_clock ;;
     d) hw ;;

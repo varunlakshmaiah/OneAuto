@@ -777,4 +777,17 @@ fn power_button_pin_steps_and_holds_to_free_pins() {
     d.apply(D::PinStep(0, 1)); // the ignition's step never takes the button's pin
     assert_ne!(d.pin_ignition, 5);
     assert_eq!(oneauto::vehicle::hw_line(&d).split(' ').count(), 8);
+
+/// `[media] isolate_decode`: on by default and in every file before it; off when the file says so; a wrong type keeps the default.
+#[test]
+fn media_isolate_decode_defaults_on() {
+    let p = dir("media").join("settings.toml");
+    assert!(Settings::default().media.isolate_decode);
+    std::fs::write(&p, "core = \"main\"\n").unwrap();
+    assert!(load(&p).media.isolate_decode, "an old file");
+    std::fs::write(&p, "[media]\nisolate_decode = false\n").unwrap();
+    assert!(!load(&p).media.isolate_decode);
+    assert!(oneauto::settings::check_strict(&p).is_ok());
+    std::fs::write(&p, "[media]\nisolate_decode = \"no\"\n").unwrap();
+    assert!(load(&p).media.isolate_decode, "a wrong type: the default");
 }

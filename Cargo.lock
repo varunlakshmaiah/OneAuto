@@ -3560,6 +3560,7 @@ dependencies = [
  "oneauto-dsp",
  "oneauto-mapread",
  "oneauto-maps",
+ "oneauto-mediad",
  "oneauto-mesh",
  "oneauto-net",
  "oneauto-obd",
@@ -3651,6 +3652,18 @@ name = "oneauto-maps"
 version = "0.17.0"
 dependencies = [
  "oneauto-data",
+]
+
+[[package]]
+name = "oneauto-mediad"
+version = "0.17.0"
+dependencies = [
+ "gstreamer",
+ "gstreamer-app",
+ "libc",
+ "oneauto",
+ "oneauto-data",
+ "rustix 1.1.6",
 ]
 
 [[package]]
