@@ -742,3 +742,34 @@ fn mount_point_table() {
     assert_eq!(mount_point(None, "sdc"), "/run/media/usb-sdc");
     assert_eq!(INTERNAL, "/run/media/internal");
 }
+
+/// docs/design/storage.md: slot and partition discovery by the kernel's naming rule, on the card and on a USB SSD.
+#[test]
+fn boot_disk_naming_on_the_card_and_on_a_usb_ssd() {
+    use oneauto_storage::run::card_of;
+    let at = |dev: &str| format!("/dev/root / squashfs ro 0 0\n{dev} /var/lib/oneauto ext4 rw 0 0\n");
+    for (dev, disk) in [("/dev/mmcblk0p5", "mmcblk0"), ("/dev/mmcblk1p5", "mmcblk1"), ("/dev/sda5", "sda"), ("/dev/sdb5", "sdb"), ("/dev/sdab5", "sdab")] {
+        assert_eq!(card_of(&at(dev)).as_deref(), Some(disk), "{dev}");
+    }
+    for dev in ["/dev/mmcblk0p4", "/dev/mmcblk0p6", "/dev/sda4", "/dev/sda", "/dev/sda15", "/dev/mmcblk0", "/dev/nvme0n1p5", "/dev/sdap5", "mmcblk0p5", "/dev/mmcblkp5", "/dev/sd5", "/dev/loop5"] {
+        assert_eq!(card_of(&at(dev)), None, "{dev}");
+    }
+    assert_eq!(card_of("/dev/root / squashfs ro 0 0\n"), None);
+    // p after a digit, none after letters.
+    for (disk, n, want) in [("mmcblk0", 4, "mmcblk0p4"), ("mmcblk1", 6, "mmcblk1p6"), ("sda", 4, "sda4"), ("sdb", 1, "sdb1"), ("sdaa", 3, "sdaa3")] {
+        assert_eq!(part_name(disk, n).as_deref(), Some(want));
+    }
+    assert!(valid_dev(&part_name("sda", 4).unwrap()) && valid_dev(&part_name("mmcblk1", 4).unwrap()));
+    for bad in ["", "mmcblk", "sd", "sdaaa", "sda1", "mmcblk0p1", "nvme0n1", "../sda", "SDA"] {
+        assert_eq!(part_name(bad, 4), None, "{bad:?}");
+    }
+    // The disk "/" is on, from sysfs's link for its device number.
+    for (link, disk) in [
+        ("../../devices/platform/soc/fe340000.mmc/mmc_host/mmc0/mmc0:0001/block/mmcblk0/mmcblk0p6", Some("mmcblk0")),
+        ("../../devices/platform/scb/fd500000.pcie/pci0000:00/0000:00:00.0/0000:01:00.0/usb1/1-1/1-1.1/1-1.1:1.0/host0/target0:0:0/0:0:0:0/block/sda/sda6", Some("sda")),
+        ("../../devices/virtual/block/loop0", None),
+        ("../../devices/x/block/sdaaa/sdaaa6", None),
+    ] {
+        assert_eq!(disk_of_link(link).as_deref(), disk, "{link}");
+    }
+}

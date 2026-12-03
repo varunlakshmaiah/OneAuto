@@ -13,6 +13,6 @@ pub mod sys;
 
 pub use mbr::{DISK_SIGNATURE, Entry, Mbr, MbrError, TABLE};
 pub use plan::{ALIGN, AREA, KEPT_DATA, KEPT_EXFAT, MIN_CARD, P4_MIN, P4_START, P4_TAIL, Plan, TYPE_EXFAT, TYPE_PENDING, blank, p4_sectors, pending, plan};
-pub use policy::{INTERNAL, MEDIA, USB_FILESYSTEMS, mount_options, mount_point, note_for, usb_allowed, usb_note, valid_dev};
+pub use policy::{INTERNAL, MEDIA, USB_FILESYSTEMS, mount_options, mount_point, note_for, usb_allowed, usb_note, valid_dev, part_name, disk_of_link};
 pub use run::{Disk, Sys, hotplug, internal};
 pub use sniff::{Fs, exfat_adoptable, exfat_signature, sniff};

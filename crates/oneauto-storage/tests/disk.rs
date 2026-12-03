@@ -111,6 +111,8 @@ struct Fake {
     asked: bool,
     /// /etc/oneauto/usb-filesystems (S-H1); None: the image's default.
     usb_fs: Option<String>,
+    /// The disk "/" is on, when the test says (a USB SSD boot); None: the data partition's mount's.
+    boot: Option<String>,
 }
 
 impl Fake {
@@ -194,6 +196,9 @@ impl Sys for Fake {
             s += &format!("{d} {a} vfat ro,nosuid,nodev,noexec,noatime 0 0\n");
         }
         s
+    }
+    fn boot_disk(&self) -> Option<String> {
+        self.boot.clone().or_else(|| card_of(&self.mounts()))
     }
     fn read_sys(&self, path: &str) -> io::Result<String> {
         self.sysfs.borrow().get(path).cloned().ok_or(io::ErrorKind::NotFound.into())
@@ -816,4 +821,20 @@ fn hotplug_random_env_never_panics() {
         }
         let _ = hotplug(&e, &f);
     }
+}
+
+/// docs/design/storage.md: a unit booted from a USB SSD (root on sda6): sda and its partitions are the boot disk, never a
+/// drive under /run/media/usb-*; any other sd disk still is.
+#[test]
+fn hotplug_leaves_the_boot_ssd_alone() {
+    let v = volume("ssd-p1", 64, &["mkfs.vfat", "-i", "1234ABCD"]);
+    let f = Fake { boot: Some("sda".into()), nodes: [("sda1".to_string(), v.0.clone())].into(), ..Fake::default() };
+    for (dev, t) in [("sda", "disk"), ("sda1", "partition"), ("sda4", "partition")] {
+        hotplug(&add(dev, t), &f).unwrap();
+    }
+    assert!(f.ops().is_empty(), "{:?}", f.ops());
+    assert!(f.logs().contains("sda1: the boot disk, not a USB drive"));
+    let g = Fake { boot: Some("sda".into()), nodes: [("sdb1".to_string(), v.0.clone())].into(), ..Fake::default() };
+    hotplug(&add("sdb1", "partition"), &g).unwrap();
+    assert!(g.ops().iter().any(|o| o.starts_with("mount ")), "a second USB drive still mounts: {:?}", g.ops());
 }
