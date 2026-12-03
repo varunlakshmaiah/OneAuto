@@ -546,7 +546,7 @@ ask d
 echo "ok $t"
 
 t=hw_file_junk_and_taken_pins_are_refused
-for bad in 'x' '1 1 17' '1 1 17 27 22 16 20 9' '1 1 17 27 22 16 $(reboot)' '1 1 1234 27 22 16 20'; do
+for bad in 'x' '1 1 17' '1 1 17 27 22 16 20 5 9' '1 1 17 27 22 16 $(reboot)' '1 1 1234 27 22 16 20'; do
   card
   devices_sys
   printf '%s\n' "$bad" >"$tmp/data/hw"
