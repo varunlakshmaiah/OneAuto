@@ -9,6 +9,8 @@ use crate::am::AmRx;
 use crate::fm::FmRx;
 use crate::general::GeneralRx;
 use crate::proto::{Cmd, Event};
+use crate::aprs::AprsRx;
+use crate::sonde::SondeRx;
 
 /// A signal report this often (in input samples: a quarter of a second).
 const REPORT_DIV: u32 = 4;
@@ -19,17 +21,21 @@ pub struct Rx {
     fm: Option<FmRx>,
     am: Option<AmRx>,
     general: Option<GeneralRx>,
+    /// The hobby decoders: APRS taps the general receiver's audio; the sonde's is its own receiver.
+    aprs: Option<AprsRx>,
+    sonde: Option<SondeRx>,
     /// The general receiver's squelch, dB over the noise (0 open).
     squelch: f32,
     /// FM de-emphasis in µs.
     deemph: u32,
     power: f64,
     n: u32,
+    aprs_frames: u32,
 }
 
 impl Default for Rx {
     fn default() -> Self {
-        Rx { mode: None, profile: None, fm: None, am: None, general: None, squelch: 10.0, deemph: 50, power: 0.0, n: 0 }
+        Rx { mode: None, profile: None, fm: None, am: None, general: None, aprs: None, sonde: None, squelch: 10.0, deemph: 50, power: 0.0, n: 0, aprs_frames: 0 }
     }
 }
 
@@ -67,6 +73,13 @@ impl Rx {
         // The general receiver: a new one at each channel (its filters differ by demodulator).
         self.general = match mode {
             Mode::General { hz, demod } => Some(GeneralRx::new(f64::from(hz) - f64::from(p.hz), demod, self.squelch)),
+            // APRS: narrow FM with the squelch open (the decoder needs the noise too).
+            Mode::Aprs { hz } => Some(GeneralRx::new(f64::from(hz) - f64::from(p.hz), crate::arbiter::Demod::Nfm, 0.0)),
+            _ => None,
+        };
+        self.aprs = matches!(mode, Mode::Aprs { .. }).then(AprsRx::default);
+        self.sonde = match mode {
+            Mode::Sonde { hz } => Some(SondeRx::new(f64::from(hz) - f64::from(p.hz))),
             _ => None,
         };
         (self.mode, self.profile) = (Some(mode), Some(p));
@@ -74,7 +87,7 @@ impl Rx {
 
     /// Nothing in process any more.
     pub fn clear(&mut self) {
-        (self.mode, self.profile, self.fm, self.am, self.general) = (None, None, None, None, None);
+        (self.mode, self.profile, self.fm, self.am, self.general, self.aprs, self.sonde) = (None, None, None, None, None, None, None);
     }
 
     /// The FM carrier's offset from where it is tuned, in Hz (the calibration's frequency correction).
@@ -118,7 +131,35 @@ impl Rx {
                 // The stereo field says whether the squelch is open (100) or shut (0).
                 out(Out::Line(Event::Signal { hz, level: m.level, snr: m.snr, stereo: if m.open { 100 } else { 0 } }.encode()));
             }
+            if let Some(a) = self.aprs.as_mut() {
+                let mut heard = Vec::new();
+                for s in pcm.chunks_exact(2) {
+                    a.push(f32::from(s[0]) / 16384.0, &mut heard);
+                }
+                for st in heard {
+                    out(Out::Line(Event::Station(st).encode()));
+                }
+                if a.frames != self.aprs_frames {
+                    self.aprs_frames = a.frames;
+                    out(Out::Line(Event::Frames { heard: a.frames, ok: a.frames }.encode()));
+                }
+            }
             if pcm.is_empty() { recycle(pcm) } else { out(Out::Pcm(pcm)) }
+            return;
+        }
+        if let Some(sd) = self.sonde.as_mut() {
+            let mut fixes = Vec::new();
+            let (before, level) = (sd.heard, sd.level);
+            sd.feed(buf, &mut fixes);
+            for f in fixes {
+                out(Out::Line(Event::Sonde(f).encode()));
+            }
+            if sd.heard != before {
+                out(Out::Line(Event::Frames { heard: sd.heard, ok: sd.decoded }.encode()));
+            }
+            if sd.level != level {
+                out(Out::Line(Event::Signal { hz, level: sd.level, snr: 0.0, stereo: 0 }.encode()));
+            }
             return;
         }
         if let Some(a) = self.am.as_mut() {

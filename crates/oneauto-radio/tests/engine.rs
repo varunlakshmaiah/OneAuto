@@ -179,3 +179,19 @@ fn drm_is_a_stub_that_says_so() {
     assert!(seen.iter().any(|e| matches!(e, Event::Mode { name, note, .. } if name == "drm" && note == oneauto_radio::arbiter::DRM_NOTE)), "{seen:?}");
     assert!(!std::iter::from_fn(|| out.try_recv().ok()).any(|o| matches!(o, Out::Pcm(_))), "no audio");
 }
+
+/// The hobby decoders through the engine with the simulated band: the APRS channel's packets and the sonde's frames,
+/// from 8-bit I/Q through the real receivers (narrow FM, GFSK) to protocol lines.
+#[test]
+fn aprs_stations_and_a_radiosonde_are_decoded_from_simulated_iq() {
+    let (tx, out) = spawn(SimDongle::new(false), Some(no_wait));
+    tx.send(In::Cmd(Cmd::Source(Some(Mode::Aprs { hz: 145_825_000 })))).unwrap();
+    tx.send(In::Cmd(Cmd::Audible(true))).unwrap();
+    let seen = until(&out, "an APRS station", |e| matches!(e, Event::Station(s) if s.call == "VU3DEM-9"));
+    assert!(seen.iter().any(|e| matches!(e, Event::Mode { name, .. } if name == "aprs")), "{seen:?}");
+    assert!(matches!(seen.last(), Some(Event::Station(s)) if (s.lat - 13.0867).abs() < 1e-3 && s.comment.starts_with("OneAuto")), "{seen:?}");
+    tx.send(In::Cmd(Cmd::Source(Some(Mode::Sonde { hz: 403_000_000 })))).unwrap();
+    let seen = until(&out, "a radiosonde", |e| matches!(e, Event::Sonde(f) if f.serial == "N1230001"));
+    let Some(Event::Sonde(f)) = seen.last() else { panic!() };
+    assert!((f.lat - 13.2).abs() < 0.01 && (f.alt_m - 9000.0).abs() < 100.0, "{f:?}");
+}

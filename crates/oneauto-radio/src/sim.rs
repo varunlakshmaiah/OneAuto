@@ -38,6 +38,9 @@ pub enum Kind {
     Usb,
     /// A plain carrier (the spectrum view's tone, a calibration reference).
     Tone,
+    /// An APRS station (AFSK 1200 packets on narrow FM) and an RS41 radiosonde (GFSK 4800 frames).
+    Aprs,
+    Sonde,
 }
 
 /// The simulated band: its stations and the noise floor (dBFS per sample); what every station plays (the tests'
@@ -78,6 +81,9 @@ impl Default for Band {
                 // The Emergency page's demo: marine channel 16 (narrow FM), the airband's 121.5 MHz (AM), 20 m voice (USB).
                 Station { hz: 156_800_000, db: -30.0, kind: Kind::Nfm, ps: "", rt: "", pty: 0, pi: 0, stereo: false },
                 am(121_500_000, -32.0, ""),
+                // The hobby pages' demo: an APRS channel (the ISS's) and a radiosonde.
+                Station { hz: 145_825_000, db: -28.0, kind: Kind::Aprs, ps: "", rt: "", pty: 0, pi: 0, stereo: false },
+                Station { hz: 403_000_000, db: -26.0, kind: Kind::Sonde, ps: "", rt: "", pty: 0, pi: 0, stereo: false },
                 Station { hz: 14_200_000, db: -34.0, kind: Kind::Usb, ps: "", rt: "", pty: 0, pi: 0, stereo: false },
             ],
         }

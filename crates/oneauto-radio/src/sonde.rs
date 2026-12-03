@@ -267,18 +267,21 @@ pub fn decode_frame(raw: &[u8]) -> Option<Fix> {
     None
 }
 
-/// The bit stream to frames: the header search at every phase of the 10 samples a bit, then the bytes.
+/// The bit stream to frames: the header search at every phase of the 10 samples a bit; the phases where it matches
+/// are collected over one bit time and the middle one is the sampling instant; then the bytes.
 pub struct Framer {
     dc: f32,
-    n: usize,
+    n: u64,
     regs: [u64; SPS],
-    /// Locked: the phase, the polarity, the frame so far and its bit count.
-    lock: Option<(usize, bool, Vec<u8>, usize)>,
+    /// A header seen: the sample it first matched at, the polarity, and the offsets (from that sample) that matched.
+    seen: Option<(u64, bool, Vec<u64>)>,
+    /// Locked: the phase, the sample after which the data starts, the polarity, the frame so far and its bit count.
+    lock: Option<(usize, u64, bool, Vec<u8>, usize)>,
 }
 
 impl Default for Framer {
     fn default() -> Self {
-        Framer { dc: 0.0, n: 0, regs: [0; SPS], lock: None }
+        Framer { dc: 0.0, n: 0, regs: [0; SPS], seen: None, lock: None }
     }
 }
 
@@ -287,44 +290,57 @@ impl Framer {
     pub fn push(&mut self, d: f32) -> Option<Vec<u8>> {
         self.dc += 0.001 * (d - self.dc);
         let bit = d > self.dc;
-        let ph = self.n % SPS;
-        self.n = self.n.wrapping_add(1);
+        let n = self.n;
+        let ph = (n % SPS as u64) as usize;
+        self.n += 1;
         self.regs[ph] = (self.regs[ph] << 1) | u64::from(bit);
-        match self.lock.as_mut() {
+        if let Some((p, after, inv, f, nb)) = self.lock.as_mut() {
+            if ph != *p || n <= *after {
+                return None;
+            }
+            let b = bit != *inv;
+            if *nb % 8 == 0 {
+                f.push(0);
+            }
+            if let Some(last) = f.last_mut() {
+                *last |= u8::from(b) << (*nb % 8);
+            }
+            *nb += 1;
+            let want = if f.len() > 0x38 && f[0x38] ^ MASK[0x38 % 64] == 0xF0 { FRAME_EXT } else { FRAME_STD };
+            if *nb % 8 == 0 && f.len() >= want {
+                let out = std::mem::take(f);
+                self.lock = None;
+                self.regs = [0; SPS];
+                return Some(out);
+            }
+            return None;
+        }
+        let r = self.regs[ph];
+        let matches = |inv: bool| ((if inv { !r } else { r }) ^ HEADER).count_ones() <= 1;
+        match self.seen.as_mut() {
             None => {
-                let r = self.regs[ph];
                 for inv in [false, true] {
-                    if ((if inv { !r } else { r }) ^ HEADER).count_ones() <= 2 {
-                        let mut f = Vec::with_capacity(FRAME_EXT);
-                        f.extend(HEADER.to_be_bytes().iter().map(|b| b.reverse_bits()));
-                        self.lock = Some((ph, inv, f, 0));
+                    if matches(inv) {
+                        self.seen = Some((n, inv, vec![0]));
                         break;
                     }
                 }
-                None
             }
-            Some((p, inv, f, nb)) => {
-                if ph != *p {
-                    return None;
+            Some((n0, inv, offs)) => {
+                if matches(*inv) {
+                    offs.push(n - *n0);
                 }
-                let b = bit != *inv;
-                if *nb % 8 == 0 {
-                    f.push(0);
+                if n - *n0 >= SPS as u64 - 1 {
+                    let mid = offs[offs.len() / 2];
+                    let (p, after, inv) = (((*n0 + mid) % SPS as u64) as usize, *n0 + mid, *inv);
+                    let mut f = Vec::with_capacity(FRAME_EXT);
+                    f.extend(HEADER.to_be_bytes().iter().map(|b| b.reverse_bits()));
+                    self.lock = Some((p, after, inv, f, 0));
+                    self.seen = None;
                 }
-                if let Some(last) = f.last_mut() {
-                    *last |= u8::from(b) << (*nb % 8);
-                }
-                *nb += 1;
-                let want = if f.len() > 0x38 && f[0x38] ^ MASK[0x38 % 64] == 0xF0 { FRAME_EXT } else { FRAME_STD };
-                if *nb % 8 == 0 && f.len() >= want {
-                    let out = std::mem::take(f);
-                    self.lock = None;
-                    self.regs = [0; SPS];
-                    return Some(out);
-                }
-                None
             }
         }
+        None
     }
 }
 
