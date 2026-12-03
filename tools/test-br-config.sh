@@ -206,6 +206,29 @@ grep -q -- "-DAPI=OFF -DWEBVIEWER=OFF" buildroot/package/ais-catcher/ais-catcher
 grep -q "DISABLE_INTERACTIVE=yes" buildroot/package/readsb/readsb.mk || fail "readsb is not built without its screen"
 grep -qx 'pub const ADSB: &str = "/usr/bin/readsb";' crates/oneauto-radio/src/arbiter.rs || fail "the radio does not run /usr/bin/readsb"
 grep -qx 'pub const AIS: &str = "/usr/bin/AIS-catcher";' crates/oneauto-radio/src/arbiter.rs || fail "the radio does not run /usr/bin/AIS-catcher"
+# 0.18.0: the speech engine, pinned to a release and hashed, built without the extras (audio output, sonic, mbrola,
+# speech-player, async threads), the library alone on the target, with the legal files hashed for legal-info.
+d=buildroot/package/espeak-ng
+for f in Config.in espeak-ng.mk espeak-ng.hash; do [ -f "$d/$f" ] || fail "$d/$f missing"; done
+grep -qxF 'source "$BR2_EXTERNAL_ONEAUTO_PATH/package/espeak-ng/Config.in"' buildroot/Config.in || fail "buildroot/Config.in does not source espeak-ng"
+has buildroot/configs/oneauto_rpi4_defconfig "BR2_PACKAGE_ESPEAK_NG=y"
+grep -qx espeak-ng $board/car-packages.txt || fail "car-packages.txt lacks espeak-ng"
+grep -qE '^ESPEAK_NG_VERSION = [0-9]+\.[0-9]+\.[0-9]+$' $d/espeak-ng.mk || fail "espeak-ng is not pinned to a release"
+grep -qE '^sha256  [0-9a-f]{64}  espeak-ng-[0-9.]+\.tar\.gz$' $d/espeak-ng.hash || fail "espeak-ng's tarball has no hash"
+grep -qx 'ESPEAK_NG_LICENSE = GPL-3.0+, BSD-2-Clause, Apache-2.0, Unicode-DFS-2015' $d/espeak-ng.mk || fail "espeak-ng has no licence"
+for l in COPYING COPYING.BSD2 COPYING.APACHE COPYING.UCD; do
+  grep -qE "^sha256  [0-9a-f]{64}  $l\$" $d/espeak-ng.hash || fail "espeak-ng's $l has no hash"
+  grep -qE "^ESPEAK_NG_LICENSE_FILES = .*\b$l\b" $d/espeak-ng.mk || fail "espeak-ng's $l is not a legal-info file"
+done
+for o in --without-async --without-pcaudiolib --without-sonic --without-speechplayer --without-klatt --without-mbrola; do
+  grep -q -- "$o" $d/espeak-ng.mk || fail "espeak-ng is built with the extra $o"
+done
+grep -qx 'ESPEAK_NG_DEPENDENCIES = host-espeak-ng' $d/espeak-ng.mk || fail "the data is not compiled by the host build"
+grep -qx 'HOST_ESPEAK_NG_DEPENDENCIES =' $d/espeak-ng.mk || fail "the host build depends on itself"
+grep -q 'src/libespeak-ng.la' $d/espeak-ng.mk || fail "the target builds more than the library"
+grep -qx 'pub const LANGS: &\[&str\] = &\["en", "en-US", "hi", "kn", "ta", "te"\];' crates/oneauto-speech/src/proto.rs || fail "the speech helper's languages changed: update the data list in espeak-ng.mk"
+grep -q '^ESPEAK_NG_LANG_FILES = gmw/en gmw/en-US inc/hi dra/kn dra/ta dra/te$' $d/espeak-ng.mk || fail "espeak-ng's data is not the helper's languages"
+grep -qF 'const LIBRARY: &str = "/usr/lib/libespeak-ng.so.1";' crates/oneauto-speech/src/bin/oneauto-speechd.rs || fail "the helper does not load the installed library"
 # 0.12: USB capture is back for the reverse camera (MEDIA_USB_SUPPORT), so the DVB core is what stays off.
 grep -qx '# CONFIG_DVB_CORE is not set' $board/linux.fragment || fail "a DVB driver could claim the RTL-SDR"
 mk=$pk/gst1-v4l2codecs.mk

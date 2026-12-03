@@ -136,3 +136,30 @@ is refused with a reason). Nothing here changes raster maps: PNG, JPEG and WebP 
   PNGs to `$ONEAUTO_RENDER_DIR`. The golden check is a hash of the fixture's pixels (`render/tests.rs`).
 - Speed: a dense tile (1 685 features, 58 KB) decodes in 0.3 ms and draws in about 5 ms on the Mac's arm64 Docker VM
   (release); a Pi 4 is not measured and is expected several times slower, still well inside the reader's 3 s watchdog.
+
+## 7. Spoken directions (`oneauto-speech`, wave 1)
+
+- **Engine:** espeak-ng 1.52.0 (GPL-3.0+), package `buildroot/package/espeak-ng`: the library only (`libespeak-ng.so.1`, about
+  1.4 MB) and the data of the languages in `proto::LANGS` (English `en`/`en-US`, Hindi, Kannada, Tamil, Telugu: about 1.4 MB).
+  Built without pcaudiolib, sonic, mbrola, speech-player, klatt and the async mode (so no thread and no audio device).
+  Its data is compiled by the espeak-ng program itself, which cannot run in a cross build, so `host-espeak-ng` builds
+  natively and the target copies the five languages out of it (`share/espeak-ng-data` in the host tree); the target
+  builds `src/libespeak-ng.la` only. Legal files (GPL-3.0, BSD-2, Apache-2.0, Unicode) are hashed for `legal-info`.
+- **Why the library, not `espeak-ng --stdout`:** the helper's filter forbids exec and new processes, so a flaw in the
+  engine cannot start anything, and a child would need the same limits again. The helper `dlopen`s the library, calls it
+  in its synchronous mode (PCM arrives in a callback inside `espeak_Synth`: no device, no thread, no file) and nothing
+  links it, so the crates build and test without espeak-ng.
+- **Helper `oneauto-speechd`:** uid and gid `speech` (1016), `/run/oneauto-speech` `speech:oneauto 0750`, started by root on
+  request byte `v` at the first spoken prompt. Order: bind the socket, set the limits (256 MiB, no file written, 64
+  descriptors, no core), load the engine and its data, install the filters (Unix sockets only; no exec, no clone, no file
+  made or changed), then serve one request per connection with a 2 s read timeout and a 5 s watchdog (SIGALRM).
+- **Protocol (`proto.rs`):** `[lang_len u8][lang][text_len u16][text]` (text at most 200 bytes, no control characters, a
+  language from the fixed list) and `[status][rate u32][len u32][PCM]` (at most 2 MiB, rate 8 to 48 kHz), both read with
+  their bounds checked before the bytes.
+- **Player:** `speaker::Speaker` is one thread started at the first prompt: queue (`queue.rs`: dedupe by key, higher priority
+  cuts in, same priority replaces the one waiting, two wait at most), cache (64 phrases, 4 MiB), resample to 16 kHz mono,
+  the volume setting, then the audio sink's Speech stream (the phone's own prompts' stream, which the mixer ducks music
+  under) in 100 ms chunks never more than 150 ms ahead of the clock (the mixer holds 250 ms).
+- **Phrases (`phrases.rs`):** a `Language` impl per language (English first); `Prepare` within about 40 s of the manoeuvre
+  (300 m to 1.2 km), `Now` within about 4 s (at least 40 m); distances rounded for the ear in metres and kilometres or
+  feet and miles.

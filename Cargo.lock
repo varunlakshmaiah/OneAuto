@@ -3585,6 +3585,7 @@ dependencies = [
  "oneauto-radio",
  "oneauto-screen",
  "oneauto-sensors",
+ "oneauto-speech",
  "oneauto-storage",
  "oneauto-update",
  "png",
@@ -3775,6 +3776,16 @@ dependencies = [
  "oneauto-data",
  "rustix 1.1.6",
  "serde_json",
+]
+
+[[package]]
+name = "oneauto-speech"
+version = "0.18.0"
+dependencies = [
+ "libc",
+ "oneauto-data",
+ "oneauto-navtypes",
+ "rustix 1.1.6",
 ]
 
 [[package]]

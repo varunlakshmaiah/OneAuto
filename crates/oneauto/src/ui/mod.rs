@@ -668,6 +668,7 @@ pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
         ("Sound processing", &[ButtonId::Dsp, ButtonId::Equaliser, ButtonId::Speakers, ButtonId::Loudness]),
         ("Music sources", &[ButtonId::Sources]),
         ("Phone calls", &[ButtonId::CallCleanup]),
+        ("Spoken directions", &[ButtonId::SpeechVoice, ButtonId::SpeechVolume]),
     ]),
     (ButtonId::CatPhone, "Phone & Android Auto", &[
         ("Phones", &[ButtonId::PairPhone]),
@@ -744,10 +745,10 @@ pub enum Ctl {
 /// for the grace period, a sheet for a longer list, the theme's pickers; else a link to its page or an action.
 pub fn kind(b: ButtonId) -> Ctl {
     match b {
-        ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile | ButtonId::HdmiOff | ButtonId::CallCleanup => Ctl::Switch,
+        ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile | ButtonId::HdmiOff | ButtonId::CallCleanup | ButtonId::SpeechVoice => Ctl::Switch,
         ButtonId::Night | ButtonId::AfterUnplug | ButtonId::Shutdown | ButtonId::MeshShare | ButtonId::UnitPreset | ButtonId::Performance => Ctl::Segmented,
         b if unit_field(b).is_some() => Ctl::Sheet,
-        ButtonId::Volume | ButtonId::VolStart | ButtonId::VolMax | ButtonId::BrightDay | ButtonId::BrightNight | ButtonId::Loudness | ButtonId::AlertCoolant | ButtonId::AlertBattery | ButtonId::AlertTyre => Ctl::Slider,
+        ButtonId::Volume | ButtonId::VolStart | ButtonId::VolMax | ButtonId::BrightDay | ButtonId::BrightNight | ButtonId::Loudness | ButtonId::SpeechVolume | ButtonId::AlertCoolant | ButtonId::AlertBattery | ButtonId::AlertTyre => Ctl::Slider,
         ButtonId::Grace => Ctl::Chips,
         ButtonId::DisplayMode | ButtonId::Tier | ButtonId::Dpi | ButtonId::AaLayout | ButtonId::TimeZone | ButtonId::OutCard | ButtonId::MicCard | ButtonId::Pinned | ButtonId::Backlight | ButtonId::PowerButton | ButtonId::Hotspot | ButtonId::Country => Ctl::Sheet,
         ButtonId::Theme => Ctl::Cores,
@@ -909,6 +910,8 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
         ButtonId::Country => SettingChange::Country(next(&COUNTRIES, &s.wifi_country)),
         ButtonId::NetSwitch => SettingChange::WifiInternet(!s.wifi_internet),
         ButtonId::CallCleanup => SettingChange::CallCleanup(!s.call_cleanup),
+        ButtonId::SpeechVoice => SettingChange::SpeechVoice(!s.speech.voice),
+        ButtonId::SpeechVolume => SettingChange::SpeechVolumeStep(5 * by),
         ButtonId::Theme => SettingChange::Core(next(&crate::settings::CORES, &s.core)),
         ButtonId::Scheme => SettingChange::Scheme(next(&crate::settings::SCHEMES, &s.scheme)),
         ButtonId::MeshShare => SettingChange::MeshShare(next(&crate::settings::MESH_SHARE, &s.mesh_share)),
@@ -960,6 +963,7 @@ fn slide_change(v: &View, b: ButtonId, f: f32, last: bool, asked: &std::cell::Ce
         ButtonId::Volume if last => (SettingChange::VolumeStep, now(s.volume)),
         ButtonId::VolStart if last => (SettingChange::VolumeStartStep, now(s.volume_start)),
         ButtonId::VolMax if last => (SettingChange::VolumeMaxStep, now(s.volume_max)),
+        ButtonId::SpeechVolume if last => (SettingChange::SpeechVolumeStep, now(s.speech.volume)),
         _ => return None,
     };
     asked.set((!last).then_some((b, target.clamp(crate::power::backlight::MIN_LEVEL as i32, 100) as u32)));
@@ -1031,6 +1035,8 @@ fn setting_row(v: &View, id: ButtonId) -> SettingRow {
         }
         ButtonId::NetSwitch => row(format!("Wi-Fi internet: {}", on(s.wifi_internet)), "", false),
         ButtonId::CallCleanup => row(format!("Call clean-up: {}", on(s.call_cleanup)), "echo and noise removed from your voice on calls", false),
+        ButtonId::SpeechVoice => row(format!("Voice prompts: {}", on(s.speech.voice)), "offline turn-by-turn directions, spoken over the music", false),
+        ButtonId::SpeechVolume => row(format!("Voice volume: {} %", s.speech.volume), "", true),
         ButtonId::Theme => row(format!("Layout: {}", theme::CORES[theme::index(&crate::settings::CORES, &s.core)].0), "the shape of every screen", false),
         ButtonId::Scheme => row(format!("Colours: {}", theme::SCHEMES[theme::index(&crate::settings::SCHEMES, &s.scheme)].name), "any colour scheme works with any layout", false),
         ButtonId::TouchCal => link("Touch calibration", "four crosses to touch, for a screen that misreads"),
@@ -1134,6 +1140,7 @@ fn control(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::Wireless => ("Wireless Android Auto".into(), s.wireless),
         ButtonId::NetSwitch => ("Wi-Fi internet".into(), s.wifi_internet),
         ButtonId::CallCleanup => ("Call clean-up".into(), s.call_cleanup),
+        ButtonId::SpeechVoice => ("Voice prompts".into(), s.speech.voice),
         ButtonId::Dsp => (name, s.dsp.on && dsp_off(v).is_none()),
         ButtonId::Bench => (name, v.bench),
         ButtonId::DriveDemo => (name, s.drive.demo),
@@ -1145,6 +1152,7 @@ fn control(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::Volume => s.volume,
         ButtonId::VolStart => s.volume_start,
         ButtonId::VolMax => s.volume_max,
+        ButtonId::SpeechVolume => s.speech.volume,
         ButtonId::BrightDay => s.brightness_day,
         ButtonId::BrightNight => s.brightness_night,
         _ => return SettingRow { text: name.into(), value: sheet_value(v, id, value).into(), kind: k as i32, on, level: -1.0, ..r },
@@ -5174,6 +5182,7 @@ mod tests {
                 ],
                 vec!["Music sources | the card and USB drives | false | link".into()],
                 vec!["Call clean-up: on | echo and noise removed from your voice on calls | false".into()],
+                vec!["Voice prompts: on | offline turn-by-turn directions, spoken over the music | false".into(), "Voice volume: 80 % |  | true".into()],
                 vec!["Pair phone | for wireless Android Auto | false | link".into()],
                 vec![format!("Wireless: on | {restart} | false"), "After unplugging: wait for Connect | the cable's phone, until you connect it | false".into()],
                 vec![format!("Video: auto | {reconnect} | false"), format!("DPI: 160 | {reconnect} | true"), "Android Auto layout: in the main UI | the phone fits it when it reconnects | false".into()],
@@ -5203,7 +5212,7 @@ mod tests {
             shown,
             ["Night mode: night", "Brightness by day: 100 %", "Brightness by night: 50 %", "Layout: Race", "Colours: Race", "Pinned app: Settings", "Display: 1280x720", "Touch calibration",
              "Units: Metric", "Speed: km/h", "Distance: km", "Temperature: °C", "Pressure: bar", "Fuel economy: L/100 km", "Altitude: m", "Coordinates: Decimal degrees", "Backlight: PWM on GPIO 18", "Turn the screen off with the ignition: off",
-             "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources", "Call clean-up: on",
+             "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources", "Call clean-up: on", "Voice prompts: on", "Voice volume: 80 %",
              "Pair phone", "Wireless: off", "After unplugging: reconnect wirelessly", "Video: 1080p", "DPI: 200", "Android Auto layout: strip",
              "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages",
              "Devices", "Sensors and tyres", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera",

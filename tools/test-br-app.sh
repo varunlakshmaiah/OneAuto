@@ -23,7 +23,7 @@ cat >"$tmp/stub/cargo" <<EOF
 #!/bin/sh
 echo "\$@" >$tmp/cargo.args; env >$tmp/cargo.env; pwd >$tmp/cargo.pwd
 r=\$CARGO_TARGET_DIR/aarch64-unknown-linux-gnu/release
-mkdir -p "\$r" && for b in oneauto oneauto-storage oneauto-obd oneauto-net oneauto-update oneauto-sensors oneauto-can oneauto-mesh oneauto-radio oneauto-maps oneauto-btaudio oneauto-mediad oneauto-hdmi; do echo elf >"\$r/\$b" && cp $tmp/elf/d "\$r/\$b.d" && cp $tmp/elf/V "\$r/\$b.V"; done
+mkdir -p "\$r" && for b in oneauto oneauto-storage oneauto-obd oneauto-net oneauto-update oneauto-sensors oneauto-can oneauto-mesh oneauto-radio oneauto-maps oneauto-btaudio oneauto-mediad oneauto-hdmi oneauto-speechd; do echo elf >"\$r/\$b" && cp $tmp/elf/d "\$r/\$b.d" && cp $tmp/elf/V "\$r/\$b.V"; done
 [ ! -f $tmp/elf/storage.d ] || cp $tmp/elf/storage.d "\$r/oneauto-storage.d"
 EOF
 chmod +x "$out/host/bin/"* "$tmp/stub/cargo"
@@ -39,7 +39,7 @@ run() { rm -rf "$out/oneauto-overlay"; PATH="$tmp/stub:$PATH" bash "$app" "$@" >
 t=cross_build_environment
 good
 run "$out" || fail "$(cat "$tmp/log")"
-[ "$(cat "$tmp/cargo.args")" = "build --locked --release --target aarch64-unknown-linux-gnu -p oneauto -p oneauto-storage -p oneauto-obd -p oneauto-net -p oneauto-update -p oneauto-sensors -p oneauto-can -p oneauto-mesh -p oneauto-radio -p oneauto-btaudio -p oneauto-mediad -p oneauto-mapread -p oneauto-screen" ] ||
+[ "$(cat "$tmp/cargo.args")" = "build --locked --release --target aarch64-unknown-linux-gnu -p oneauto -p oneauto-storage -p oneauto-obd -p oneauto-net -p oneauto-update -p oneauto-sensors -p oneauto-can -p oneauto-mesh -p oneauto-radio -p oneauto-btaudio -p oneauto-mediad -p oneauto-mapread -p oneauto-screen -p oneauto-speech" ] ||
   fail "cargo $(cat "$tmp/cargo.args")"
 for l in "PKG_CONFIG=$out/host/bin/pkg-config" PKG_CONFIG_ALLOW_CROSS=1 \
   "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=${cross}gcc" "CC_aarch64_unknown_linux_gnu=${cross}gcc" \

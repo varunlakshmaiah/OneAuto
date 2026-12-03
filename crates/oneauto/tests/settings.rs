@@ -792,3 +792,38 @@ fn media_isolate_decode_defaults_off() {
     std::fs::write(&p, "[media]\nisolate_decode = \"no\"\n").unwrap();
     assert!(!load(&p).media.isolate_decode, "a wrong type: the default");
 }
+
+/// `[speech]`: spoken directions on at 80 % by default and in every file before it; the file's values held in range; the
+/// hub's switch and steps save; a wrong type keeps the defaults.
+#[test]
+fn speech_voice_and_volume() {
+    let d = dir("speech");
+    let p = d.join("settings.toml");
+    let s = Settings::default();
+    assert!(s.speech.voice && s.speech.volume == 80);
+    std::fs::write(&p, "core = \"main\"\n").unwrap();
+    assert_eq!(load(&p).speech, s.speech, "an old file");
+    std::fs::write(&p, "[speech]\nvoice = false\nvolume = 55\n").unwrap();
+    let l = load(&p);
+    assert!(!l.speech.voice && l.speech.volume == 55);
+    assert!(oneauto::settings::check_strict(&p).is_ok());
+    std::fs::write(&p, "[speech]\nvolume = 900\n").unwrap();
+    assert_eq!(load(&p).speech.volume, 100, "held in range");
+    std::fs::write(&p, "[speech]\nvolume = 0\n").unwrap();
+    assert_eq!(load(&p).speech.volume, 10, "never silent by the slider: the switch is off for that");
+    std::fs::write(&p, "[speech]\nvoice = \"yes\"\n").unwrap();
+    assert_eq!(load(&p).speech, s.speech, "a wrong type: the defaults");
+    let off = Settings { speech: oneauto::settings::SpeechSettings { voice: false, volume: 30 }, ..Default::default() };
+    save(&p, &off).unwrap();
+    assert!(std::fs::read_to_string(&p).unwrap().contains("[speech]\nvoice = false\nvolume = 30"));
+    assert_eq!(load(&p), off);
+    let hub = SettingsHub::new(Settings::default(), p.clone());
+    hub.apply(SettingChange::SpeechVoice(false));
+    hub.apply(SettingChange::SpeechVolumeStep(-5));
+    assert_eq!((hub.get().speech.voice, hub.get().speech.volume), (false, 75));
+    assert_eq!(load(&p).speech, hub.get().speech, "saved");
+    hub.apply(SettingChange::SpeechVolumeStep(1000));
+    assert_eq!(hub.get().speech.volume, 100);
+    hub.apply(SettingChange::SpeechVolumeStep(-1000));
+    assert_eq!(hub.get().speech.volume, 10);
+}
