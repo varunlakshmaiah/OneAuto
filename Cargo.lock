@@ -3750,6 +3750,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oneauto-search"
+version = "0.18.0"
+dependencies = [
+ "oneauto-navtypes",
+ "oneauto-search",
+ "osmpbf",
+]
+
+[[package]]
 name = "oneauto-sensors"
 version = "0.18.0"
 dependencies = [

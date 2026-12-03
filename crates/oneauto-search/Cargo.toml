@@ -1,0 +1,20 @@
+[package]
+name = "oneauto-search"
+description = "OneAuto's offline place index search.oas: the reader and query engine (std only, in the image) and the host-side builder from OSM PBF (docs/design/offline-maps.md)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# The host-side builder (never enabled in the image): osmpbf is pure Rust, MIT.
+build = ["dep:osmpbf"]
+
+[dependencies]
+oneauto-navtypes = { path = "../oneauto-navtypes" }
+osmpbf = { version = "0.3", optional = true }
+
+[dev-dependencies]
+# The tests exercise the builder: the feature on for test builds only.
+oneauto-search = { path = ".", features = ["build"] }
