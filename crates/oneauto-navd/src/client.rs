@@ -357,9 +357,9 @@ mod tests {
         let n = Arc::new(AtomicU32::new(0));
         let n2 = n.clone();
         let nav = Nav::with(Box::new(move || Box::new(Count(n2))));
-        assert!(nav.tx.get().is_none(), "no thread yet");
+        assert!(nav.main.tx.get().is_none(), "no thread yet");
         assert_eq!(nav.packs().wait(Duration::from_secs(2)).unwrap(), vec![]);
-        assert!(nav.tx.get().is_some());
+        assert!(nav.main.tx.get().is_some());
         assert_eq!(nav.search("a", None, 3).wait(Duration::from_secs(2)).unwrap_err().kind, ErrKind::NoSearchFiles);
         let mut c = nav.check("p");
         let mut got = None;

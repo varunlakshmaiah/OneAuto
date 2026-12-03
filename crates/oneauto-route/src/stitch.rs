@@ -6,7 +6,7 @@
 //! and the cheapest total wins (one dynamic-programming step per pack boundary, so three packs cost N*N routes in the
 //! middle pack). The legs are then joined into one `Route` with no Depart or Arrive in the middle.
 
-use crate::Graph;
+use crate::{Graph, Snap};
 use oneauto_navtypes::{LatLon, Maneuver, Route, RouteError, Turn};
 
 /// Crossings tried at each boundary (each is a real route, so the cost grows with it).
@@ -15,8 +15,23 @@ const CANDIDATES: usize = 8;
 const SPACING_M: f64 = 250.0;
 /// A crossing must lie on a road in the next graph within this distance of the road in the first.
 const SAME_ROAD_M: f64 = 4.0;
+/// Two roads that lie together run within this many degrees of each other (either way).
+const SAME_WAY_DEG: f64 = 25.0;
 const GRID: usize = 10;
 const LINE: usize = 12;
+
+/// `s` (a snap in `g`) lies on a road of `h` too: on it within a few metres and running the same way (two roads that
+/// merely cross, a bridge over a street, are not one road).
+fn same_road(g: &Graph, h: &Graph, s: &Snap) -> bool {
+    let Some(t) = h.snap(s.point, None).filter(|t| t.dist_m <= SAME_ROAD_M) else { return false };
+    match (g.road_bearing(s), h.road_bearing(&t)) {
+        (Some(a), Some(b)) => {
+            let d = (a - b).rem_euclid(180.0);
+            d.min(180.0 - d) <= SAME_WAY_DEG
+        }
+        _ => false,
+    }
+}
 
 /// Candidate crossings between `g` and `h`, most direct first.
 fn crossings(g: &Graph, h: &Graph, from: LatLon, to: LatLon) -> Vec<LatLon> {
@@ -39,7 +54,7 @@ fn crossings(g: &Graph, h: &Graph, from: LatLon, to: LatLon) -> Vec<LatLon> {
     let mut found: Vec<(f64, LatLon)> = Vec::new();
     for p in samples {
         let Some(s) = g.snap(p, None) else { continue };
-        if segs.contains(&s.seg) || !ov.contains(s.point) || h.snap(s.point, None).is_none_or(|x| x.dist_m > SAME_ROAD_M) {
+        if segs.contains(&s.seg) || !ov.contains(s.point) || !same_road(g, h, &s) {
             continue;
         }
         segs.push(s.seg);

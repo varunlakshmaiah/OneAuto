@@ -587,6 +587,27 @@ mod tests {
     }
 
     #[test]
+    fn route_chains_follow_overlapping_boxes() {
+        let m = tmp("chain");
+        let route = r#","route":{"file":"route.oar","profile":"car"}"#;
+        let files = ["tiles.pmtiles", "route.oar"];
+        // a (77.0-77.5), b (77.4-78.0) and c (77.9-78.5) overlap in turn; d touches c's edge only; t has no road graph.
+        for (id, w, e, extra) in [("a", 77.0, 77.5, route), ("b", 77.4, 78.0, route), ("c", 77.9, 78.5, route), ("d", 78.5, 79.0, route), ("t", 77.0, 78.5, "")] {
+            let f: &[&str] = if extra.is_empty() { &files[..1] } else { &files };
+            pack(&m, id, &manifest(id, &format!("[{w},12.0,{e},13.0]"), "2026-12-03", extra), f);
+        }
+        let ps = Packs::scan(std::slice::from_ref(&m));
+        let at = |lon: f64| LatLon::new(12.5, lon);
+        let ids = |v: Option<Vec<&Pack>>| v.map(|v| v.iter().map(|p| p.id.clone()).collect::<Vec<_>>());
+        assert_eq!(ids(ps.route_chain(at(77.1), at(77.2), &[])), Some(vec!["a".into()]));
+        assert_eq!(ids(ps.route_chain(at(77.1), at(77.7), &[])), Some(vec!["a".into(), "b".into()]));
+        assert_eq!(ids(ps.route_chain(at(77.1), at(78.4), &[])), Some(vec!["a".into(), "b".into(), "c".into()]));
+        // Touching boxes are not an overlap; a pack without a road graph is no link; a skipped pack is left out.
+        assert_eq!(ps.route_chain(at(77.1), at(78.7), &[]), None);
+        assert_eq!(ps.route_chain(at(77.1), at(78.4), &["b".into()]), None);
+    }
+
+    #[test]
     fn good_pack_with_route_and_search() {
         let m = tmp("good");
         let man = manifest("blr", "[77.3,12.7,77.9,13.2]", "2026-12-03", r#","route":{"file":"route.oar","profile":"car"},"search":{"file":"search.oas"},"attribution":"(c) OSM ©""#);

@@ -574,6 +574,13 @@ impl Graph {
         Ok(best.filter(|(_, s)| s.dist_m <= MAX_SNAP_M).map(|(_, s)| s))
     }
 
+    /// The direction (degrees from north, a to b) of the road a snap lies on, at the snapped point; None if unreadable.
+    pub fn road_bearing(&self, s: &Snap) -> Option<f64> {
+        let seg = self.seg(s.seg).ok()?;
+        let pts: Vec<LatLon> = self.polyline(s.seg, &seg).ok()?.iter().map(|&(a, o)| LatLon::new(a as f64 * 1e-7, o as f64 * 1e-7)).collect();
+        pts.windows(2).min_by(|x, y| dist_to(x, s.point).total_cmp(&dist_to(y, s.point))).map(|w| w[0].bearing_to(w[1]))
+    }
+
     fn eval_seg(&self, si: u32, p: LatLon, heading: Option<f64>, kx: f64, ky: f64) -> R<Option<(f64, Snap)>> {
         let s = self.seg(si)?;
         let poly = self.polyline(si, &s)?;
@@ -709,4 +716,10 @@ impl Graph {
         }
         Ok(())
     }
+}
+
+/// Rough distance (metres) from `p` to the straight piece `w`, by its end points and middle.
+fn dist_to(w: &[LatLon], p: LatLon) -> f64 {
+    let mid = LatLon::new((w[0].lat + w[1].lat) / 2.0, (w[0].lon + w[1].lon) / 2.0);
+    p.distance_m(w[0]).min(p.distance_m(w[1])).min(p.distance_m(mid))
 }

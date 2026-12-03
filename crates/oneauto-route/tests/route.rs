@@ -60,8 +60,11 @@ impl City {
 }
 
 /// A grid of n rows by m columns, one way per grid edge with tags from `props(a, b)`; returns the node ids and way ids.
-type Props<'a> = &'a mut dyn FnMut((usize, usize), (usize, usize)) -> Vec<(&'static str, &'static str)>;
-fn grid(c: &mut City, n: usize, m: usize, props: Props) -> (Vec<Vec<i64>>, HashMap<((usize, usize), (usize, usize)), i64>) {
+type Cell = (usize, usize);
+type Tags = Vec<(&'static str, &'static str)>;
+type Props<'a> = &'a mut dyn FnMut(Cell, Cell) -> Tags;
+type Ways = HashMap<(Cell, Cell), i64>;
+fn grid(c: &mut City, n: usize, m: usize, props: Props) -> (Vec<Vec<i64>>, Ways) {
     let ids: Vec<Vec<i64>> = (0..n).map(|i| (0..m).map(|j| c.node(LAT0 + i as f64 * D, LON0 + j as f64 * D)).collect()).collect();
     let mut ways = HashMap::new();
     for i in 0..n {
@@ -78,7 +81,7 @@ fn grid(c: &mut City, n: usize, m: usize, props: Props) -> (Vec<Vec<i64>>, HashM
     (ids, ways)
 }
 
-fn plain() -> impl FnMut((usize, usize), (usize, usize)) -> Vec<(&'static str, &'static str)> {
+fn plain() -> impl FnMut(Cell, Cell) -> Tags {
     |_, _| vec![("highway", "residential")]
 }
 
@@ -370,8 +373,8 @@ fn island_is_pruned_and_the_bridge_connects() {
     let (ids, _) = grid(&mut c, 5, 3, &mut plain());
     // a second bank joined by a bridge only
     let far: Vec<Vec<i64>> = (0..5).map(|i| (0..3).map(|j| c.node(LAT0 + i as f64 * D, LON0 + (6 + j) as f64 * D)).collect()).collect();
-    for i in 0..5 {
-        c.way(&far[i], &[("highway", "residential")]);
+    for f in &far {
+        c.way(f, &[("highway", "residential")]);
     }
     c.way(&[far[0][0], far[1][0], far[2][0], far[3][0], far[4][0]], &[("highway", "residential")]);
     c.way(&[ids[2][2], far[2][0]], &[("highway", "secondary"), ("bridge", "yes"), ("name", "River Bridge")]);
@@ -556,12 +559,12 @@ fn performance_on_a_generated_city() {
     let mut c = City::new();
     let mut rng = Rng(99);
     let ids: Vec<Vec<i64>> = (0..n).map(|i| (0..n).map(|j| c.node(LAT0 + i as f64 * 0.0007, LON0 + j as f64 * 0.0007)).collect()).collect();
-    for i in 0..n {
+    for (i, row) in ids.iter().enumerate() {
         let t: &[(&str, &str)] = if i % 8 == 0 { &[("highway", "primary")] } else if rng.below(5) == 0 { &[("highway", "residential"), ("oneway", "yes")] } else { &[("highway", "residential")] };
-        c.way(&ids[i], t);
+        c.way(row, t);
     }
     for j in 0..n {
-        let col: Vec<i64> = (0..n).map(|i| ids[i][j]).collect();
+        let col: Vec<i64> = ids.iter().map(|row| row[j]).collect();
         let t: &[(&str, &str)] = if j % 8 == 0 { &[("highway", "primary")] } else if rng.below(5) == 0 { &[("highway", "tertiary"), ("oneway", "-1")] } else { &[("highway", "tertiary")] };
         c.way(&col, t);
     }

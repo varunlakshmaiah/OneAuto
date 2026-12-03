@@ -187,8 +187,8 @@ impl Server {
     fn open_chain(&mut self, chain: &[&Pack]) -> Result<Vec<Rc<Graph>>, (String, String)> {
         let mut v = Vec::new();
         for p in chain {
-            let Some(file) = &p.route else { return Err((p.id.clone(), "has no road graph".into())) };
-            v.push(self.graph(file).map_err(|e| (p.id.clone(), e))?);
+            let Some(file) = &p.route else { return Err((p.id.clone(), format!("{}: has no road graph", p.name))) };
+            v.push(self.graph(file).map_err(|e| (p.id.clone(), format!("{}: {e}", p.name)))?);
         }
         Ok(v)
     }
@@ -260,7 +260,7 @@ impl Server {
     /// no road graph, or packs that do not connect.
     fn no_route(&self, packs: &Packs, pts: &[(LatLon, String)], skipped: &[(String, String)]) -> Reply {
         if !skipped.is_empty() {
-            let who: Vec<String> = skipped.iter().map(|(id, why)| format!("{id}: {why}")).collect();
+            let who: Vec<&str> = skipped.iter().map(|s| s.1.as_str()).collect();
             return err(ErrKind::Damaged, format!("the road graph of a pack is damaged and was left out, and no other pack connects ({})", who.join("; ")));
         }
         let covering = packs.list().iter().find(|p| p.usable() && p.bbox.is_some() && pts.iter().all(|(at, _)| covers(p, *at)));
