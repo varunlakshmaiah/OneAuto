@@ -50,7 +50,11 @@ struct Shared {
 }
 
 /// `conn`'s track, until it ends. Errors it can tell OneAuto are sent as `Msg::Error` first.
-pub fn serve(conn: UnixStream, beat: Arc<Beat>) {
+/// `released` is called once the connection is over, before its pipeline is torn down (which can take a moment): the
+/// caller's count of connections is of live ones.
+pub fn serve(conn: UnixStream, beat: Arc<Beat>, released: impl FnOnce()) {
+    let mut released = Some(released);
+    let mut release = move || released.take().map(|f| f());
     beat.beat();
     let _ = conn.set_read_timeout(Some(Duration::from_secs(2)));
     let send = |m: &Msg| -> bool {
@@ -64,14 +68,19 @@ pub fn serve(conn: UnixStream, beat: Arc<Beat>) {
         Ok(x) => x,
         Err(e) => {
             send(&Msg::Error(format!("refused: {e}")));
+            release();
             return;
         }
     };
-    let Msg::Open { start_ms, track, rates } = open else { return };
+    let Msg::Open { start_ms, track, rates } = open else {
+        release();
+        return;
+    };
     let dec = match Decoder::open(file, start_ms, (track != DEFAULT_TRACK).then_some(track as usize), rates) {
         Ok(d) => d,
         Err(e) => {
             send(&Msg::Error(e));
+            release();
             return;
         }
     };
@@ -82,6 +91,7 @@ pub fn serve(conn: UnixStream, beat: Arc<Beat>) {
             rate = *out_rate;
         }
         if !send(&m) {
+            release();
             return;
         }
     }
@@ -123,6 +133,7 @@ pub fn serve(conn: UnixStream, beat: Arc<Beat>) {
     sh.gone.store(true, Relaxed);
     let _ = conn.shutdown(std::net::Shutdown::Both);
     let _ = reader.join();
+    release();
 }
 
 /// The command loop: any violation ends the connection.

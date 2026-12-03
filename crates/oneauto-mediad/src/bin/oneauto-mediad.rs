@@ -56,6 +56,12 @@ mod linux {
     }
 
     pub fn main() -> ExitCode {
+        // Each GStreamer thread would reserve its own 64 MiB malloc arena of the address-space limit: two arenas in all.
+        #[cfg(target_env = "gnu")]
+        // SAFETY: mallopt only sets an allocator parameter, before any thread starts.
+        unsafe {
+            libc::mallopt(libc::M_ARENA_MAX, 2);
+        }
         let path = std::env::args().nth(1).unwrap_or_else(|| SOCKET.into());
         let _ = std::fs::remove_file(&path);
         let listener = match UnixListener::bind(&path) {
@@ -96,15 +102,17 @@ mod linux {
             };
             if active.fetch_add(1, Relaxed) >= CONNECTIONS {
                 active.fetch_sub(1, Relaxed);
+                log!("refused a connection: {CONNECTIONS} tracks already");
                 continue; // dropped: OneAuto's open fails and the track is skipped
             }
             let _ = c.set_write_timeout(None);
             let (beat, active, beats) = (Arc::new(Beat::default()), active.clone(), beats.clone());
             beats.lock().unwrap_or_else(PoisonError::into_inner).push(beat.clone());
             std::thread::spawn(move || {
-                serve(c, beat.clone());
+                serve(c, beat.clone(), || {
+                    active.fetch_sub(1, Relaxed);
+                });
                 beats.lock().unwrap_or_else(PoisonError::into_inner).retain(|b| !Arc::ptr_eq(b, &beat));
-                active.fetch_sub(1, Relaxed);
             });
         }
         ExitCode::SUCCESS

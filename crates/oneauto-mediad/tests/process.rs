@@ -336,6 +336,7 @@ fn a_misbehaving_app_ends_its_connection_only() {
         [&[0x87u8][..], &12u32.to_le_bytes(), &[0u8; 12]].concat(),                // PCM sent to the helper
     ];
     for a in &attacks {
+        std::thread::sleep(Duration::from_millis(300)); // the last one's pipeline is torn down, its slot freed
         let mut conn = raw_open(&h, &good);
         conn.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
         while !matches!(read_msg(&mut conn).unwrap(), Some(Msg::Opened)) {}
