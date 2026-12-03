@@ -14,9 +14,9 @@ pub fn bitrate(s: &Settings) -> u64 {
     if s.hd { 12_000_000 } else { 6_000_000 }
 }
 
-/// An ALSA device name for the microphone: letters, digits and `:,_-` only (the setting is a file the maintainer can edit).
+/// An ALSA device name for the microphone: letters, digits and `:,_-=` only (`plughw:CARD=id,DEV=0`) (the setting is a file the maintainer can edit).
 pub fn valid_audio(d: &str) -> bool {
-    !d.is_empty() && d.len() <= 32 && d.bytes().all(|b| b.is_ascii_alphanumeric() || b":,_-".contains(&b))
+    !d.is_empty() && d.len() <= 32 && d.bytes().all(|b| b.is_ascii_alphanumeric() || b":,_-=".contains(&b))
 }
 
 /// The description for `device` (already resolved: not "auto"), with `audio` the microphone's ALSA name if sound is on.
@@ -66,6 +66,7 @@ mod tests {
     fn sound_and_devices_are_checked_before_they_reach_the_parser() {
         let s = Settings::default();
         assert!(dash_pipeline("csi", &s, Some("plughw:1,0")).unwrap().contains("alsasrc device=plughw:1,0 ! audio/x-raw,rate=48000,channels=1 ! audioconvert ! audioresample ! voaacenc"));
+        assert!(dash_pipeline("csi", &s, Some("plughw:CARD=Device,DEV=0")).is_ok(), "the Sound setting's card name");
         for bad in ["", "hw:1 ! filesink location=/x", "a b", "x\"y", &"a".repeat(40)] {
             assert!(dash_pipeline("csi", &s, Some(bad)).is_err(), "{bad:?}");
         }

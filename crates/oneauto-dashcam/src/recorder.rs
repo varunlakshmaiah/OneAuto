@@ -149,6 +149,17 @@ impl<E: Encoder, D: Drive> Recorder<E, D> {
         }
     }
 
+    /// The owner's "Save incident now": the same as an impact, acted on by the next tick. False when not recording.
+    pub fn mark_incident(&mut self) -> bool {
+        self.pending |= self.running;
+        self.running
+    }
+
+    /// An incident was saved in the last seconds (cheap: no folder is read, unlike `status`).
+    pub fn incident_active(&self, now: u64) -> bool {
+        self.running && now < self.flag_until
+    }
+
     /// Once a second, with `want` true while recording is wanted (enabled, ignition on, the first frame shown).
     pub fn tick(&mut self, now: u64, want: bool, t: &Telemetry) {
         self.clock.store(now, Ordering::Relaxed);
@@ -290,7 +301,7 @@ impl<E: Encoder, D: Drive> Recorder<E, D> {
             used: clips.iter().map(|c| c.bytes).sum(),
             clips: clips.len(),
             protected: clips.iter().filter(|c| c.protected).count(),
-            incident: self.running && now < self.flag_until,
+            incident: self.incident_active(now),
             incidents: self.incidents,
         }
     }
@@ -576,6 +587,19 @@ mod tests {
         assert!(r.delete("20261203-100559").is_err());
         r.delete("20261203-100500").unwrap();
         assert_eq!(stems(&d), ["20261203-100559"]);
+        let _ = fs::remove_dir_all(d);
+    }
+
+    /// The Save incident button: like a hit, but only while recording.
+    #[test]
+    fn save_incident_now_protects_the_segment_and_needs_a_recording() {
+        let (mut r, d) = rig("mark");
+        assert!(!r.mark_incident(), "not recording: nothing to save");
+        r.tick(T0, true, &fix());
+        assert!(r.mark_incident());
+        r.tick(T0 + 1, true, &fix());
+        assert!(r.incident_active(T0 + 2) && !r.incident_active(T0 + 100));
+        assert_eq!(store::list(&d).iter().filter(|c| c.protected).count(), 1);
         let _ = fs::remove_dir_all(d);
     }
 

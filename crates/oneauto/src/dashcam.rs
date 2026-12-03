@@ -11,17 +11,28 @@ use std::time::{Duration, Instant};
 
 use oneauto_camera::cam::{Camera, Frame};
 use oneauto_dashcam::Settings;
-use oneauto_dashcam::recorder::{Encoder, Event, Namer, Recorder, Telemetry};
+use oneauto_dashcam::recorder::{Encoder, Event, Namer, Recorder, State, Telemetry};
 use oneauto_dashcam::store::UsbDrive;
 
-/// The microphone's ALSA name when sound is on (the default capture device; a chosen card is a later step).
-const MIC: &str = "default";
+/// The microphone's ALSA name when sound is on: the card chosen under Settings > Sound > Microphone (`mic`, as the
+/// calls' microphone resolves it: a device named by hand in the file as it is, "card:<id>" while that card is plugged in
+/// and records, else the first card that records), else the default capture device.
+pub fn mic_name(cards: &[crate::audio::out::Card], setting: &str) -> String {
+    if !setting.is_empty() && !setting.starts_with("card:") {
+        return setting.into();
+    }
+    crate::audio::mic::mic_device(cards, setting, None).unwrap_or_else(|| "default".into())
+}
 
 #[derive(Default)]
 pub struct GstEncoder {
     cam: Option<Camera>,
     opening: Option<Receiver<Result<Camera, String>>>,
     inbox: Arc<Mutex<Vec<Event>>>,
+    /// The Sound setting's microphone (`Settings::mic`), as of the last pass.
+    mic: String,
+    /// A stop's EOS wait runs on a thread of its own (the display thread never waits on the muxer); a start waits for it.
+    closing: Option<Receiver<bool>>,
 }
 
 impl Encoder for GstEncoder {
@@ -30,7 +41,11 @@ impl Encoder for GstEncoder {
         if device.is_empty() {
             return Err("no camera found".into());
         }
-        let desc = oneauto_dashcam::pipeline::dash_pipeline(&device, s, s.audio.then_some(MIC))?;
+        let mic = s.audio.then(|| mic_name(&crate::audio::out::cards(), &self.mic));
+        let desc = oneauto_dashcam::pipeline::dash_pipeline(&device, s, mic.as_deref())?;
+        if let Some(rx) = self.closing.take() {
+            let _ = rx.recv_timeout(SHUTDOWN_LIMIT + Duration::from_secs(1)); // ignition on again at once: the camera is not free yet
+        }
         crate::media::pipeline::init().map_err(|e| e.0)?; // the registry guard first
         let inbox = self.inbox.clone();
         let name = move || {
@@ -69,9 +84,23 @@ impl Encoder for GstEncoder {
         out
     }
 
+    /// True at once: the muxer finishes its file (EOS, at most `limit`) on a worker thread, never on the display thread.
     fn stop(&mut self, limit: Duration) -> bool {
         self.opening = None; // an opener still running drops its camera when it finds nobody waiting
-        self.cam.take().is_none_or(|c| c.finish(limit))
+        let Some(c) = self.cam.take() else { return true };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let work = move || {
+            let clean = c.finish(limit);
+            if !clean {
+                log::warn!("dashcam: the last segment was cut where it was (the muxer did not finish in {limit:?})");
+            }
+            let _ = tx.send(clean);
+        };
+        match std::thread::Builder::new().name("dashcam-eos".into()).spawn(work) {
+            Ok(_) => self.closing = Some(rx),
+            Err(e) => log::warn!("dashcam: no thread to finish the file: {e}"),
+        }
+        true
     }
 
     fn abort(&mut self) {
@@ -98,6 +127,8 @@ pub struct DashRun {
     rec: Option<Recorder<GstEncoder, UsbDrive>>,
     last: Option<Instant>,
     start: Option<Instant>,
+    /// The Sound setting's microphone, for the encoder once there is one.
+    mic: String,
 }
 
 impl DashRun {
@@ -108,7 +139,7 @@ impl DashRun {
             if !want {
                 return;
             }
-            self.rec = Some(Recorder::new(s.clone(), GstEncoder::default(), UsbDrive::real()));
+            self.rec = Some(Recorder::new(s.clone(), GstEncoder { mic: self.mic.clone(), ..Default::default() }, UsbDrive::real()));
         }
         let start = *self.start.get_or_insert(now);
         let Some(r) = self.rec.as_mut() else { return };
@@ -141,15 +172,86 @@ impl DashRun {
         self.rec.as_ref().filter(|r| r.recording()).and_then(|r| r.enc.frame())
     }
 
-    pub fn clips(&self) -> Vec<oneauto_dashcam::store::Clip> {
-        self.rec.as_ref().map(Recorder::clips).unwrap_or_default()
+    /// A cheap look for the status bar (no folder is read): recording now, and an incident saved in the last seconds.
+    pub fn flags(&self, unix: u64) -> (bool, bool) {
+        self.rec.as_ref().map_or((false, false), |r| (r.recording(), r.incident_active(unix)))
     }
 
-    pub fn protect(&self, stem: &str, on: bool) -> std::io::Result<()> {
-        self.rec.as_ref().ok_or_else(|| std::io::Error::other("not started"))?.protect(stem, on)
+    /// The Dashcam page's model (reads the drive's folder: once a second while the page shows). Works before a
+    /// recorder exists (the dashcam is off): the clips on a plugged-in drive can still be played and deleted.
+    pub fn view(&self, s: &Settings, unix: u64) -> View {
+        match &self.rec {
+            Some(r) => {
+                let st = r.status(unix);
+                View { settings: s.clone(), state: st.state, current: st.current, drive: r.drive.root().is_some(), free: st.free, clips: r.clips(), incident: st.incident }
+            }
+            None => {
+                let drive = UsbDrive::real();
+                let root = oneauto_dashcam::store::Drive::root(&drive);
+                let clips = root.as_deref().map(oneauto_dashcam::store::list).unwrap_or_default();
+                View { settings: s.clone(), state: State::Idle, current: None, drive: root.is_some(), free: oneauto_dashcam::store::Drive::free(&drive).filter(|_| root.is_some()), clips, incident: false }
+            }
+        }
     }
 
-    pub fn delete(&self, stem: &str) -> std::io::Result<()> {
-        self.rec.as_ref().ok_or_else(|| std::io::Error::other("not started"))?.delete(stem)
+    /// The page's buttons. Ok is a short line for the toast, Err the reason in plain words.
+    pub fn apply(&mut self, c: &DashCmd) -> Result<String, String> {
+        let root = || oneauto_dashcam::store::Drive::root(&UsbDrive::real()).ok_or_else(|| "The dashcam drive is not plugged in".to_string());
+        match c {
+            DashCmd::Incident => match self.rec.as_mut() {
+                Some(r) if r.mark_incident() => Ok("Incident saved: this clip and the one before it are protected".into()),
+                _ => Err("Not recording: there is nothing to save".into()),
+            },
+            DashCmd::Protect(stem, on) => {
+                match &self.rec {
+                    Some(r) => r.protect(stem, *on),
+                    None => if *on { oneauto_dashcam::store::protect(&root()?, stem) } else { oneauto_dashcam::store::unprotect(&root()?, stem) },
+                }
+                .map(|()| if *on { "Clip protected: it is never deleted to make room".into() } else { "Clip unprotected: it may be deleted to make room".to_string() })
+                .map_err(|e| format!("Could not change the clip: {e}"))
+            }
+            DashCmd::Delete(stem) => {
+                match &self.rec {
+                    Some(r) => r.delete(stem),
+                    None => oneauto_dashcam::store::delete(&root()?, stem, true),
+                }
+                .map(|()| "Clip deleted".to_string())
+                .map_err(|e| if e.kind() == std::io::ErrorKind::PermissionDenied { "That clip is being recorded".to_string() } else { format!("Could not delete the clip: {e}") })
+            }
+        }
     }
+
+    /// The Sound setting's microphone, for the next start.
+    pub fn set_mic(&mut self, mic: &str) {
+        if self.mic != mic {
+            self.mic = mic.into();
+            if let Some(r) = self.rec.as_mut() {
+                r.enc.mic = mic.into();
+            }
+        }
+    }
+}
+
+/// What the Dashcam page's buttons ask (the clip is a `YYYYMMDD-HHMMSS` stem, checked again by the store).
+#[derive(Clone, Debug, PartialEq)]
+pub enum DashCmd {
+    /// Save incident now: protect this segment and the one before it, as an impact does.
+    Incident,
+    Protect(String, bool),
+    Delete(String),
+}
+
+/// What the Dashcam page shows: the settings, the recorder's state, the drive and the clips on it (oldest first).
+#[derive(Clone, Debug, PartialEq)]
+pub struct View {
+    pub settings: Settings,
+    pub state: State,
+    /// The segment being written.
+    pub current: Option<String>,
+    /// The drive labelled OneAutoCam is mounted and writable.
+    pub drive: bool,
+    pub free: Option<u64>,
+    pub clips: Vec<oneauto_dashcam::store::Clip>,
+    /// An incident was saved in the last seconds.
+    pub incident: bool,
 }
