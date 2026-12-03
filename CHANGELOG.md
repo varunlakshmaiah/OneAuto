@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.17.0 — unreleased
+
+- **Local music decodes in a restricted helper:** audio files (AAC/M4A, MP3, FLAC, ALAC, Ogg, Opus, WMA, AC-3, DTS) are decoded by the new `oneauto-mediad` process (its own uid, no network, no files written, a watchdog) from a read-only descriptor OneAuto hands it, not by GStreamer inside OneAuto; `[media] isolate_decode = false` (default true) or an image without the helper decodes in process, and video still does. PCM is byte-identical to the in-process path on the CI fixtures; a crafted file ends its own track only. Its system-call filters are deny lists and have not run on the Pi image: see `docs/security/decoder-isolation.md`.
+
 ## v0.16.0 — 2 December 2026
 
 Cleaner phone calls, a longer shutdown delay choice, Drag runs and night-mode polish, and a decoder-isolation analysis.

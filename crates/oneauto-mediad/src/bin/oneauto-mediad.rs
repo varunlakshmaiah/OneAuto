@@ -5,7 +5,7 @@
 //! anything (as the Bluetooth decoder does): 1 GiB of address space (GStreamer's threads each reserve a malloc arena),
 //! no byte written to any file (RLIMIT_FSIZE 0, SIGXFSZ ignored), 128 descriptors, no core dump; a system-call filter
 //! with Unix sockets only, and a second one: no exec, no file made or changed, no socket bound or connected. Each
-//! track is one connection (`oneauto_mediad::serve`), two at a time (the next file of a gapless join), a watchdog ends
+//! track is one connection (`oneauto_mediad::serve`), four at a time (the playing one, the next of a gapless join, ones ending), a watchdog ends
 //! the process when one stops moving for 20 s. The file arrives as an open read-only descriptor, never a path.
 //! shortcut: both filters are deny lists (as btaudio's), not an allow list; deriving one needs strace on the image
 //! (docs/security/decoder-isolation.md).
@@ -42,8 +42,8 @@ mod linux {
 
     const MEMORY: u64 = 1 << 30;
     const FILES: u64 = 128;
-    /// A track and the next one of a gapless join.
-    const CONNECTIONS: usize = 2;
+    /// The playing track, the next one of a gapless join, and tracks still ending (a skip opens the next at once).
+    const CONNECTIONS: usize = 4;
 
     fn limits() -> std::io::Result<()> {
         use rustix::process::{Resource, Rlimit, setrlimit};

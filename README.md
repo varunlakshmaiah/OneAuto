@@ -301,7 +301,7 @@ phone ──USB/Wi-Fi──> aa-transport ─> aa-session (TLS) ─> aa-channels
                      aa-wireless (Bluetooth, hotspot)                  ├─> audio: in-process mixer ─> ALSA
                                                                        └─> input, sensors, navigation, media status
 oneauto (Slint UI on KMS, settings, media, power, vehicle) ── restricted helpers: storage, maps, net, update,
-                                                              btaudio, obd, can, radio
+                                                              btaudio, mediad, obd, can, radio
 Buildroot image: BusyBox init, read-only root, data partition, A/B slots for updates
 ```
 

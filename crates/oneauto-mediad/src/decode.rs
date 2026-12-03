@@ -8,14 +8,14 @@
 //! shortcut: the stream-linking helpers below (`codec_name`, `raw_format`, `kind`, `language`, `discard`, `branch`,
 //! `error_text`) copy the in-process pipeline's; merge them into one crate when the video path is isolated too.
 
-use std::os::fd::{AsRawFd, OwnedFd};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::os::fd::OwnedFd;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use gstreamer as gst;
 use gstreamer::prelude::*;
-use gstreamer_app::AppSink;
+use gstreamer_app::{AppSink, AppSrc, AppSrcCallbacks, AppStreamType};
 
 use super::{Msg, Track, out_rate};
 
@@ -48,7 +48,6 @@ pub struct Decoder {
     sink: Arc<OnceLock<AppSink>>,
     found: Arc<Mutex<Found>>,
     eos: AtomicBool,
-    _file: OwnedFd,
 }
 
 fn make(name: &str) -> Result<gst::Element, String> {
@@ -218,13 +217,50 @@ fn audio_branch(pipeline: &gst::Pipeline, pad: &gst::Pad, found: &Arc<Mutex<Foun
     Ok(())
 }
 
+/// The file as a random-access `appsrc`, so parsebin pulls from it as from a `filesrc` (the demuxers know the length
+/// and the end, as in the in-process pipeline; `fdsrc`'s push mode lost Ogg's duration and end trimming) without any
+/// path: the descriptor OneAuto passed is read with `pread`.
+fn file_source(file: OwnedFd) -> Result<gst::Element, String> {
+    let size = rustix::fs::fstat(&file).map_err(err)?.st_size;
+    let (file, at) = (Arc::new(file), Arc::new(AtomicU64::new(0)));
+    let (f, a) = (file.clone(), at.clone());
+    let src = AppSrc::builder().stream_type(AppStreamType::RandomAccess).format(gst::Format::Bytes).size(size).build();
+    src.set_callbacks(
+        AppSrcCallbacks::builder()
+            .need_data(move |src, length| {
+                let want = if length == 0 || length == u32::MAX { 64 << 10 } else { (length as usize).min(1 << 20) };
+                let mut buf = vec![0u8; want];
+                let off = a.load(Relaxed);
+                match rustix::io::pread(&*f, &mut buf, off) {
+                    Ok(0) => {
+                        let _ = src.end_of_stream();
+                    }
+                    Ok(n) => {
+                        buf.truncate(n);
+                        a.store(off + n as u64, Relaxed);
+                        let _ = src.push_buffer(gst::Buffer::from_slice(buf));
+                    }
+                    Err(_) => {
+                        let _ = src.end_of_stream();
+                    }
+                }
+            })
+            .seek_data(move |_, offset| {
+                at.store(offset, Relaxed);
+                true
+            })
+            .build(),
+    );
+    Ok(src.upcast())
+}
+
 impl Decoder {
     /// Opens `file` and prerolls it (PAUSED, at `start_ms`); an error says why the file can't be played.
     pub fn open(file: OwnedFd, start_ms: u64, track: Option<usize>, rates: Vec<(u32, u32)>) -> Result<Decoder, String> {
         gst::init().map_err(err)?;
-        let d = Decoder { pipeline: gst::Pipeline::new(), sink: Arc::default(), found: Arc::default(), eos: AtomicBool::new(false), _file: file };
+        let d = Decoder { pipeline: gst::Pipeline::new(), sink: Arc::default(), found: Arc::default(), eos: AtomicBool::new(false) };
         let want = Arc::new(Want { track, rates });
-        let src = gst::ElementFactory::make("fdsrc").property("fd", d._file.as_raw_fd()).build().map_err(err)?;
+        let src = file_source(file)?;
         let parse = make("parsebin")?;
         d.pipeline.add_many([&src, &parse]).map_err(err)?;
         src.link(&parse).map_err(err)?;
