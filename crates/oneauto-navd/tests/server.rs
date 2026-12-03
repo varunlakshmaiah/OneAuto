@@ -95,8 +95,8 @@ fn routes_that_no_pack_can_answer_say_why() {
     assert!(m.contains("stop 1"), "{m}");
     // Both ends covered, by different packs.
     let (k, m) = err(one(&mut s, Request::Route { from: inside, to: grid_point(MYS, 2, 2), via: vec![] }));
-    assert_eq!(k, ErrKind::NoPack);
-    assert!(m.contains("no single map pack"), "{m}");
+    assert_eq!(k, ErrKind::NoRoute);
+    assert!(m.contains("packs do not connect here"), "{m}");
     // A pack that covers the points but has no road graph.
     let hills = LatLon::new(14.0, 77.0);
     let (k, m) = err(one(&mut s, Request::Route { from: hills, to: LatLon::new(14.01, 77.01), via: vec![] }));

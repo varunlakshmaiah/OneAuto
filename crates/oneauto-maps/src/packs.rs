@@ -95,6 +95,9 @@ impl Pack {
     }
 }
 
+/// The most packs one route may cross (a chain of neighbours); more is a cross-country trip for a bigger pack.
+pub const MAX_CHAIN: usize = 4;
+
 /// All the packs found, in precedence order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Packs {
@@ -171,6 +174,30 @@ impl Packs {
     /// The road graph of the best pack covering `p` that has one.
     pub fn route_file(&self, p: LatLon) -> Option<&Path> {
         self.usable().filter(|k| k.covers(p)).find_map(|k| k.route.as_deref())
+    }
+
+    /// The shortest chain of usable packs with a road graph (at most `MAX_CHAIN`, `skip`ped ids left out) that takes a
+    /// route from `from` to `to`: the first covers `from`, the last `to`, each next one overlaps the one before (their
+    /// boxes share an area; a route can only cross where both graphs hold the road). A single pack when one covers both.
+    pub fn route_chain(&self, from: LatLon, to: LatLon, skip: &[String]) -> Option<Vec<&Pack>> {
+        let ps: Vec<&Pack> = self.usable().filter(|p| p.route.is_some() && p.bbox.is_some() && !skip.contains(&p.id)).collect();
+        let mut paths: Vec<Vec<usize>> = (0..ps.len()).filter(|&i| ps[i].covers(from)).map(|i| vec![i]).collect();
+        for _ in 0..MAX_CHAIN {
+            if let Some(p) = paths.iter().find(|p| p.last().is_some_and(|&l| ps[l].covers(to))) {
+                return Some(p.iter().map(|&i| ps[i]).collect());
+            }
+            let mut next = Vec::new();
+            for p in &paths {
+                let Some(&last) = p.last() else { continue };
+                for j in 0..ps.len() {
+                    if !p.contains(&j) && ps[last].bbox.zip(ps[j].bbox).is_some_and(|(a, b)| a.overlap(&b).is_some()) {
+                        next.push([p.as_slice(), &[j]].concat());
+                    }
+                }
+            }
+            paths = next;
+        }
+        None
     }
 
     /// Every place index, best first.

@@ -69,8 +69,10 @@
 mod format;
 mod query;
 mod reader;
+mod stitch;
 
 pub use reader::{ByteSource, FileSource, Graph, Snap, MAX_SNAP_M};
+pub use stitch::{join_routes, route_chain};
 pub use format::{fnv64, FNV_START, HEADER_LEN, VERSION};
 
 #[cfg(feature = "build")]

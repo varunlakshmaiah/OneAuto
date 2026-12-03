@@ -64,7 +64,7 @@ fn the_process_answers_every_request_from_the_packs_and_is_restricted() {
     let r = nav.route(a, b, &[]).wait(T).unwrap();
     assert!(r.length_m > 900.0 && r.maneuvers.len() >= 2);
     assert!(nav.snap(a, None).wait(T).unwrap().is_some());
-    assert_eq!(nav.route(a, grid_point(MYS, 1, 1), &[]).wait(T).unwrap_err().kind, ErrKind::NoPack);
+    assert_eq!(nav.route(a, grid_point(MYS, 1, 1), &[]).wait(T).unwrap_err().kind, ErrKind::NoRoute);
     let mut job = nav.check("mys");
     let rep = loop {
         if let Some(r) = job.try_get() {
