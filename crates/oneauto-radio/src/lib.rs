@@ -17,6 +17,7 @@
 //! the dongle. OneAuto may run the engine itself with the simulator's dongle (it touches no hardware).
 
 pub mod am;
+pub mod aprs;
 pub mod arbiter;
 pub mod bands;
 pub mod dongle;
@@ -28,7 +29,9 @@ pub mod general;
 pub mod proto;
 pub mod rds;
 pub mod rx;
+pub mod sat;
 pub mod sim;
+pub mod sonde;
 pub mod spectrum;
 pub mod synth;
 pub mod targets;
