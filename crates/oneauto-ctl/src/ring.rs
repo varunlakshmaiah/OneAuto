@@ -137,7 +137,7 @@ mod tests {
             assert_eq!(bytes(&vec![[1, 2, 3]; n]).len(), n * 9 + RESET_BYTES);
         }
         assert_eq!(bytes(&vec![[1, 2, 3]; 1000]).len(), MAX_LEDS * 9 + RESET_BYTES, "at most MAX_LEDS");
-        assert!(bytes(&vec![[1, 2, 3]; MAX_LEDS]).len() < 4096, "one spidev write");
+        assert!(bytes(&[[1, 2, 3]; MAX_LEDS]).len() < 4096, "one spidev write");
         assert_eq!(bytes(&[]).len(), RESET_BYTES);
         let mixed = bytes(&[[1, 2, 3], [250, 128, 0]]);
         assert_eq!(decode(&mixed), [2, 1, 3, 128, 250, 0]);

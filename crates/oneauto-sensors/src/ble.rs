@@ -44,6 +44,51 @@ pub fn parse(addr: [u8; 6], d: &[u8]) -> Option<Reading> {
     ((0.0..=700.0).contains(&kpa) && (-40.0..=150.0).contains(&temp_c) && battery <= 100).then_some(Reading { addr, kpa, temp_c, battery, alarm: d[17] & 1 != 0 })
 }
 
+/// One advertisement as BlueZ reports a device: its address, its local name if it has one, and its manufacturer data
+/// with the company id first (little-endian, as the key of `ManufacturerData`).
+pub struct Adv<'a> {
+    pub addr: [u8; 6],
+    pub name: &'a str,
+    pub data: &'a [u8],
+}
+
+/// Longest name and data taken: a legal advertisement is 31 bytes (a few more with the extended ones); more is not a sensor.
+pub const MAX_NAME: usize = 32;
+pub const MAX_DATA: usize = 64;
+
+/// The families decoded, each with where its format comes from. Their byte positions are the open-source Theengs
+/// Decoder's (theengs/decoder, src/devices, read from its JSON); nothing here has met a real sensor.
+/// - "TPMS": `TPMS_json.h`, the 18-byte data above (verified against the decoder's text, not against hardware).
+/// - "BR": `TPMSBR_json.h`, sensors whose name starts with "BR": 7 bytes (company id first): byte 1 the battery volts
+///   x10, byte 2 the temperature in degrees C, bytes 3 and 4 the pressure, big-endian, in tenths of a psi absolute (the
+///   decoder subtracts one atmosphere, 14.5 psi, to give gauge). Best-effort on two points the decoder's JSON leaves
+///   open: its length condition (14) is read as hex characters (7 bytes), and the temperature as a signed byte.
+pub const FAMILIES: [&str; 2] = ["TPMS", "BR"];
+
+/// Any family's advertisement to a reading, or `None`. Hostile input: bounded, no panics.
+pub fn decode(a: &Adv) -> Option<Reading> {
+    if a.data.len() > MAX_DATA || a.name.len() > MAX_NAME {
+        return None;
+    }
+    parse(a.addr, a.data).or_else(|| parse_br(a))
+}
+
+fn parse_br(a: &Adv) -> Option<Reading> {
+    let d = a.data;
+    if d.len() != 7 || !a.name.starts_with("BR") {
+        return None;
+    }
+    let volts = f64::from(d[1]) / 10.0;
+    let temp_c = f64::from(d[2] as i8);
+    let psi_abs = f64::from(u16::from_be_bytes([d[3], d[4]])) / 10.0;
+    let kpa = (psi_abs - 14.5) * PSI_KPA;
+    // A coin cell is 2 to 3.6 V; a reading outside that, or a pressure no tyre has, is not this family.
+    ((1.5..=4.0).contains(&volts) && (-40.0..=150.0).contains(&temp_c) && (0.0..=700.0).contains(&kpa))
+        .then_some(Reading { addr: a.addr, kpa, temp_c, battery: ((volts - 2.0) * 100.0).clamp(0.0, 100.0) as u8, alarm: false })
+}
+
+const PSI_KPA: f64 = 6.894_757;
+
 impl Reading {
     /// The id the pairing page shows and the settings keep: `BLE-` and the address.
     pub fn id(&self) -> String {
@@ -118,6 +163,61 @@ mod tests {
         assert_eq!(parse(A, &bad), None);
         for n in 0..40 {
             let _ = parse(A, &vec![0xff; n]);
+        }
+    }
+
+    fn br(volts10: u8, temp: i8, tenths_psi: u16) -> Vec<u8> {
+        let p = tenths_psi.to_be_bytes();
+        vec![0x00, volts10, temp as u8, p[0], p[1], 0x12, 0x34]
+    }
+
+    #[test]
+    fn br_family() {
+        let a = [0xaa; 6];
+        // 508 tenths of a psi absolute is 50.8 psi: (50.8 - 14.5) psi = 250.3 kPa; 3.0 V; 21 C.
+        let d = br(30, 21, 508);
+        let r = decode(&Adv { addr: a, name: "BR1234", data: &d }).unwrap();
+        assert!((r.kpa - 250.3).abs() < 0.5 && r.temp_c == 21.0 && r.battery == 100, "{r:?}");
+        assert!(decode(&Adv { addr: a, name: "XX1234", data: &d }).is_none(), "the name is the family's mark");
+        assert!(decode(&Adv { addr: a, name: "BR1234", data: &d[..6] }).is_none());
+        assert!(decode(&Adv { addr: a, name: "BR1234", data: &br(30, 21, 20) }).is_none(), "below one atmosphere");
+        assert!(decode(&Adv { addr: a, name: "BR1234", data: &br(90, 21, 508) }).is_none(), "9 V is not a coin cell");
+        assert_eq!(decode(&Adv { addr: a, name: "BR1234", data: &br(30, -5, 508) }).unwrap().temp_c, -5.0);
+    }
+
+    #[test]
+    fn generic_family_through_decode_and_the_bounds() {
+        let good = encode(A, 2, 230.0, 20.0, 80, false);
+        assert_eq!(decode(&Adv { addr: A, name: "", data: &good }).unwrap().kpa, 230.0);
+        assert!(decode(&Adv { addr: A, name: &"B".repeat(500), data: &good }).is_none());
+        assert!(decode(&Adv { addr: A, name: "", data: &[0; 5000] }).is_none());
+    }
+
+    #[test]
+    fn hostile_advertisements_never_panic_and_never_pass_out_of_range() {
+        // A xorshift of fixed seed: random and mutated advertisements of every length.
+        let mut x = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        let seed = encode(A, 1, 230.0, 20.0, 80, false);
+        for i in 0..20_000 {
+            let n = (next() % 80) as usize;
+            let mut d: Vec<u8> = if i % 2 == 0 { (0..n).map(|_| next() as u8).collect() } else { seed.iter().cycle().take(n).copied().collect() };
+            for _ in 0..(next() % 4) {
+                if !d.is_empty() {
+                    let k = (next() as usize) % d.len();
+                    d[k] = next() as u8;
+                }
+            }
+            let name = if next() % 2 == 0 { "BR" } else { "TPMS" };
+            if let Some(r) = decode(&Adv { addr: A, name, data: &d }) {
+                assert!((0.0..=700.0).contains(&r.kpa) && (-40.0..=150.0).contains(&r.temp_c) && r.battery <= 100, "{d:?} -> {r:?}");
+                assert!(matches!(r.line(), Line::Tpms { .. }));
+            }
         }
     }
 

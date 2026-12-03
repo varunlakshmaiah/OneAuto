@@ -219,7 +219,7 @@ mod tests {
         assert_eq!(f.step(Some(50.0)).percent, 0);
         assert_eq!(f.step(Some(56.0)).percent, 43);
         assert_eq!(f.step(Some(54.0)).percent, 40, "still on at 54");
-        assert_eq!(f.step(Some(51.9)).percent, 40, "within the hysteresis band");
+        assert_eq!(f.step(Some(52.1)).percent, 40, "within the hysteresis band");
         assert_eq!(f.step(Some(51.0)).percent, 0, "below off - 3");
         assert_eq!(f.step(Some(54.0)).percent, 0, "and it does not restart until 55");
         assert_eq!(*rec.0.lock().unwrap(), [0, 43, 40, 40, 0, 0]);
