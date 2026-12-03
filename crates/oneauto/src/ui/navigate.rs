@@ -19,6 +19,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
+pub use oneauto_guidance::MAX_STOPS;
 use oneauto_guidance::{Fix as GFix, Guidance, Navigator, OnRoute, Output, Prompt, Upcoming};
 use oneauto_maps::merc;
 use oneauto_maps::places::{self, Place};
@@ -61,6 +62,8 @@ pub enum Problem {
     NoRoads,
     NoRoadNear,
     NoRoute,
+    /// Packs cover both ends but no road joins them.
+    NoConnect,
     /// The helper did not answer (busy, starting, or stopped).
     Busy,
     Damaged,
@@ -73,6 +76,7 @@ impl Problem {
             ErrKind::NoPack => Problem::NoPack,
             ErrKind::NoRouteFile => Problem::NoRoads,
             ErrKind::NoRoadNear => Problem::NoRoadNear,
+            ErrKind::NoRoute if e.msg.contains("packs do not connect here") => Problem::NoConnect,
             ErrKind::NoRoute => Problem::NoRoute,
             ErrKind::Unavailable => Problem::Busy,
             ErrKind::Damaged => Problem::Damaged,
@@ -87,6 +91,7 @@ impl Problem {
             Problem::NoRoads => "The map for this area has no road data, so it can't plan a route. Install a pack made with roads.".into(),
             Problem::NoRoadNear => "No road near the start or the destination. Move onto a road, or pick a place nearer one.".into(),
             Problem::NoRoute => "No route between here and the destination on the installed maps.".into(),
+            Problem::NoConnect => "The map packs do not connect here. Install a pack that covers the whole way, or packs that overlap (Settings > Maps).".into(),
             Problem::Busy => "The route helper is busy or not answering. Try again in a moment.".into(),
             Problem::Damaged => "A map file can't be read. Check the packs in Settings > Maps.".into(),
             Problem::Other(m) => m.clone(),
@@ -95,7 +100,7 @@ impl Problem {
 
     /// Whether Settings > Maps is where to look.
     pub fn maps_link(&self) -> bool {
-        matches!(self, Problem::NoPack | Problem::NoRoads | Problem::Damaged | Problem::NoRoadNear | Problem::NoRoute)
+        matches!(self, Problem::NoPack | Problem::NoRoads | Problem::Damaged | Problem::NoRoadNear | Problem::NoRoute | Problem::NoConnect)
     }
 }
 
@@ -228,6 +233,8 @@ pub trait Speak: Send + Sync {
     fn recalculating(&self);
     fn arrived(&self);
     fn cancel(&self);
+    fn stop_reached(&self) {}
+    fn speeding(&self, _limit_kmh: u16) {}
     fn apply(&self, _: &crate::settings::Settings) {}
 }
 
@@ -243,6 +250,12 @@ impl Speak for crate::speech::Voice {
     }
     fn cancel(&self) {
         crate::speech::Voice::cancel(self);
+    }
+    fn stop_reached(&self) {
+        let _ = crate::speech::Voice::stop_reached(self);
+    }
+    fn speeding(&self, limit_kmh: u16) {
+        let _ = crate::speech::Voice::speeding(self, limit_kmh);
     }
     fn apply(&self, s: &crate::settings::Settings) {
         crate::speech::Voice::apply(self, s);
@@ -266,13 +279,23 @@ pub struct Card {
     /// The problem is one Settings > Maps may fix.
     pub link: bool,
     pub can_start: bool,
+    /// Add stop is offered: the route is there and there are fewer than five stops.
+    pub can_add: bool,
+    /// The stops in order, the last the destination (empty with one: the title is it).
+    pub stops: Vec<String>,
 }
 
 pub struct Guide {
     nav: Nav,
     pub search: Search,
     phase: Phase,
-    dest: Option<Dest>,
+    /// The stops in order, the last the destination.
+    stops: Vec<Dest>,
+    /// The preview's legs (position to the first stop, then stop to stop); `route` is the first, which guidance follows.
+    legs: Vec<Route>,
+    /// The next chosen place is a stop to add, not a new destination.
+    adding: bool,
+    speed_alert: bool,
     route: Option<Route>,
     problem: Option<Problem>,
     asking: Option<Pending<Route>>,
@@ -301,7 +324,10 @@ impl Guide {
             nav,
             search: Search::default(),
             phase: Phase::Idle,
-            dest: None,
+            stops: Vec::new(),
+            legs: Vec::new(),
+            adding: false,
+            speed_alert: false,
             route: None,
             problem: None,
             asking: None,
@@ -319,7 +345,9 @@ impl Guide {
     }
 
     pub fn set_nav(&mut self, nav: Nav) {
-        *self = Guide { speaker: self.speaker.take(), ..Guide::with(nav) };
+        let (speaker, alert) = (self.speaker.take(), self.speed_alert);
+        *self = Guide { speaker, ..Guide::with(nav) };
+        self.set_speed_alert(alert);
     }
 
     pub fn set_speaker(&mut self, s: Arc<dyn Speak>) {
@@ -343,7 +371,22 @@ impl Guide {
     }
 
     pub fn dest(&self) -> Option<&Dest> {
-        self.dest.as_ref()
+        self.stops.last()
+    }
+
+    /// The stops in order, the last the destination.
+    pub fn stops(&self) -> &[Dest] {
+        &self.stops
+    }
+
+    pub fn adding(&self) -> bool {
+        self.adding
+    }
+
+    /// The speed alert setting (`[navigation] speed_alert`): said once per excursion over the limit.
+    pub fn set_speed_alert(&mut self, on: bool) {
+        self.speed_alert = on;
+        self.navigator.set_speed_alert(on);
     }
 
     pub fn route(&self) -> Option<&Route> {
@@ -383,9 +426,13 @@ impl Guide {
             Phase::Planning => vec![ButtonId::NavCancel],
             Phase::Preview => {
                 let link = self.problem.as_ref().is_some_and(Problem::maps_link);
-                [self.route.is_some().then_some(ButtonId::NavStart), Some(ButtonId::NavCancel), link.then_some(ButtonId::NavMaps)].into_iter().flatten().collect()
+                let ok = self.route.is_some();
+                [ok.then_some(ButtonId::NavStart), (ok && self.stops.len() < MAX_STOPS).then_some(ButtonId::NavAdd), (self.stops.len() > 1).then_some(ButtonId::NavStops), Some(ButtonId::NavCancel), link.then_some(ButtonId::NavMaps)]
+                    .into_iter()
+                    .flatten()
+                    .collect()
             }
-            Phase::Guiding => vec![ButtonId::NavStop],
+            Phase::Guiding => [Some(ButtonId::NavStop), self.can_skip().then_some(ButtonId::NavSkip)].into_iter().flatten().collect(),
             Phase::Arrived => vec![ButtonId::NavDone],
         }
     }
@@ -418,28 +465,75 @@ impl Guide {
 
     /// A place chosen: its route is asked for from the last fix; no fix says so in the preview.
     pub fn choose(&mut self, dest: Dest) {
-        self.stop_all();
         self.search.remember(&dest);
-        (self.route, self.problem) = (None, None);
-        self.dest = Some(dest.clone());
-        match self.fix {
-            None => {
+        self.stops = vec![dest];
+        self.plan();
+    }
+
+    /// The preview's "Add stop": the next place chosen is one more stop (the search page opens).
+    pub fn begin_add(&mut self) -> bool {
+        self.adding = matches!(self.phase, Phase::Preview | Phase::Planning) && self.stops.len() < MAX_STOPS;
+        self.adding
+    }
+
+    /// A place chosen after `begin_add`: it becomes the destination and the old one a stop before it.
+    pub fn add_stop(&mut self, dest: Dest) {
+        if self.stops.len() >= MAX_STOPS {
+            return self.plan();
+        }
+        self.search.remember(&dest);
+        self.stops.push(dest);
+        self.plan();
+    }
+
+    /// Takes stop `i` out of the preview's list (not the last one left); the route is asked again.
+    pub fn remove_stop(&mut self, i: usize) {
+        if self.stops.len() > 1 && i < self.stops.len() {
+            self.stops.remove(i);
+            self.plan();
+        }
+    }
+
+    /// The route through `stops` is asked for, leg by leg, from the last fix; no fix says so in the preview.
+    fn plan(&mut self) {
+        self.stop_all();
+        self.adding = false;
+        (self.route, self.problem, self.legs) = (None, None, Vec::new());
+        match (self.fix, self.stops.first()) {
+            (Some(f), Some(first)) => {
+                self.asking = Some(self.nav.route(LatLon::new(f.lat, f.lon), first.pos, &[]));
+                self.phase = Phase::Planning;
+            }
+            _ => {
                 self.problem = Some(Problem::NoFix);
                 self.phase = Phase::Preview;
             }
-            Some(f) => {
-                self.asking = Some(self.nav.route(LatLon::new(f.lat, f.lon), dest.pos, &[]));
-                self.phase = Phase::Planning;
-            }
         }
         self.bump();
+    }
+
+    /// The stop (0-based) the car is heading for: the ones the navigator still has ahead are the last of `stops`.
+    fn heading(&self) -> usize {
+        let n = self.stops.len();
+        n.saturating_sub(self.navigator.stops().len()).min(n.saturating_sub(1))
+    }
+
+    /// Skip stop is offered while a stop other than the destination is ahead.
+    pub fn can_skip(&self) -> bool {
+        self.phase == Phase::Guiding && self.navigator.stops().len() > 1
+    }
+
+    /// Guidance drops the next stop and routes to the one after.
+    pub fn skip_stop(&mut self) -> bool {
+        self.phase == Phase::Guiding && self.navigator.skip_stop()
     }
 
     /// Start: the preview's route becomes the guidance.
     pub fn start(&mut self, now: Instant) -> bool {
         let Some(route) = self.route.clone().filter(|_| self.phase == Phase::Preview) else { return false };
         self.navigator.clear();
-        if !self.navigator.set_route(route, self.t(now)) {
+        let points: Vec<LatLon> = self.stops.iter().map(|d| d.pos).collect();
+        if !self.navigator.set_stops(&points) || !self.navigator.set_route(route, self.t(now)) {
             self.problem = Some(Problem::Other("This route can't be followed.".into()));
             self.bump();
             return false;
@@ -452,7 +546,7 @@ impl Guide {
     /// Cancel, Stop or Done: back to nothing; nothing more is said.
     pub fn cancel(&mut self) {
         self.stop_all();
-        (self.phase, self.dest, self.route, self.problem) = (Phase::Idle, None, None, None);
+        (self.phase, self.stops, self.legs, self.route, self.problem, self.adding) = (Phase::Idle, Vec::new(), Vec::new(), None, None, false);
         self.bump();
     }
 
@@ -511,8 +605,8 @@ impl Guide {
         for p in &out.prompts {
             self.say(p);
         }
-        if let (Some(need), None, Some(d)) = (out.reroute, &self.reroute, &self.dest) {
-            self.reroute = Some(self.nav.route(need.from, d.pos, &[]));
+        if let (Some(need), None, Some(d)) = (out.reroute, &self.reroute, self.stops.last()) {
+            self.reroute = Some(self.nav.route(need.from, need.target.unwrap_or(d.pos), &[]));
         }
         if out.guidance == Guidance::Arrived {
             self.phase = Phase::Arrived;
@@ -530,6 +624,8 @@ impl Guide {
             }
             (Prompt::Recalculating, _) => s.recalculating(),
             (Prompt::Arrived, _) => s.arrived(),
+            (Prompt::StopReached { .. }, _) => s.stop_reached(),
+            (Prompt::Speeding { limit_kmh }, _) => s.speeding(*limit_kmh),
             _ => {}
         }
     }
@@ -539,10 +635,16 @@ impl Guide {
         let mut changed = false;
         if let Some(r) = self.asking.as_mut().and_then(Pending::try_get) {
             self.asking = None;
-            self.phase = Phase::Preview;
             match r {
-                Ok(route) => (self.route, self.problem) = (Some(route), None),
-                Err(e) => (self.route, self.problem) = (None, Some(Problem::from_err(&e))),
+                // The next leg: from the stop just reached to the one after.
+                Ok(route) => {
+                    self.legs.push(route);
+                    match (self.stops.get(self.legs.len() - 1), self.stops.get(self.legs.len())) {
+                        (Some(from), Some(to)) => self.asking = Some(self.nav.route(from.pos, to.pos, &[])),
+                        _ => (self.phase, self.route, self.problem) = (Phase::Preview, self.legs.first().cloned(), None),
+                    }
+                }
+                Err(e) => (self.phase, self.route, self.problem, self.legs) = (Phase::Preview, None, Some(Problem::from_err(&e)), Vec::new()),
             }
             changed = true;
         }
@@ -570,23 +672,35 @@ impl Guide {
 
     pub fn overlay(&self) -> Overlay {
         let Some(r) = self.route.as_ref().filter(|_| self.phase != Phase::Idle) else { return Overlay::default() };
+        // The preview draws every leg; guidance the one being driven.
+        let all: Vec<&Route> = if self.phase == Phase::Preview { self.legs.iter().collect() } else { vec![r] };
+        let line: Vec<(f64, f64)> = all.iter().flat_map(|r| r.points.iter().map(|p| (p.lat, p.lon))).collect();
         let next = match self.out.as_ref().map(|o| &o.guidance) {
             Some(Guidance::OnRoute(OnRoute { next: Some(n), .. })) if self.phase == Phase::Guiding => r.maneuvers.get(n.index).and_then(|m| r.points.get(m.at)).map(|p| (p.lat, p.lon)),
             _ => None,
         };
-        Overlay { route: r.points.iter().map(|p| (p.lat, p.lon)).collect(), dest: self.dest.as_ref().map(|d| (d.pos.lat, d.pos.lon, d.name.clone())), next }
+        Overlay { route: line, dest: self.stops.last().map(|d| (d.pos.lat, d.pos.lon, d.name.clone())), next }
     }
 
     /// The preview's card: the destination, distance, time and arrival, or what went wrong.
     pub fn card(&self, u: Units, clock: Option<Clock>) -> Card {
-        let title = self.dest.as_ref().map_or(String::new(), |d| d.name.clone());
+        let title = self.stops.last().map_or(String::new(), |d| d.name.clone());
+        let stops: Vec<String> = if self.stops.len() > 1 { self.stops.iter().map(|d| d.name.clone()).collect() } else { Vec::new() };
         if self.phase == Phase::Planning {
-            return Card { title, summary: "Finding a route...".into(), ..Card::default() };
+            return Card { title, summary: "Finding a route...".into(), stops, ..Card::default() };
         }
         match (&self.route, &self.problem) {
-            (Some(r), _) => Card { title, summary: summary(r.length_m, r.time_s, u, clock), can_start: true, ..Card::default() },
-            (None, Some(p)) => Card { title, problem: p.text(), link: p.maps_link(), ..Card::default() },
-            (None, None) => Card { title, ..Card::default() },
+            (Some(_), _) => {
+                let (m, s) = self.legs.iter().fold((0.0, 0.0), |a, r| (a.0 + r.length_m, a.1 + r.time_s));
+                let can_add = self.stops.len() < MAX_STOPS;
+                let mut text = summary(m, s, u, clock);
+                if self.stops.len() > 1 {
+                    text = format!("{} stops · {text}", self.stops.len());
+                }
+                Card { title, summary: text, can_start: true, can_add, stops, ..Card::default() }
+            }
+            (None, Some(p)) => Card { title, problem: p.text(), link: p.maps_link(), stops, ..Card::default() },
+            (None, None) => Card { title, stops, ..Card::default() },
         }
     }
 
@@ -597,7 +711,28 @@ impl Guide {
         if self.phase != Phase::Guiding {
             return None;
         }
-        Some(banner(&out.guidance, self.dest.as_ref().map_or("", |d| d.name.as_str()), self.problem.as_ref(), u, clock))
+        let mut v = banner(&out.guidance, self.stops.last().map_or("", |d| d.name.as_str()), self.problem.as_ref(), u, clock);
+        v.can_skip = self.can_skip();
+        let n = self.stops.len();
+        match out.guidance {
+            // Stopped at stop `index`: the next one is named.
+            Guidance::AtStop { index, of } => {
+                v.stop = format!("Stop {} of {of}", index + 1);
+                v.destination = self.stops.get(index + 1).map_or(String::new(), |d| format!("next: {}", d.name));
+                v.can_skip = false;
+            }
+            // Heading for stop k of n: its name replaces the destination's.
+            _ if n > 1 => {
+                let k = self.heading();
+                v.stop = format!("Stop {} of {n}", k + 1);
+                v.destination = self.stops[k].name.clone();
+            }
+            _ => {}
+        }
+        if let Guidance::OnRoute(OnRoute { speed_limit_kmh: Some(l), speeding, .. }) = out.guidance {
+            (v.limit, v.speeding) = (u.speed(f64::from(l)).round().to_string(), speeding);
+        }
+        Some(v)
     }
 }
 
@@ -665,6 +800,7 @@ pub fn banner(g: &Guidance, dest: &str, problem: Option<&Problem>, u: Units, clo
             v.road = problem.map_or_else(|| "Recalculating".into(), |p| format!("Can't recalculate: {}", p.text()));
         }
         Guidance::Lost => v.road = "Waiting for the position".into(),
+        Guidance::AtStop { .. } => (v.icon, v.road) = ("flag", "Stop reached".into()),
         Guidance::Idle => v.road = "Starting".into(),
         Guidance::Arrived => (v.icon, v.road) = ("flag", "You have arrived".into()),
     }
@@ -882,6 +1018,7 @@ mod tests {
             then: Some(Upcoming { index: 2, turn: Turn::Arrive, street: None, distance_to_m: 1100.0, stage: oneauto_guidance::Stage::Far }),
             street: Some("MG Road".into()),
             speed_limit_kmh: None,
+            speeding: false,
             dead_reckoned: false,
         };
         let clock = Some(Clock { epoch: 1_795_893_840, offset: 0 });

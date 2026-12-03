@@ -193,6 +193,8 @@ pub enum UiAction {
     OpenMaps,
     /// Offline navigation: the search page (the Map page's Navigate key).
     OpenNavSearch,
+    /// Offline navigation: the list of the route's stops.
+    OpenNavStops,
     /// N-1: Settings › Phone and wireless › Network, and a command for the network helper (oneauto::net).
     OpenNetwork,
     Net(oneauto_net::proto::Cmd),
@@ -533,6 +535,9 @@ struct View {
     nav_seen: Option<(u64, crate::units::Units, bool, Screen)>,
     nav_phase: navigate::Phase,
     nav_rows: usize,
+    /// An installed map pack has roads to navigate with (looked for when Home opens); tests may set it.
+    nav_ready: bool,
+    nav_ready_set: bool,
     heard: Vec<String>,
     take_on: bool,
     cards: Vec<crate::audio::out::Card>,
@@ -705,7 +710,7 @@ pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
         ("Wi-Fi internet", &[ButtonId::NetSwitch, ButtonId::Network, ButtonId::Country]),
         ("Hotspot", &[ButtonId::Hotspot]),
         ("Mesh radio", &[ButtonId::MeshShare, ButtonId::Messages]),
-        ("Offline maps", &[ButtonId::MapsPage]),
+        ("Offline maps", &[ButtonId::MapsPage, ButtonId::SpeedAlert]),
     ]),
     (ButtonId::CatVehicle, "Vehicle", &[
         ("Devices and sensors", &[ButtonId::Devices, ButtonId::DriveSensors]),
@@ -772,7 +777,7 @@ pub enum Ctl {
 /// for the grace period, a sheet for a longer list, the theme's pickers; else a link to its page or an action.
 pub fn kind(b: ButtonId) -> Ctl {
     match b {
-        ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile | ButtonId::HdmiOff | ButtonId::CallCleanup | ButtonId::SpeechVoice => Ctl::Switch,
+        ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile | ButtonId::HdmiOff | ButtonId::CallCleanup | ButtonId::SpeechVoice | ButtonId::SpeedAlert => Ctl::Switch,
         ButtonId::Night | ButtonId::AfterUnplug | ButtonId::Shutdown | ButtonId::MeshShare | ButtonId::UnitPreset | ButtonId::Performance => Ctl::Segmented,
         b if unit_field(b).is_some() => Ctl::Sheet,
         ButtonId::Volume | ButtonId::VolStart | ButtonId::VolMax | ButtonId::BrightDay | ButtonId::BrightNight | ButtonId::Loudness | ButtonId::SpeechVolume | ButtonId::AlertCoolant | ButtonId::AlertBattery | ButtonId::AlertTyre => Ctl::Slider,
@@ -938,6 +943,7 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
         ButtonId::NetSwitch => SettingChange::WifiInternet(!s.wifi_internet),
         ButtonId::CallCleanup => SettingChange::CallCleanup(!s.call_cleanup),
         ButtonId::SpeechVoice => SettingChange::SpeechVoice(!s.speech.voice),
+        ButtonId::SpeedAlert => SettingChange::SpeedAlert(!s.navigation.speed_alert),
         ButtonId::SpeechVolume => SettingChange::SpeechVolumeStep(5 * by),
         ButtonId::Theme => SettingChange::Core(next(&crate::settings::CORES, &s.core)),
         ButtonId::Scheme => SettingChange::Scheme(next(&crate::settings::SCHEMES, &s.scheme)),
@@ -1063,6 +1069,7 @@ fn setting_row(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::NetSwitch => row(format!("Wi-Fi internet: {}", on(s.wifi_internet)), "", false),
         ButtonId::CallCleanup => row(format!("Call clean-up: {}", on(s.call_cleanup)), "echo and noise removed from your voice on calls", false),
         ButtonId::SpeechVoice => row(format!("Voice prompts: {}", on(s.speech.voice)), "offline turn-by-turn directions, spoken over the music", false),
+        ButtonId::SpeedAlert => row(format!("Speed limit alert: {}", on(s.navigation.speed_alert)), "says the limit once when you go over it", false),
         ButtonId::SpeechVolume => row(format!("Voice volume: {} %", s.speech.volume), "", true),
         ButtonId::Theme => row(format!("Layout: {}", theme::CORES[theme::index(&crate::settings::CORES, &s.core)].0), "the shape of every screen", false),
         ButtonId::Scheme => row(format!("Colours: {}", theme::SCHEMES[theme::index(&crate::settings::SCHEMES, &s.scheme)].name), "any colour scheme works with any layout", false),
@@ -1169,6 +1176,7 @@ fn control(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::NetSwitch => ("Wi-Fi internet".into(), s.wifi_internet),
         ButtonId::CallCleanup => ("Call clean-up".into(), s.call_cleanup),
         ButtonId::SpeechVoice => ("Voice prompts".into(), s.speech.voice),
+        ButtonId::SpeedAlert => ("Speed limit alert".into(), s.navigation.speed_alert),
         ButtonId::Dsp => (name, s.dsp.on && dsp_off(v).is_none()),
         ButtonId::Bench => (name, v.bench),
         ButtonId::DriveDemo => (name, s.drive.demo),
@@ -1807,6 +1815,19 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
             None
         }
         ButtonId::NavMaps => Some(UiAction::OpenMaps),
+        // Several stops: Add stop opens the search for the next one; Stops the list; Remove drops one; Skip stop, while
+        // guiding, the next.
+        ButtonId::NavAdd => v.guide.begin_add().then_some(UiAction::OpenNavSearch),
+        ButtonId::NavStops => Some(UiAction::OpenNavStops),
+        ButtonId::NavRm0 | ButtonId::NavRm1 | ButtonId::NavRm2 | ButtonId::NavRm3 | ButtonId::NavRm4 => {
+            let i = [ButtonId::NavRm0, ButtonId::NavRm1, ButtonId::NavRm2, ButtonId::NavRm3, ButtonId::NavRm4].iter().position(|r| *r == b).unwrap_or(0);
+            v.guide.remove_stop(i);
+            None
+        }
+        ButtonId::NavSkip => {
+            v.guide.skip_stop();
+            None
+        }
         ButtonId::NavHere => {
             if let Some(p) = v.map.picked_place() {
                 v.guide.choose(navigate::Dest { name: p.name, pos: crate::nav::LatLon::new(p.lat, p.lon) });
@@ -2061,7 +2082,7 @@ fn back(v: &View) -> UiAction {
         (Screen::Radio, _) => UiAction::OpenMedia,
         (Screen::RadioTools, _) => UiAction::OpenRadio,
         (Screen::Emergency, _) => UiAction::OpenApps,
-        (Screen::NavSearch, _) => UiAction::OpenMap,
+        (Screen::NavSearch | Screen::NavStops, _) => UiAction::OpenMap,
         _ => UiAction::Home,
     }
 }
@@ -2353,7 +2374,8 @@ fn controls(v: &View, phone: bool) -> Vec<ButtonId> {
         Screen::Home => {
             let drive = if nearby(v).is_some() { ButtonId::ConnectNearby } else { drive };
             let controls = if media_target(v) != 0 { &[ButtonId::CardPrev, ButtonId::CardPlay, ButtonId::CardNext][..] } else { &[] };
-            [drive, ButtonId::Media].into_iter().chain(controls.iter().copied()).chain(apps::small_cards(phone, &v.wireless).iter().map(|a| a.open)).collect()
+            let go = (v.nav_ready && !v.nav.active).then_some(ButtonId::NavGo);
+            [drive].into_iter().chain(go).chain([ButtonId::Media]).chain(controls.iter().copied()).chain(apps::small_cards(phone, &v.wireless).iter().map(|a| a.open)).collect()
         }
         Screen::Apps => apps::listed(phone, &v.wireless).iter().map(|a| a.open).collect(),
         Screen::Settings => settings_controls(v),
@@ -2369,6 +2391,10 @@ fn controls(v: &View, phone: bool) -> Vec<ButtonId> {
             v.map.controls(mode, &v.guide.controls())
         }
         Screen::NavSearch => [ButtonId::Back, ButtonId::Entry].into_iter().chain(CHIP_IDS).collect(),
+        Screen::NavStops => {
+            let n = v.guide.stops().len();
+            [ButtonId::Back].into_iter().chain((n < navigate::MAX_STOPS).then_some(ButtonId::NavAdd)).chain(NAV_RM.into_iter().take(n)).collect()
+        }
         // w1-calls: Connect and Pair phone, the tab's own (paired rows and recents are rows, after these), then the
         // tabs; or the call card's while a call is dialled, rings or runs.
         Screen::Phone if on_call(v) && v.tones => [drive, ButtonId::PairPhone, ButtonId::CallKeypad].into_iter().chain(KEYS.map(|k| k.0)).chain([ButtonId::CallEnd]).collect(),
@@ -2437,6 +2463,7 @@ fn controls(v: &View, phone: bool) -> Vec<ButtonId> {
 }
 
 /// Offline navigation: the Search page's category chips, in `navigate::CHIPS`' order.
+const NAV_RM: [ButtonId; 5] = [ButtonId::NavRm0, ButtonId::NavRm1, ButtonId::NavRm2, ButtonId::NavRm3, ButtonId::NavRm4];
 const CHIP_IDS: [ButtonId; 6] = [ButtonId::NavFuel, ButtonId::NavCharging, ButtonId::NavParking, ButtonId::NavFood, ButtonId::NavHospital, ButtonId::NavAtm];
 
 /// The rail's keys, top to bottom, then the bottom bar's on a page that has it.
@@ -2482,7 +2509,7 @@ fn media_key(v: &View, i: usize) -> Option<UiAction> {
 pub fn page_kind(s: Screen) -> PageKind {
     match s {
         // b2-split: the projection inside the shell takes the bottom bar's height too (800x480 is short).
-        Screen::Apps | Screen::Settings | Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::Messages | Screen::About | Screen::Maps | Screen::NavSearch | Screen::Network | Screen::SoftwareUpdate | Screen::Projection => PageKind::Tall,
+        Screen::Apps | Screen::Settings | Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::Messages | Screen::About | Screen::Maps | Screen::NavSearch | Screen::NavStops | Screen::Network | Screen::SoftwareUpdate | Screen::Projection => PageKind::Tall,
         Screen::Map => PageKind::Map,
         _ => PageKind::Normal,
     }
@@ -2780,6 +2807,7 @@ impl Ui {
         }
         (v.settings, v.bench) = (s.clone(), bench);
         v.guide.apply(s); // the voice on or off, its level
+        v.guide.set_speed_alert(s.navigation.speed_alert);
         crate::units::set(s.units());
         self.app.global::<app::DriveData>().set_speed_unit(s.units().speed_unit().into());
         drop(v);
@@ -2981,6 +3009,10 @@ impl Ui {
         live.set_nav_remaining(nav.remaining.as_str().into());
         live.set_nav_rerouting(nav.rerouting);
         live.set_nav_current(nav.current_road.as_str().into());
+        live.set_nav_stop(nav.stop.as_str().into());
+        live.set_nav_can_skip(nav.can_skip);
+        live.set_nav_limit(nav.limit.as_str().into());
+        live.set_nav_speeding(nav.speeding);
         let lanes: Vec<app::NavLane> = nav.lanes.iter().map(|&(name, on)| app::NavLane { icon: icon(name), on }).collect();
         live.set_nav_lanes(ModelRc::new(VecModel::from(lanes)));
         (v.nav, v.nav_own) = (nav, is_own);
@@ -3017,6 +3049,13 @@ impl Ui {
         d.set_nav_problem(card.problem.as_str().into());
         d.set_nav_link(card.link);
         d.set_nav_can_start(card.can_start);
+        d.set_nav_can_add(card.can_add);
+        d.set_nav_has_stops(!card.stops.is_empty());
+        if v.screen == Screen::NavStops {
+            let names: Vec<slint::SharedString> = v.guide.stops().iter().map(|s| s.name.as_str().into()).collect();
+            self.app.set_nav_can_add(names.len() < navigate::MAX_STOPS);
+            self.app.set_nav_stop_names(ModelRc::new(VecModel::from(names)));
+        }
         if v.screen == Screen::NavSearch {
             let rows: Vec<MediaRow> = v.guide.search.rows(v.guide.here(), u).into_iter().map(|r| MediaRow { text: r.text.into(), note: r.note.into(), ..Default::default() }).collect();
             v.nav_rows = rows.len();
@@ -3040,7 +3079,11 @@ impl Ui {
         let mut v = self.view.borrow_mut();
         let (here, u) = (v.guide.here(), crate::units::cur());
         let Some(row) = v.guide.search.rows(here, u).into_iter().nth(i) else { return };
-        v.guide.choose(row.dest);
+        if v.guide.adding() {
+            v.guide.add_stop(row.dest);
+        } else {
+            v.guide.choose(row.dest);
+        }
         let typing = v.typing.is_some();
         drop(v);
         if typing {
@@ -3048,6 +3091,22 @@ impl Ui {
         }
         self.actions.borrow_mut().push(UiAction::OpenMap);
         self.nav_sync();
+    }
+
+    /// Home's Navigate entry: whether an installed pack has roads (a folder scan, no helper started), unless a test said.
+    fn scan_offline_maps(&mut self) {
+        let mut v = self.view.borrow_mut();
+        if !v.nav_ready_set {
+            v.nav_ready = v.map.media.as_ref().is_some_and(|m| oneauto_maps::packs::Packs::scan_media(m).list().iter().any(|p| p.usable() && p.route.is_some()));
+        }
+        self.app.global::<Live>().set_nav_offline(v.nav_ready);
+    }
+
+    /// Tests and previews: say whether offline maps with roads are installed (Home's Navigate entry).
+    pub fn set_offline_maps(&mut self, ready: bool) {
+        let mut v = self.view.borrow_mut();
+        (v.nav_ready, v.nav_ready_set) = (ready, true);
+        self.app.global::<Live>().set_nav_offline(ready);
     }
 
     /// A route is being asked for, shown or followed: the position keeps coming whatever the page.
@@ -3388,6 +3447,9 @@ impl Ui {
         if changed && s == Screen::Messages {
             self.msgs.get_or_insert_with(|| msgs_page(messages::Page::new, &self.view.borrow().settings)).open(Instant::now()); // f-mesh: made at the first visit
             self.show_messages();
+        }
+        if changed && s == Screen::Home {
+            self.scan_offline_maps();
         }
         if changed && s == Screen::NavSearch {
             let mut v = self.view.borrow_mut();

@@ -49,6 +49,13 @@ export global Live {
     // Offline navigation: the turn's small icon (the strip's), and the data is OneAuto's own, not Android Auto's.
     in property <image> nav-small-icon;
     in property <bool> nav-own;
+    // Several stops ("Stop 2 of 3", "" with one), whether Skip stop is offered, the posted speed limit as a number in the
+    // user's speed unit ("" none) and whether the car is over it; whether offline maps are installed to navigate with.
+    in property <string> nav-stop;
+    in property <bool> nav-can-skip;
+    in property <string> nav-limit;
+    in property <bool> nav-speeding;
+    in property <bool> nav-offline;
     // Home's Now Playing card, from Android Auto's media status when the local player is quiet.
     in property <bool> aa-playing;
     in property <string> aa-app;
