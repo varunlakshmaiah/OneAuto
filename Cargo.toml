@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.17.0"
+version = "0.18.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/varunlakshmaiah/OneAuto"
@@ -18,4 +18,8 @@ opt-level = 2
 
 # f-radio: the radio's DSP (a second of FM is about 10^8 operations) optimised in tests too, or its tests take minutes.
 [profile.dev.package.oneauto-radio]
+opt-level = 2
+
+# f-route: the contraction hierarchy builder and its tests (grid cities of a few hundred thousand arcs) optimised in tests too.
+[profile.dev.package.oneauto-route]
 opt-level = 2

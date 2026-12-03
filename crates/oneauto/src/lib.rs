@@ -34,6 +34,10 @@ pub mod power;
 pub mod radio;
 pub mod screen;
 pub mod session;
+/// Offline spoken directions (docs/design/offline-maps.md): the speech queue on the mixer's Speech stream.
+pub mod speech;
+/// Offline route and place search (docs/design/offline-maps.md): the client of the navigation helper.
+pub mod nav;
 pub mod settings;
 /// f-install: the support bundle (Settings › System › About).
 pub mod support;

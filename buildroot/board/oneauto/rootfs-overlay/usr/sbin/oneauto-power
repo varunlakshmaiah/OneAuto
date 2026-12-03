@@ -452,6 +452,31 @@ maps() {
   setpriv --nnp chpst -u maps:maps /usr/sbin/oneauto-maps "$o/sock" </dev/null >/dev/null 2>>"$kmsg" &
   log "map reader started"
 }
+# Offline spoken directions: the speech helper, the only process that runs the espeak-ng engine on the text OneAuto sends:
+# as uid and gid speech (no new privileges), in root's /run/oneauto-speech made speech:oneauto 0750, so OneAuto may
+# connect and nobody else; its lines to the kernel log. It loads the engine, then limits itself before it reads a request
+# (memory, no file written, a watchdog, no network, no exec, no thread). On the first spoken prompt only. One at a time.
+speech() {
+  [ -x /usr/sbin/oneauto-speechd ] || { log "no speech helper in this image"; return 0; }
+  ! pidof oneauto-speechd >/dev/null || return 0
+  o=$run/oneauto-speech
+  [ -d "$o" ] || { mkdir -m 0750 "$o" && chown speech:oneauto "$o"; } || { log "no speech helper directory"; return 0; }
+  setpriv --nnp chpst -u speech:speech /usr/sbin/oneauto-speechd "$o/sock" </dev/null >/dev/null 2>>"$kmsg" &
+  log "speech helper started"
+}
+# Offline route and place search: the navigation helper, the only process that opens the road graphs and place indexes of
+# the map packs (untrusted files from any USB drive): as uid navd, group oneauto (the volumes are readable by that group,
+# not by others), no new privileges, in root's /run/oneauto-navd made navd:oneauto 0750, so OneAuto may connect and nobody
+# else; its lines to the kernel log. It limits itself before reading anything (memory, no file written, a watchdog, no
+# socket, no exec, no thread). On the first route or search request only. One at a time.
+navd() {
+  [ -x /usr/sbin/oneauto-navd ] || { log "no navigation helper in this image"; return 0; }
+  ! pidof oneauto-navd >/dev/null || return 0
+  o=$run/oneauto-navd
+  [ -d "$o" ] || { mkdir -m 0750 "$o" && chown navd:oneauto "$o"; } || { log "no navigation helper directory"; return 0; }
+  setpriv --nnp chpst -u navd:oneauto /usr/sbin/oneauto-navd "$o/sock" </dev/null >/dev/null 2>>"$kmsg" &
+  log "navigation helper started"
+}
 # f-radio: the radio process, the only process that may open the RTL-SDR (tyres, FM, AM, the spectrum): as uid and gid
 # radio (no new privileges), in root's /run/oneauto-radio made radio:oneauto 0750, so OneAuto may connect and nobody
 # else; its lines to the kernel log. One at a time.
@@ -579,6 +604,8 @@ while :; do
     b) support ;;
     m) amp 0 ;;
     y) maps ;;
+    v) speech ;;
+    q) navd ;;
     x) track ;;
     # vehnet: the CAN interfaces from OneAuto's can file (a car's listen-only), then the CAN process if none runs.
     c) [ ! -x /usr/sbin/oneauto-canup ] || /usr/sbin/oneauto-canup ;;

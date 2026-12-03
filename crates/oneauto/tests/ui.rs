@@ -1097,7 +1097,7 @@ fn touch_targets_at_least_64px() {
             // Settings' taps change the page under a scan (a tile opens its group): its targets are measured where the
             // knob outlines them, in every section and on its home (a segment, a chip and a swatch by the sizes of
             // ui::tests::settings_groups_hold_every_row_once).
-            for (g, sections) in [5, 5, 3, 3, 5, 2, 4].into_iter().enumerate() {
+            for (g, sections) in [5, 6, 3, 3, 5, 2, 4].into_iter().enumerate() {
                 for s in 0..sections {
                     settings_at(&mut ui, g, s);
                     // The rail's keys are outlined inside their slots (the touch-target scan measures them on other pages).
@@ -2988,8 +2988,8 @@ fn focus_moves_on_every_page() {
             (Screen::TouchCal, false),
             // f-mesh: the Messages page.
             (Screen::Messages, false),
-            // f-maps: the Map page.
-            (Screen::Map, false),
+            // f-maps: the Map page; offline navigation's Search page.
+            (Screen::Map, false), (Screen::NavSearch, false),
             // f-radio: the Radio page, its tools, the Emergency page.
             (Screen::Radio, false), (Screen::RadioTools, false), (Screen::Emergency, false),
         ];
@@ -3384,4 +3384,113 @@ fn radio_tile_page_and_keys() {
     let all: Vec<UiAction> = (0..h as i32).step_by(4).flat_map(|y| (0..w as i32).step_by(8).map(move |x| (x, y))).flat_map(|(x, y)| tap(&mut ui, x, y)).collect();
     assert!(all.contains(&UiAction::Radio(RadioCmd::Next)) && all.contains(&UiAction::Radio(RadioCmd::Toggle)), "the media keys drive the radio");
     assert!(!all.iter().any(|a| matches!(a, UiAction::Media(Cmd::Next))), "not the local player's");
+}
+
+/// Offline navigation's pages in every core, at both sizes: the Search page (empty, with results, with the keyboard up),
+/// and the Map page asking for a route, previewing it, with the route's problem, guiding and arrived. On each one
+/// every control is reachable with the arrows, none is a trap, and each is at least 64 px.
+#[test]
+fn navigation_pages_are_reachable_and_big_enough_in_every_core() {
+    use oneauto::nav::Nav;
+    use oneauto::ui::map::Fix;
+    use oneauto::ui::navigate::Phase;
+    const FIX: Fix = Fix { lat: 12.9716, lon: 77.5946, heading: Some(0.0), kph: Some(0.0), acc_m: 5.0, stale: false };
+    for (core, w, h) in [("main", 800u32, 480u32), ("race", 800, 480), ("main", 1920, 1080), ("cockpit", 800, 480), ("editorial", 800, 480), ("mosaic", 800, 480), ("cockpit", 1920, 1080), ("editorial", 1920, 1080), ("mosaic", 1920, 1080)] {
+        let scheme = if core == "race" { "race" } else { "amber" };
+        let mut ui = shell(w, h);
+        let drive = oneauto::settings::DriveSettings { demo: true, ..Default::default() };
+        ui.set_settings(&Settings { core: core.into(), scheme: scheme.into(), drive, ..Default::default() }, false);
+        ui.set_nav(Nav::demo());
+        ui.set_map_reader(std::sync::Arc::new(|| Err(std::io::Error::other("no map reader in this test"))));
+        let dir = std::env::temp_dir().join(format!("oneauto-navui-pages-{}-{core}-{w}", std::process::id()));
+        let _ = std::fs::create_dir_all(dir.join("data"));
+        ui.set_map_dirs(dir.clone(), dir.join("data"));
+        let t0 = std::time::Instant::now();
+        let mut clock = 0u64;
+        let mut pump = |ui: &mut Ui, done: &dyn Fn(&mut Ui) -> bool| {
+            for _ in 0..600 {
+                clock += 1;
+                ui.set_map_fix_at(Some(FIX), t0 + std::time::Duration::from_secs(clock));
+                if done(ui) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            panic!("{core} {w}x{h}: never settled");
+        };
+        let check = |ui: &mut Ui, what: &str| {
+            let name = format!("{core} {w}x{h} {what}");
+            // beside a dock, tabs or a right-hand column the graph of drawn places can't follow every list (see
+            // focus_moves_on_every_page): checked in Main and Race, and wherever every stop is drawn.
+            let rail = core == "main" || core == "race";
+            let map = ui.focus_map();
+            // (While the keyboard is up the field is outlined as typing, not as a stop: the library's search is the same.)
+            if !what.contains("typing") && (rail || map.iter().all(|(_, p, _)| p.is_some())) {
+                assert_focus_graph(ui, &name);
+            }
+            for (stop, at, _) in map.into_iter().filter(|s| ["Nav", "Map", "Back", "Entry"].iter().any(|p| s.0.starts_with(p))) {
+                if let Some((_, _, aw, ah)) = at {
+                    assert!(aw >= 63.5 && ah >= 63.5, "{name}: {stop} is {aw}x{ah}");
+                }
+            }
+        };
+        let has = |ui: &mut Ui, stop: &str| ui.focus_map().iter().any(|s| s.0 == stop);
+        let press = |ui: &mut Ui, stop: &str| {
+            let (x, y, bw, bh) = ui.focus_map().into_iter().find(|s| s.0 == stop).and_then(|s| s.1).unwrap_or_else(|| panic!("{core} {w}x{h}: {stop} is not drawn"));
+            tap(ui, (x + bw / 2.0) as i32, (y + bh / 2.0) as i32)
+        };
+        ui.set_map_fix_at(Some(FIX), t0);
+        ui.set_screen(Screen::Map);
+        check(&mut ui, "Map, idle");
+        assert!(has(&mut ui, "NavGo"));
+        ui.set_screen(Screen::NavSearch);
+        check(&mut ui, "Search, empty");
+        press(&mut ui, "Entry");
+        check(&mut ui, "Search, typing");
+        let done = ui.key_labels().iter().position(|l| l == "Done").unwrap();
+        ui.press_key_index(done);
+        press(&mut ui, "NavFuel");
+        pump(&mut ui, &|ui| has(ui, "Row(0)"));
+        check(&mut ui, "Search, results");
+        assert_eq!(press(&mut ui, "Row(0)"), [UiAction::OpenMap]);
+        ui.set_screen(Screen::Map);
+        pump(&mut ui, &|ui| ui.guide().phase() == Phase::Preview);
+        check(&mut ui, "Map, route preview");
+        assert!(has(&mut ui, "NavStart") && has(&mut ui, "NavCancel"));
+        press(&mut ui, "NavStart");
+        pump(&mut ui, &|ui| ui.guide().output().is_some());
+        check(&mut ui, "Map, guiding");
+        assert!(has(&mut ui, "NavStop"));
+        // The pages around: the strip is not a knob stop (a tap opens the map), and nothing else changed.
+        ui.set_screen(Screen::Media);
+        check(&mut ui, "Media while guiding");
+        ui.set_screen(Screen::Map);
+        pump(&mut ui, &|ui| ui.guide().phase() == Phase::Arrived);
+        check(&mut ui, "Map, arrived");
+        assert!(has(&mut ui, "NavDone"));
+        press(&mut ui, "NavDone");
+        // A route no pack covers: the card says why and offers Maps settings.
+        ui.set_screen(Screen::NavSearch);
+        press(&mut ui, "Entry");
+        for c in "40.5, 10.5".chars() {
+            for _ in 0..2 {
+                let labels = ui.key_labels();
+                let key = if c == ' ' { "Space".to_string() } else { c.to_string() };
+                if let Some(i) = labels.iter().position(|l| *l == key) {
+                    ui.press_key_index(i);
+                    break;
+                }
+                let i = labels.iter().position(|l| l == "123" || l == "ABC").unwrap();
+                ui.press_key_index(i);
+            }
+        }
+        let done = ui.key_labels().iter().position(|l| l == "Done").unwrap();
+        ui.press_key_index(done);
+        press(&mut ui, "Row(0)");
+        ui.set_screen(Screen::Map);
+        pump(&mut ui, &|ui| ui.guide().phase() == Phase::Preview);
+        check(&mut ui, "Map, no map for the place");
+        assert!(has(&mut ui, "NavMaps") && !has(&mut ui, "NavStart"));
+        assert_eq!(press(&mut ui, "NavMaps"), [UiAction::OpenMaps]);
+    }
 }

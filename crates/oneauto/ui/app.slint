@@ -30,6 +30,9 @@ import { SettingsPage, ChoiceSheet, ConfirmSheet } from "settings.slint";
 import { ControlsPage } from "controls.slint";
 import { VolumePill, NoticePill } from "overlay.slint";
 import { AboutPage } from "about.slint";
+import { MapsPage } from "maps.slint";
+import { NavSearchPage } from "navsearch.slint";
+import { NavStrip } from "guide.slint";
 import { NetworkPage } from "network.slint";
 // f-radio: the Radio page and its data (ui/radio.rs).
 import { RadioPage, RadioData } from "radio.slint";
@@ -273,6 +276,14 @@ export component App inherits Window {
     // O-18: About's version and details (label in `text`, value in `note`).
     in property <string> about-version;
     in property <[MediaRow]> about-rows;
+    // Settings › Connections › Maps: a row a pack (name, then its facts), and the check's state and the attribution.
+    in property <[MediaRow]> maps-rows;
+    in property <string> maps-note;
+    in property <string> maps-check;
+    // Offline navigation: the search page's rows, the text for an empty list, and which category chip is the search.
+    in property <[MediaRow]> nav-rows;
+    in property <string> nav-empty;
+    in property <[bool]> nav-chips: [false, false, false, false, false, false];
     in property <length> side-x;
     in property <length> side-y;
     in property <length> side-w;
@@ -369,7 +380,7 @@ export component App inherits Window {
             : root.screen == Screen.media ? "Media" : root.screen == Screen.browse ? "Browse" : root.screen == Screen.now-playing ? "Now Playing"
             : root.screen == Screen.queue ? "Queue" : root.screen == Screen.library ? "Library" : root.screen == Screen.phone ? "Phone" : root.screen == Screen.vehicle ? "Vehicle"
             : root.screen == Screen.apps ? "Apps" : root.screen == Screen.drive ? DriveData.title : root.connect-page ? "Android Auto"
-            : root.screen == Screen.equaliser ? "Equaliser" : root.screen == Screen.speakers ? "Speakers" : root.screen == Screen.about ? "About"
+            : root.screen == Screen.equaliser ? "Equaliser" : root.screen == Screen.speakers ? "Speakers" : root.screen == Screen.about ? "About" : root.screen == Screen.maps ? "Maps" : root.screen == Screen.nav-search ? "Navigate"
             : root.screen == Screen.network ? "Network" : root.screen == Screen.messages ? "Messages" : root.screen == Screen.radio ? "Radio" : root.screen == Screen.radio-tools ? "Radio tools" : root.screen == Screen.emergency ? "Emergency" : "";
         phone: root.phone-connected ? Live.phone-name + (Live.phone-battery != "" ? " · " + Live.phone-battery : "") : "";
         audio: Live.audio-out;
@@ -614,6 +625,36 @@ export component App inherits Window {
         rows: root.about-rows;
         focused: root.focused;
         clicked(b) => { root.clicked(b); }
+    }
+    if root.shell && root.screen == Screen.maps: MapsPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        rows: root.maps-rows;
+        note: root.maps-note;
+        check: root.maps-check;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+    if root.shell && root.screen == Screen.nav-search: NavSearchPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        rows: root.nav-rows;
+        empty: root.nav-empty;
+        chips: root.nav-chips;
+        typing: root.typing;
+        entry-text: root.entry-text;
+        entry-placeholder: root.entry-placeholder;
+        kb-keys: root.kb-keys;
+        kb-focus: root.kb-focus;
+        focused: root.focused;
+        focused-row: root.focused-row;
+        clicked(b) => { root.clicked(b); }
+        row-clicked(i) => { root.row-clicked(i); }
+        key-pressed(i) => { root.key-pressed(i); }
     }
     if root.shell && root.screen == Screen.network: NetworkPage {
         x: root.cx;
@@ -974,6 +1015,14 @@ export component App inherits Window {
         y: Theme.pad;
         width: root.cw;
         height: Theme.status-h;
+    }
+    // Offline navigation: the next turn in the same row on the pages that have no turn card of their own.
+    if root.alerts-shown && !DriveData.strip-on && Live.nav-own && Live.nav-active && root.screen != Screen.home && root.screen != Screen.projection: NavStrip {
+        x: root.cx;
+        y: Theme.pad;
+        width: root.cw;
+        height: Theme.status-h;
+        clicked => { root.clicked(ButtonId.map); }
     }
     if root.alerts-shown && DriveData.block-on && !DriveData.take-on: AlertBlock {
         width: min(root.cw * 0.6, 480px * Theme.u);

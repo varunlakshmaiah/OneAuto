@@ -64,6 +64,9 @@ mod library;
 pub mod messages;
 // f-maps: the Map page.
 pub mod map;
+mod maps;
+// Offline navigation: search, route preview and guidance (tier 3).
+pub mod navigate;
 pub mod network;
 pub mod camera;
 pub mod screen;
@@ -186,6 +189,10 @@ pub enum UiAction {
     OpenMessages,
     /// O-18: Settings › System › About.
     OpenAbout,
+    /// Settings › Connections › Maps.
+    OpenMaps,
+    /// Offline navigation: the search page (the Map page's Navigate key).
+    OpenNavSearch,
     /// N-1: Settings › Phone and wireless › Network, and a command for the network helper (oneauto::net).
     OpenNetwork,
     Net(oneauto_net::proto::Cmd),
@@ -379,6 +386,13 @@ fn size_text(bytes: u64) -> String {
     }
 }
 
+/// The wall clock now in the settings' zone, for an arrival time (None until the clock is plausible: no wrong time).
+fn clock_now(s: &Settings) -> Option<navigate::Clock> {
+    let epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
+    let offset = crate::clock::zone(&s.time_zone).map_or(0, |z| crate::clock::offset(&z, epoch));
+    wall_clock(epoch, offset).map(|_| navigate::Clock { epoch, offset })
+}
+
 /// The UI. Slint objects are not `Send`, so create it on the thread that renders it.
 pub struct Ui {
     app: app::App,
@@ -402,6 +416,8 @@ pub struct Ui {
     controls: Option<crate::input::controls::Controls>,
     /// f-mesh: the Messages page's model, made when the page is first opened (tier 3).
     msgs: Option<messages::Page>,
+    /// Settings › Connections › Maps: the packs and their check, made at the first visit (tier 3).
+    maps: Option<maps::Page>,
     /// f-maps: the Map page's touch events (MapData's callbacks), done after Slint dispatched them and each frame.
     map_in: Rc<RefCell<Vec<map::Ev>>>,
     /// f-mesh + f-maps: the mesh's nodes as the Map page's Mesh layer, given to the map at the first poll.
@@ -509,6 +525,14 @@ struct View {
     drive_view: usize,
     /// f-maps: the Map page's state (tier 3: its files and tile thread opened when it first shows).
     map: map::Map,
+    /// Offline navigation: the guide (search, route, guidance), Android Auto's own turn card (it outranks the guide's),
+    /// what was last shown of them and the rows on the Search page.
+    guide: navigate::Guide,
+    nav_aa: NavView,
+    nav_own: bool,
+    nav_seen: Option<(u64, crate::units::Units, bool, Screen)>,
+    nav_phase: navigate::Phase,
+    nav_rows: usize,
     heard: Vec<String>,
     take_on: bool,
     cards: Vec<crate::audio::out::Card>,
@@ -645,6 +669,8 @@ enum Typing {
     MeshText,
     /// f-radio: a radio preset's name.
     RadioName,
+    /// Offline navigation: a place, an address or coordinates.
+    Place,
 }
 
 /// The longest text the keyboard takes.
@@ -668,6 +694,7 @@ pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
         ("Sound processing", &[ButtonId::Dsp, ButtonId::Equaliser, ButtonId::Speakers, ButtonId::Loudness]),
         ("Music sources", &[ButtonId::Sources]),
         ("Phone calls", &[ButtonId::CallCleanup]),
+        ("Spoken directions", &[ButtonId::SpeechVoice, ButtonId::SpeechVolume]),
     ]),
     (ButtonId::CatPhone, "Phone & Android Auto", &[
         ("Phones", &[ButtonId::PairPhone]),
@@ -678,6 +705,7 @@ pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
         ("Wi-Fi internet", &[ButtonId::NetSwitch, ButtonId::Network, ButtonId::Country]),
         ("Hotspot", &[ButtonId::Hotspot]),
         ("Mesh radio", &[ButtonId::MeshShare, ButtonId::Messages]),
+        ("Offline maps", &[ButtonId::MapsPage]),
     ]),
     (ButtonId::CatVehicle, "Vehicle", &[
         ("Devices and sensors", &[ButtonId::Devices, ButtonId::DriveSensors]),
@@ -744,10 +772,10 @@ pub enum Ctl {
 /// for the grace period, a sheet for a longer list, the theme's pickers; else a link to its page or an action.
 pub fn kind(b: ButtonId) -> Ctl {
     match b {
-        ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile | ButtonId::HdmiOff | ButtonId::CallCleanup => Ctl::Switch,
+        ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile | ButtonId::HdmiOff | ButtonId::CallCleanup | ButtonId::SpeechVoice => Ctl::Switch,
         ButtonId::Night | ButtonId::AfterUnplug | ButtonId::Shutdown | ButtonId::MeshShare | ButtonId::UnitPreset | ButtonId::Performance => Ctl::Segmented,
         b if unit_field(b).is_some() => Ctl::Sheet,
-        ButtonId::Volume | ButtonId::VolStart | ButtonId::VolMax | ButtonId::BrightDay | ButtonId::BrightNight | ButtonId::Loudness | ButtonId::AlertCoolant | ButtonId::AlertBattery | ButtonId::AlertTyre => Ctl::Slider,
+        ButtonId::Volume | ButtonId::VolStart | ButtonId::VolMax | ButtonId::BrightDay | ButtonId::BrightNight | ButtonId::Loudness | ButtonId::SpeechVolume | ButtonId::AlertCoolant | ButtonId::AlertBattery | ButtonId::AlertTyre => Ctl::Slider,
         ButtonId::Grace => Ctl::Chips,
         ButtonId::DisplayMode | ButtonId::Tier | ButtonId::Dpi | ButtonId::AaLayout | ButtonId::TimeZone | ButtonId::OutCard | ButtonId::MicCard | ButtonId::Pinned | ButtonId::Backlight | ButtonId::PowerButton | ButtonId::Hotspot | ButtonId::Country => Ctl::Sheet,
         ButtonId::Theme => Ctl::Cores,
@@ -909,6 +937,8 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
         ButtonId::Country => SettingChange::Country(next(&COUNTRIES, &s.wifi_country)),
         ButtonId::NetSwitch => SettingChange::WifiInternet(!s.wifi_internet),
         ButtonId::CallCleanup => SettingChange::CallCleanup(!s.call_cleanup),
+        ButtonId::SpeechVoice => SettingChange::SpeechVoice(!s.speech.voice),
+        ButtonId::SpeechVolume => SettingChange::SpeechVolumeStep(5 * by),
         ButtonId::Theme => SettingChange::Core(next(&crate::settings::CORES, &s.core)),
         ButtonId::Scheme => SettingChange::Scheme(next(&crate::settings::SCHEMES, &s.scheme)),
         ButtonId::MeshShare => SettingChange::MeshShare(next(&crate::settings::MESH_SHARE, &s.mesh_share)),
@@ -960,6 +990,7 @@ fn slide_change(v: &View, b: ButtonId, f: f32, last: bool, asked: &std::cell::Ce
         ButtonId::Volume if last => (SettingChange::VolumeStep, now(s.volume)),
         ButtonId::VolStart if last => (SettingChange::VolumeStartStep, now(s.volume_start)),
         ButtonId::VolMax if last => (SettingChange::VolumeMaxStep, now(s.volume_max)),
+        ButtonId::SpeechVolume if last => (SettingChange::SpeechVolumeStep, now(s.speech.volume)),
         _ => return None,
     };
     asked.set((!last).then_some((b, target.clamp(crate::power::backlight::MIN_LEVEL as i32, 100) as u32)));
@@ -1031,12 +1062,15 @@ fn setting_row(v: &View, id: ButtonId) -> SettingRow {
         }
         ButtonId::NetSwitch => row(format!("Wi-Fi internet: {}", on(s.wifi_internet)), "", false),
         ButtonId::CallCleanup => row(format!("Call clean-up: {}", on(s.call_cleanup)), "echo and noise removed from your voice on calls", false),
+        ButtonId::SpeechVoice => row(format!("Voice prompts: {}", on(s.speech.voice)), "offline turn-by-turn directions, spoken over the music", false),
+        ButtonId::SpeechVolume => row(format!("Voice volume: {} %", s.speech.volume), "", true),
         ButtonId::Theme => row(format!("Layout: {}", theme::CORES[theme::index(&crate::settings::CORES, &s.core)].0), "the shape of every screen", false),
         ButtonId::Scheme => row(format!("Colours: {}", theme::SCHEMES[theme::index(&crate::settings::SCHEMES, &s.scheme)].name), "any colour scheme works with any layout", false),
         ButtonId::TouchCal => link("Touch calibration", "four crosses to touch, for a screen that misreads"),
         ButtonId::Camera => link("Reverse camera", "its picture now; set it up under Devices"),
         ButtonId::MeshShare => row(format!("Share my position: {}", s.mesh_share), "with the mesh radio's other units", false),
         ButtonId::Messages => link("Messages", "the off-grid mesh messenger"),
+        ButtonId::MapsPage => link("Maps", "installed map packs, check their files"),
         ButtonId::SoftwareUpdate => link("Software update", v.update_notice.as_deref().unwrap_or("check for and install a new version")),
         ButtonId::SupportBundle => link("Save a support bundle", "logs and versions to the card, for a bug report"),
         ButtonId::BrightDay => row(format!("Brightness by day: {} %", s.brightness_day), "", true),
@@ -1134,6 +1168,7 @@ fn control(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::Wireless => ("Wireless Android Auto".into(), s.wireless),
         ButtonId::NetSwitch => ("Wi-Fi internet".into(), s.wifi_internet),
         ButtonId::CallCleanup => ("Call clean-up".into(), s.call_cleanup),
+        ButtonId::SpeechVoice => ("Voice prompts".into(), s.speech.voice),
         ButtonId::Dsp => (name, s.dsp.on && dsp_off(v).is_none()),
         ButtonId::Bench => (name, v.bench),
         ButtonId::DriveDemo => (name, s.drive.demo),
@@ -1145,6 +1180,7 @@ fn control(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::Volume => s.volume,
         ButtonId::VolStart => s.volume_start,
         ButtonId::VolMax => s.volume_max,
+        ButtonId::SpeechVolume => s.speech.volume,
         ButtonId::BrightDay => s.brightness_day,
         ButtonId::BrightNight => s.brightness_night,
         _ => return SettingRow { text: name.into(), value: sheet_value(v, id, value).into(), kind: k as i32, on, level: -1.0, ..r },
@@ -1759,6 +1795,25 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
         ButtonId::ModeRevert => Some(UiAction::RevertMode),
         // f-maps: the Map app, and its page's keys.
         ButtonId::Map => Some(UiAction::OpenMap),
+        // Offline navigation: the Map page's Navigate key, the preview's Start and Cancel, guidance's End, the arrival's
+        // Done, the link to Maps, and a saved place's Go to.
+        ButtonId::NavGo => Some(UiAction::OpenNavSearch),
+        ButtonId::NavStart => {
+            v.guide.start(Instant::now());
+            None
+        }
+        ButtonId::NavCancel | ButtonId::NavStop | ButtonId::NavDone => {
+            v.guide.cancel();
+            None
+        }
+        ButtonId::NavMaps => Some(UiAction::OpenMaps),
+        ButtonId::NavHere => {
+            if let Some(p) = v.map.picked_place() {
+                v.guide.choose(navigate::Dest { name: p.name, pos: crate::nav::LatLon::new(p.lat, p.lon) });
+                v.map.sel = None;
+            }
+            None
+        }
         b if v.screen == Screen::Map && v.map.button(b) => None,
         // O-10: the Music app, like the rail's Media key, opens Media: the sources, Now Playing a tap away there.
         ButtonId::Music | ButtonId::Sources | ButtonId::RailMedia => Some(UiAction::OpenMedia),
@@ -1831,6 +1886,7 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
         ButtonId::AudioOut => Some(UiAction::OpenAudioPage),
         ButtonId::Diagnostics => Some(UiAction::OpenDiagnostics),
         ButtonId::About => Some(UiAction::OpenAbout),
+        ButtonId::MapsPage => Some(UiAction::OpenMaps),
         ButtonId::Equaliser => Some(UiAction::OpenEqualiser),
         ButtonId::Speakers => Some(UiAction::OpenSpeakers),
         ButtonId::DeletePreset => {
@@ -1997,7 +2053,7 @@ fn back(v: &View) -> UiAction {
         (Screen::ConnectWired | Screen::ConnectWireless, _) => UiAction::OpenConnect,
         (Screen::Drive, _) => UiAction::OpenVehicle,
         (Screen::Settings | Screen::Diagnostics | Screen::Messages, _) => UiAction::OpenApps,
-        (Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::About | Screen::Network, _) => UiAction::OpenSettings,
+        (Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::About | Screen::Network | Screen::Maps, _) => UiAction::OpenSettings,
         // N-2: About's Check for update opens the Software update page; Back goes there again.
         (Screen::SoftwareUpdate, _) => UiAction::OpenAbout,
         (Screen::Camera, _) => UiAction::CloseCamera,
@@ -2005,6 +2061,7 @@ fn back(v: &View) -> UiAction {
         (Screen::Radio, _) => UiAction::OpenMedia,
         (Screen::RadioTools, _) => UiAction::OpenRadio,
         (Screen::Emergency, _) => UiAction::OpenApps,
+        (Screen::NavSearch, _) => UiAction::OpenMap,
         _ => UiAction::Home,
     }
 }
@@ -2303,7 +2360,15 @@ fn controls(v: &View, phone: bool) -> Vec<ButtonId> {
         Screen::Vehicle if v.codes_open => vec![ButtonId::ReadCodes, ButtonId::ClearCodes, ButtonId::CodesBack],
         Screen::Vehicle => vec![ButtonId::Drive, ButtonId::Codes, ButtonId::Log, ButtonId::ResetTrip],
         Screen::Drive => drive::controls(v.drive_view),
-        Screen::Map => v.map.controls(),
+        Screen::Map => {
+            let mode = match v.guide.phase() {
+                navigate::Phase::Idle => 0,
+                navigate::Phase::Guiding => 2,
+                _ => 1,
+            };
+            v.map.controls(mode, &v.guide.controls())
+        }
+        Screen::NavSearch => [ButtonId::Back, ButtonId::Entry].into_iter().chain(CHIP_IDS).collect(),
         // w1-calls: Connect and Pair phone, the tab's own (paired rows and recents are rows, after these), then the
         // tabs; or the call card's while a call is dialled, rings or runs.
         Screen::Phone if on_call(v) && v.tones => [drive, ButtonId::PairPhone, ButtonId::CallKeypad].into_iter().chain(KEYS.map(|k| k.0)).chain([ButtonId::CallEnd]).collect(),
@@ -2325,6 +2390,7 @@ fn controls(v: &View, phone: bool) -> Vec<ButtonId> {
         Screen::Diagnostics | Screen::Controls | Screen::Camera | Screen::TouchCal => vec![ButtonId::Back],
         Screen::Devices => [Some(ButtonId::Back), (!devices::page(v.devices_mode, &v.devices_info, &v.settings, Instant::now()).2.is_empty()).then_some(ButtonId::DevAction)].into_iter().flatten().collect(),
         Screen::About => vec![ButtonId::Back, ButtonId::SupportBundle, ButtonId::SoftwareUpdate],
+        Screen::Maps => vec![ButtonId::Back, ButtonId::CheckMaps],
         Screen::Messages => [Some(ButtonId::Back), v.msg_action.then_some(ButtonId::DevAction)].into_iter().flatten().collect(),
         Screen::Radio => v.radio.controls(),
         Screen::RadioTools => v.radio.tools_controls(),
@@ -2370,6 +2436,9 @@ fn controls(v: &View, phone: bool) -> Vec<ButtonId> {
     }
 }
 
+/// Offline navigation: the Search page's category chips, in `navigate::CHIPS`' order.
+const CHIP_IDS: [ButtonId; 6] = [ButtonId::NavFuel, ButtonId::NavCharging, ButtonId::NavParking, ButtonId::NavFood, ButtonId::NavHospital, ButtonId::NavAtm];
+
 /// The rail's keys, top to bottom, then the bottom bar's on a page that has it.
 const RAIL: [ButtonId; 7] = [ButtonId::RailHome, ButtonId::RailAuto, ButtonId::RailMedia, ButtonId::RailPhone, ButtonId::RailPinned, ButtonId::RailApps, ButtonId::Voice];
 const BAR: [ButtonId; 4] = [ButtonId::VolDown, ButtonId::VolUp, ButtonId::DayNight, ButtonId::Mute];
@@ -2413,7 +2482,7 @@ fn media_key(v: &View, i: usize) -> Option<UiAction> {
 pub fn page_kind(s: Screen) -> PageKind {
     match s {
         // b2-split: the projection inside the shell takes the bottom bar's height too (800x480 is short).
-        Screen::Apps | Screen::Settings | Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::Messages | Screen::About | Screen::Network | Screen::SoftwareUpdate | Screen::Projection => PageKind::Tall,
+        Screen::Apps | Screen::Settings | Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::Messages | Screen::About | Screen::Maps | Screen::NavSearch | Screen::Network | Screen::SoftwareUpdate | Screen::Projection => PageKind::Tall,
         Screen::Map => PageKind::Map,
         _ => PageKind::Normal,
     }
@@ -2470,6 +2539,7 @@ fn line_rows(v: &View, app: &app::App) -> usize {
         Screen::Controls => v.controls_rows,
         Screen::Devices => v.devices_go.len(),
         Screen::Messages => v.msg_rows,
+        Screen::NavSearch => v.nav_rows,
         Screen::Network => network::rows(&v.net).len(),
         Screen::Radio => v.radio.rows().len(),
         Screen::Emergency => v.radio.emergency_rows().len(),
@@ -2653,7 +2723,7 @@ impl Ui {
         // art's loader starts at the first picture asked for (tier 3).
         let arts = Rc::new(RefCell::new(Arts::default()));
         let map_in = map::connect(&app);
-        Self { app, window, actions, view, taps, lib_rows: None, lib_made: None, held: Default::default(), arts, np_job: None, controls: None, msgs: None, full: true, map_in, mesh_layer: None }
+        Self { app, window, actions, view, taps, lib_rows: None, lib_made: None, held: Default::default(), arts, np_job: None, controls: None, msgs: None, maps: None, full: true, map_in, mesh_layer: None }
     }
 
     /// The display's 60 Hz sizes, which the settings page offers after "auto" (R46).
@@ -2709,6 +2779,7 @@ impl Ui {
             v.minute = None; // the clock again, in the new zone
         }
         (v.settings, v.bench) = (s.clone(), bench);
+        v.guide.apply(s); // the voice on or off, its level
         crate::units::set(s.units());
         self.app.global::<app::DriveData>().set_speed_unit(s.units().speed_unit().into());
         drop(v);
@@ -2861,25 +2932,10 @@ impl Ui {
     /// Draws nothing unless something shown changed.
     pub fn set_metadata(&mut self, nav: &NavUpdate, media: &MediaUpdate) {
         let (nav, aa) = (nav_view(nav), aa_media(media));
+        self.view.borrow_mut().nav_aa = nav;
+        self.show_nav();
         let mut v = self.view.borrow_mut();
         let live = self.app.global::<Live>();
-        if v.nav != nav {
-            live.set_nav_active(nav.active);
-            live.set_nav_icon(v.icons.get(nav.icon).cloned().unwrap_or_default());
-            live.set_nav_distance(nav.distance.as_str().into());
-            live.set_nav_road(nav.road.as_str().into());
-            live.set_nav_eta(nav.eta.as_str().into());
-            live.set_nav_destination(nav.destination.as_str().into());
-            let icon = |name: &str| v.icons.get(name).cloned().unwrap_or_default();
-            live.set_nav_then_icon(icon(nav.then_icon));
-            live.set_nav_then_road(nav.then_road.as_str().into());
-            live.set_nav_remaining(nav.remaining.as_str().into());
-            live.set_nav_rerouting(nav.rerouting);
-            live.set_nav_current(nav.current_road.as_str().into());
-            let lanes: Vec<app::NavLane> = nav.lanes.iter().map(|&(name, on)| app::NavLane { icon: icon(name), on }).collect();
-            live.set_nav_lanes(ModelRc::new(VecModel::from(lanes)));
-            v.nav = nav;
-        }
         if v.aa != aa {
             live.set_aa_playing(aa.playing);
             live.set_aa_app(aa.app.as_str().into());
@@ -2898,6 +2954,125 @@ impl Ui {
                 self.show_rows(); // O-11: Android Auto's tile
             }
         }
+    }
+
+    /// Home's turn card, the Map page's banner and the strip: Android Auto's guidance while the phone guides, else
+    /// OneAuto's own. Draws nothing unless what is shown changed.
+    fn show_nav(&mut self) {
+        let mut v = self.view.borrow_mut();
+        let (u, clock) = (crate::units::cur(), clock_now(&v.settings));
+        let own = if v.nav_aa.active { None } else { v.guide.view(u, clock) };
+        let (nav, is_own) = (own.clone().unwrap_or_else(|| v.nav_aa.clone()), own.is_some());
+        if v.nav == nav && v.nav_own == is_own {
+            return;
+        }
+        let live = self.app.global::<Live>();
+        live.set_nav_active(nav.active);
+        live.set_nav_own(is_own);
+        live.set_nav_icon(v.icons.get(nav.icon).cloned().unwrap_or_default());
+        live.set_nav_small_icon(v.icons.get(shell::small(nav.icon)).cloned().unwrap_or_default());
+        live.set_nav_distance(nav.distance.as_str().into());
+        live.set_nav_road(nav.road.as_str().into());
+        live.set_nav_eta(nav.eta.as_str().into());
+        live.set_nav_destination(nav.destination.as_str().into());
+        let icon = |name: &str| v.icons.get(name).cloned().unwrap_or_default();
+        live.set_nav_then_icon(icon(nav.then_icon));
+        live.set_nav_then_road(nav.then_road.as_str().into());
+        live.set_nav_remaining(nav.remaining.as_str().into());
+        live.set_nav_rerouting(nav.rerouting);
+        live.set_nav_current(nav.current_road.as_str().into());
+        let lanes: Vec<app::NavLane> = nav.lanes.iter().map(|&(name, on)| app::NavLane { icon: icon(name), on }).collect();
+        live.set_nav_lanes(ModelRc::new(VecModel::from(lanes)));
+        (v.nav, v.nav_own) = (nav, is_own);
+    }
+
+    /// Offline navigation: what the guide shows, made again only when it (or the units, the screen, Android Auto's
+    /// guidance) changed: the Map page's card and route, the turn card, the Search page's rows. A route that has just
+    /// arrived is fitted on the page; guidance that has just begun is followed.
+    fn nav_sync(&mut self) {
+        let mut v = self.view.borrow_mut();
+        let key = (v.guide.rev(), crate::units::cur(), v.nav_aa.active, v.screen);
+        if v.nav_seen == Some(key) {
+            return;
+        }
+        v.nav_seen = Some(key);
+        let (u, clock, aa) = (key.1, clock_now(&v.settings), key.2);
+        let phase = v.guide.phase();
+        // Android Auto guiding: nothing of ours on the map (its banner is the turn card).
+        let (mode, card) = (if aa { 0 } else { v.guide.mode() }, v.guide.card(u, clock));
+        let ov = if aa { navigate::Overlay::default() } else { v.guide.overlay() };
+        v.map.set_overlay(ov);
+        if v.nav_phase != phase && !aa {
+            match phase {
+                navigate::Phase::Preview if v.guide.route().is_some() => v.map.fit_route(),
+                navigate::Phase::Guiding => v.map.follow_car(),
+                _ => {}
+            }
+            v.nav_phase = phase;
+        }
+        let d = self.app.global::<app::MapData>();
+        d.set_nav_mode(mode);
+        d.set_nav_title(card.title.as_str().into());
+        d.set_nav_summary(card.summary.as_str().into());
+        d.set_nav_problem(card.problem.as_str().into());
+        d.set_nav_link(card.link);
+        d.set_nav_can_start(card.can_start);
+        if v.screen == Screen::NavSearch {
+            let rows: Vec<MediaRow> = v.guide.search.rows(v.guide.here(), u).into_iter().map(|r| MediaRow { text: r.text.into(), note: r.note.into(), ..Default::default() }).collect();
+            v.nav_rows = rows.len();
+            put_rows(self.app.get_nav_rows(), rows, |m| self.app.set_nav_rows(m));
+            self.app.set_nav_empty(v.guide.search.empty().into());
+            let chips: Vec<bool> = (0..navigate::CHIPS.len()).map(|i| v.guide.search.chip_on(i)).collect();
+            self.app.set_nav_chips(ModelRc::new(VecModel::from(chips)));
+            let typing = v.typing.is_some();
+            drop(v);
+            if !typing {
+                self.show_keyboard(); // the field shows the query
+            }
+        } else {
+            drop(v);
+        }
+        self.show_nav();
+    }
+
+    /// Row `i` of the Search page chosen: its route is asked for and the map shows the preview.
+    fn nav_row(&mut self, i: usize) {
+        let mut v = self.view.borrow_mut();
+        let (here, u) = (v.guide.here(), crate::units::cur());
+        let Some(row) = v.guide.search.rows(here, u).into_iter().nth(i) else { return };
+        v.guide.choose(row.dest);
+        let typing = v.typing.is_some();
+        drop(v);
+        if typing {
+            self.close_keyboard();
+        }
+        self.actions.borrow_mut().push(UiAction::OpenMap);
+        self.nav_sync();
+    }
+
+    /// A route is being asked for, shown or followed: the position keeps coming whatever the page.
+    pub fn navigating(&self) -> bool {
+        self.view.borrow().guide.phase() != navigate::Phase::Idle
+    }
+
+    /// Offline navigation, for the tests: the guide (its phase, route and search).
+    pub fn guide(&self) -> std::cell::Ref<'_, navigate::Guide> {
+        std::cell::Ref::map(self.view.borrow(), |v| &v.guide)
+    }
+
+    /// Offline navigation: the helper's client (tests and the demo: `Nav::demo()`; the image's is made at the first use).
+    pub fn set_nav(&mut self, nav: crate::nav::Nav) {
+        let mut v = self.view.borrow_mut();
+        v.guide.set_nav(nav);
+        v.nav_seen = None;
+    }
+
+    /// Offline navigation: what speaks the prompts (the app's `Voice`).
+    pub fn set_speaker(&mut self, s: Arc<dyn navigate::Speak>) {
+        let mut v = self.view.borrow_mut();
+        v.guide.set_speaker(s);
+        let settings = v.settings.clone();
+        v.guide.apply(&settings);
     }
 
     /// The bottom bar's audio source: the local player while it plays, else Android Auto's app while the phone
@@ -3207,12 +3382,24 @@ impl Ui {
         if changed && s == Screen::Devices {
             self.show_devices(); // devices: the rows at once; the display thread's Info follows
         }
+        if changed && s == Screen::Maps {
+            self.maps.get_or_insert_with(maps::Page::real).open();
+        }
         if changed && s == Screen::Messages {
             self.msgs.get_or_insert_with(|| msgs_page(messages::Page::new, &self.view.borrow().settings)).open(Instant::now()); // f-mesh: made at the first visit
             self.show_messages();
         }
+        if changed && s == Screen::NavSearch {
+            let mut v = self.view.borrow_mut();
+            let (saved, dir) = (v.map.places().clone(), v.map.data());
+            v.guide.search.open(saved, dir);
+            v.nav_seen = None;
+            drop(v);
+            self.nav_sync();
+        }
         if changed && s == Screen::Map {
             let mut v = self.view.borrow_mut();
+            (v.nav_seen, v.nav_phase) = (None, navigate::Phase::Idle); // a route in view is fitted, or followed, again
             v.map.open(); // f-maps: the drives' map files looked for again
             // g-batch: the Mesh layer on: the radio's link starts with the map, so its nodes show without Messages first.
             if !v.map.hidden[2] {
@@ -3567,13 +3754,46 @@ impl Ui {
     /// The phone's make and model from the session (`Metadata`'s, empty until it says). Draws nothing unless it changed.
     /// f-maps: the position from the channel store, each Drive tick on any page (the map follows it).
     pub fn set_map_fix(&mut self, fix: Option<map::Fix>) {
-        self.view.borrow_mut().map.set_fix(fix);
+        self.set_map_fix_at(fix, Instant::now());
+    }
+
+    /// As `set_map_fix` at time `now`: the same fix feeds offline navigation (on any page, so a route keeps running
+    /// under Media); in the demo drive a route in guidance is driven along itself, and the map follows that.
+    pub fn set_map_fix_at(&mut self, fix: Option<map::Fix>, now: Instant) {
+        let mut v = self.view.borrow_mut();
+        // Android Auto guiding or a call: nothing is said (the phone's own prompts speak, or the call has the audio).
+        v.guide.quiet = v.nav_aa.active || on_call(&v) || ringing(&v);
+        let demo = v.settings.drive.demo;
+        let fix = v.guide.step(fix, demo, now).or(fix);
+        v.map.set_fix(fix);
+        drop(v);
+        self.nav_sync();
+    }
+
+    /// Settings › Connections › Maps: each frame while the page shows, the packs and the check's progress.
+    pub fn maps_tick(&mut self) {
+        if self.view.borrow().screen != Screen::Maps {
+            return;
+        }
+        let Some(p) = self.maps.as_mut() else { return };
+        if p.poll() {
+            let rows: Vec<MediaRow> = p.rows().into_iter().map(|(a, b)| MediaRow { text: a.into(), note: b.into(), ..Default::default() }).collect();
+            self.app.set_maps_rows(ModelRc::new(VecModel::from(rows)));
+            self.app.set_maps_check(p.check_text().into());
+            self.app.set_maps_note(p.note().into());
+        }
+    }
+
+    /// The Maps page, for tests (its packs from a simulated helper).
+    pub fn set_maps(&mut self, p: maps::Page) {
+        self.maps = Some(p);
     }
 
     /// f-maps: each frame while the Map page shows: its touch events, the tiles decoded since, the picture and overlay.
     pub fn map_tick(&mut self) {
         self.map_events();
         let v = &mut *self.view.borrow_mut();
+        v.map.night = v.settings.night;
         v.map.sync(&self.app, v.settings.drive.demo); // the demo drive's simulated aircraft, vessels and nodes too
     }
 
@@ -3936,6 +4156,8 @@ impl Ui {
             Some((Typing::NetName, k)) => (k.text(), "The network's name, exactly".to_string()),
             Some((Typing::MeshText, k)) => (k.text(), if self.msgs.as_ref().is_some_and(|p| p.compose == messages::NAME_TARGET) { "The radio's new name" } else { "Your message" }.to_string()),
             Some((Typing::RadioName, k)) => (k.text(), "The preset's name (empty: the station's own)".to_string()),
+            Some((Typing::Place, k)) => (k.text(), "Place, address or coordinates".to_string()),
+            None if v.screen == Screen::NavSearch => (v.guide.search.query.as_str(), "Place, address or coordinates".to_string()),
             None => (query, "Search".to_string()),
         };
         let secret = v.typing.as_ref().filter(|(t, _)| *t == Typing::Passphrase).map(|(_, k)| k.shown_text());
@@ -3964,6 +4186,10 @@ impl Ui {
             && let Some(Place::Search(q)) = v.lib.last_mut()
         {
             *q = text.clone();
+        }
+        // Offline navigation: the results follow each key.
+        if t == Typing::Place {
+            v.guide.query(&text);
         }
         drop(v);
         if done && matches!(t, Typing::Passphrase | Typing::NetName) {
@@ -4001,6 +4227,9 @@ impl Ui {
         if t == Typing::Search {
             self.show_rows();
         }
+        if t == Typing::Place {
+            self.nav_sync();
+        }
         if t == Typing::Passphrase {
             sync_view(&self.app, &self.view.borrow()); // the hint under the title, as it is typed
         }
@@ -4033,6 +4262,19 @@ impl Ui {
                 self.open_keyboard(Typing::Search, &query);
             }
             ButtonId::Save => self.open_keyboard(Typing::PlaylistName, ""),
+            // Offline navigation: the search field; a category chip runs its search (the keyboard goes away).
+            ButtonId::Entry if self.view.borrow().screen == Screen::NavSearch && !typing => {
+                let q = self.view.borrow().guide.search.query.clone();
+                self.open_keyboard(Typing::Place, &q);
+            }
+            b if CHIP_IDS.contains(&b) => {
+                if typing {
+                    self.close_keyboard();
+                }
+                let i = CHIP_IDS.iter().position(|&c| c == b).unwrap_or(0);
+                self.view.borrow_mut().guide.chip(i);
+                self.nav_sync();
+            }
             // devices: Back from the wizard or a panel to the list; the top button: Detect hardware, Add all found, Detect.
             ButtonId::Back if self.view.borrow().screen == Screen::Devices && self.view.borrow().devices_mode != devices::Mode::List => {
                 let mut v = self.view.borrow_mut();
@@ -4045,6 +4287,11 @@ impl Ui {
                 };
                 drop(v);
                 self.show_devices();
+            }
+            ButtonId::CheckMaps => {
+                if let Some(p) = self.maps.as_mut() {
+                    p.check();
+                }
             }
             ButtonId::DevAction if self.view.borrow().screen == Screen::Messages => {
                 if let Some(p) = self.msgs.as_mut() {
@@ -4078,6 +4325,7 @@ impl Ui {
                 let a = press(&self.view, b);
                 self.actions.borrow_mut().extend(a);
                 sync_view(&self.app, &self.view.borrow());
+                self.nav_sync();
             }
         }
     }
@@ -4106,6 +4354,9 @@ impl Ui {
         }
         if screen == Screen::Network {
             return self.net_row(i);
+        }
+        if screen == Screen::NavSearch {
+            return self.nav_row(i);
         }
         if screen == Screen::Radio {
             let a = self.view.borrow_mut().radio.tap(i);
@@ -5174,12 +5425,14 @@ mod tests {
                 ],
                 vec!["Music sources | the card and USB drives | false | link".into()],
                 vec!["Call clean-up: on | echo and noise removed from your voice on calls | false".into()],
+                vec!["Voice prompts: on | offline turn-by-turn directions, spoken over the music | false".into(), "Voice volume: 80 % |  | true".into()],
                 vec!["Pair phone | for wireless Android Auto | false | link".into()],
                 vec![format!("Wireless: on | {restart} | false"), "After unplugging: wait for Connect | the cable's phone, until you connect it | false".into()],
                 vec![format!("Video: auto | {reconnect} | false"), format!("DPI: 160 | {reconnect} | true"), "Android Auto layout: in the main UI | the phone fits it when it reconnects | false".into()],
                 vec!["Wi-Fi internet: off |  | false".into(), "Network | Wi-Fi internet: off | false | link".into(), "Wi-Fi country: IN | the hotspot's after restart | false".into()],
                 vec!["Hotspot password: new after Forget | paired phones get the new one by themselves | false".into()],
                 vec!["Share my position: off | with the mesh radio's other units | false".into(), "Messages | the off-grid mesh messenger | false | link".into()],
+                vec!["Maps | installed map packs, check their files | false | link".into()],
                 vec!["Devices | detect and add the OBD adapter, sensors, clock, inputs and knob | false | link".into(), "Sensors and tyres | IMU calibration, tyre sensors, each sensor's state | false | link".into()],
                 vec!["Controls | keys, remotes, knobs and the steering wheel's buttons | false | link".into()],
                 vec!["Demo drive: off | a synthetic drive in place of the car and the sensors | false".into(), "Test alert | the strip, the block and the takeover, once | false | link".into()],
@@ -5203,9 +5456,9 @@ mod tests {
             shown,
             ["Night mode: night", "Brightness by day: 100 %", "Brightness by night: 50 %", "Layout: Race", "Colours: Race", "Pinned app: Settings", "Display: 1280x720", "Touch calibration",
              "Units: Metric", "Speed: km/h", "Distance: km", "Temperature: °C", "Pressure: bar", "Fuel economy: L/100 km", "Altitude: m", "Coordinates: Decimal degrees", "Backlight: PWM on GPIO 18", "Turn the screen off with the ignition: off",
-             "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources", "Call clean-up: on",
+             "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources", "Call clean-up: on", "Voice prompts: on", "Voice volume: 80 %",
              "Pair phone", "Wireless: off", "After unplugging: reconnect wirelessly", "Video: 1080p", "DPI: 200", "Android Auto layout: strip",
-             "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages",
+             "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages", "Maps",
              "Devices", "Sensors and tyres", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera",
              "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Restart", "Power off", "Power button: off", "Software update", "Time zone: UTC", "Clock: 24 hour", "Date: Day, month", "Performance: off", "Diagnostics", "About", "Save a support bundle"]
         );
@@ -5982,5 +6235,211 @@ mod seam_tests {
         ui.msgs = None;
         ui.set_screen(Screen::Messages);
         assert_eq!(ui.msgs.as_ref().unwrap().share, oneauto_mesh::app::Share::Periodic, "a new page starts from the store");
+    }
+}
+
+/// Offline navigation in the UI: the guide's state on the Map page's properties, Home's turn card and the Search page;
+/// Android Auto's guidance outranking ours; the voice's settings.
+#[cfg(test)]
+mod nav_tests {
+    use super::*;
+    use crate::nav::{LatLon, Nav};
+    use std::sync::Mutex;
+
+    const FIX: map::Fix = map::Fix { lat: 12.9716, lon: 77.5946, heading: Some(0.0), kph: Some(0.0), acc_m: 5.0, stale: false };
+
+    #[derive(Default)]
+    struct Rec(Mutex<Vec<String>>);
+    impl navigate::Speak for Rec {
+        fn maneuver(&self, m: &crate::nav::Maneuver, to_m: f64, _: f64) {
+            self.0.lock().unwrap().push(format!("{:?} {to_m:.0}", m.turn));
+        }
+        fn recalculating(&self) {}
+        fn arrived(&self) {
+            self.0.lock().unwrap().push("arrived".into());
+        }
+        fn cancel(&self) {}
+        fn apply(&self, s: &Settings) {
+            self.0.lock().unwrap().push(format!("voice {} {}", s.speech.voice, s.speech.volume));
+        }
+    }
+
+    fn ui(demo: bool) -> Ui {
+        let mut ui = Ui::new(800, 480);
+        ui.load_shell(false);
+        let mut s = Settings::default();
+        s.drive.demo = demo;
+        ui.set_settings(&s, false);
+        ui.set_nav(Nav::demo());
+        let dir = std::env::temp_dir().join(format!("oneauto-navui-{}-{demo}", std::process::id()));
+        let _ = std::fs::create_dir_all(dir.join("data"));
+        ui.set_map_dirs(dir.clone(), dir.join("data"));
+        ui.set_map_reader(Arc::new(|| Err(std::io::Error::other("no map reader in this test"))));
+        ui
+    }
+
+    /// Steps the guide with `fix` until `done`, a second of clock a step.
+    fn pump(ui: &mut Ui, t0: Instant, from: u64, fix: Option<map::Fix>, done: impl Fn(&Ui) -> bool) -> u64 {
+        for s in from..from + 600 {
+            ui.set_map_fix_at(fix, t0 + Duration::from_secs(s));
+            if done(ui) {
+                return s;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        panic!("never settled: {:?}", ui.guide().phase());
+    }
+
+    fn data(ui: &Ui) -> (i32, String, String, bool) {
+        let d = ui.app.global::<app::MapData>();
+        (d.get_nav_mode(), d.get_nav_title().into(), d.get_nav_problem().into(), d.get_nav_link())
+    }
+
+    fn live(ui: &Ui) -> (bool, bool, String, String) {
+        let l = ui.app.global::<Live>();
+        (l.get_nav_active(), l.get_nav_own(), l.get_nav_distance().into(), l.get_nav_destination().into())
+    }
+
+    /// Search to arrival through the buttons: the Search page's chip and row, the preview, Start, the demo car along
+    /// the route (on a page that is not the map, too), the arrival and Done.
+    #[test]
+    fn the_flow_through_the_pages_and_their_properties() {
+        let mut ui = ui(true);
+        let t0 = Instant::now();
+        let say = Arc::new(Rec::default());
+        ui.set_speaker(say.clone());
+        ui.set_map_fix_at(Some(FIX), t0);
+        // The Map page's Navigate key opens the Search page: saved places (none here) and the chips.
+        ui.set_screen(Screen::Map);
+        assert!(ui.focus_map().iter().any(|s| s.0 == "NavGo"));
+        ui.press(ButtonId::NavGo);
+        assert_eq!(ui.take_actions(), [UiAction::OpenNavSearch]);
+        ui.set_screen(Screen::NavSearch);
+        assert_eq!(ui.app.get_nav_rows().row_count(), 0);
+        assert!(ui.app.get_nav_empty().contains("No saved or recent places"));
+        ui.press(ButtonId::NavFuel);
+        assert_eq!(ui.field_text(), "fuel", "the field shows the search");
+        pump(&mut ui, t0, 1, Some(FIX), |u| u.app.get_nav_rows().row_count() == 1);
+        let row = ui.app.get_nav_rows().row_data(0).unwrap();
+        assert_eq!(row.text, "Demo Fuel Station");
+        assert!(row.note.ends_with(" · Fuel · Demo city"), "{}", row.note);
+        assert!(ui.app.get_nav_chips().row_data(0).unwrap() && !ui.app.get_nav_chips().row_data(1).unwrap());
+        // The row opens the Map page, asking for its route; the preview shows it.
+        ui.press_row(0);
+        assert_eq!(ui.take_actions(), [UiAction::OpenMap]);
+        ui.set_screen(Screen::Map);
+        assert_eq!(data(&ui).0, 1, "finding a route");
+        let s = pump(&mut ui, t0, 10, Some(FIX), |u| u.guide().phase() == navigate::Phase::Preview);
+        let d = ui.app.global::<app::MapData>();
+        assert_eq!((d.get_nav_mode(), d.get_nav_title().to_string(), d.get_nav_can_start()), (2, "Demo Fuel Station".into(), true));
+        assert!(d.get_nav_summary().contains(" km · ") && d.get_nav_summary().contains(" min"), "{}", d.get_nav_summary());
+        assert!(!live(&ui).0, "no turn card before Start");
+        assert!(ui.focus_map().iter().any(|s| s.0 == "NavStart") && ui.focus_map().iter().any(|s| s.0 == "NavCancel"));
+        // Start: guidance; Home's card has our turn; the car (the demo's) follows the route while the user is on Media.
+        ui.press(ButtonId::NavStart);
+        assert_eq!(ui.guide().phase(), navigate::Phase::Guiding);
+        ui.set_screen(Screen::Media);
+        let s = pump(&mut ui, t0, s + 1, Some(FIX), |u| live(u).0);
+        let (active, own, dist, dest) = live(&ui);
+        assert!(active && own && dist.ends_with(" m") && dest == "Demo Fuel Station", "{:?}", live(&ui));
+        assert_eq!(data(&ui).0, 3);
+        ui.set_screen(Screen::Map);
+        assert_eq!(ui.focus_map().iter().filter(|s| s.0 == "NavStop").count(), 1, "End is on the banner");
+        pump(&mut ui, t0, s + 1, Some(FIX), |u| u.guide().phase() == navigate::Phase::Arrived);
+        assert_eq!(data(&ui).0, 4);
+        assert!(say.0.lock().unwrap().iter().any(|m| m.starts_with("Right") || m.starts_with("Left")), "the turn was spoken: {:?}", say.0.lock().unwrap());
+        assert_eq!(say.0.lock().unwrap().iter().filter(|m| *m == "arrived").count(), 1);
+        assert!(!live(&ui).0, "arrived: the turn card is gone");
+        ui.press(ButtonId::NavDone);
+        assert_eq!((data(&ui).0, ui.guide().phase()), (0, navigate::Phase::Idle));
+    }
+
+    #[test]
+    fn route_problems_show_with_a_link_to_maps_and_no_fix_explains() {
+        let mut ui = ui(false);
+        let t0 = Instant::now();
+        ui.set_screen(Screen::Map);
+        // No position yet.
+        ui.view.borrow_mut().guide.choose(navigate::Dest { name: "Cafe".into(), pos: LatLon::new(12.98, 77.6) });
+        ui.set_map_fix_at(None, t0);
+        let d = data(&ui);
+        assert_eq!((d.0, d.2.contains("No position yet"), d.3), (2, true, false));
+        assert!(!ui.focus_map().iter().any(|s| s.0 == "NavStart"), "nothing to start");
+        ui.press(ButtonId::NavCancel);
+        // A destination no pack covers.
+        ui.set_map_fix_at(Some(FIX), t0 + Duration::from_secs(1));
+        ui.view.borrow_mut().guide.choose(navigate::Dest { name: "Far away".into(), pos: LatLon::new(40.0, 10.0) });
+        pump(&mut ui, t0, 2, Some(FIX), |u| u.guide().phase() == navigate::Phase::Preview);
+        let d = data(&ui);
+        assert_eq!((d.0, d.1.as_str(), d.2.starts_with("No installed map covers this area"), d.3), (2, "Far away", true, true));
+        assert!(ui.focus_map().iter().any(|s| s.0 == "NavMaps"), "the link to Settings > Maps");
+        ui.press(ButtonId::NavMaps);
+        assert_eq!(ui.take_actions(), [UiAction::OpenMaps]);
+    }
+
+    #[test]
+    fn android_autos_guidance_outranks_ours_and_ours_comes_back() {
+        use aa_channels::{CurrentPosition, RouteState};
+        let mut ui = ui(true);
+        let t0 = Instant::now();
+        let say = Arc::new(Rec::default());
+        ui.set_speaker(say.clone());
+        ui.set_map_fix_at(Some(FIX), t0);
+        ui.view.borrow_mut().guide.choose(navigate::Dest { name: "Demo Cafe".into(), pos: LatLon::new(12.9756, 77.6006) });
+        pump(&mut ui, t0, 1, Some(FIX), |u| u.guide().phase() == navigate::Phase::Preview);
+        ui.press(ButtonId::NavStart);
+        let s = pump(&mut ui, t0, 5, Some(FIX), |u| live(u).1);
+        // The phone starts guiding: its turn card, none of ours on the map, nothing said.
+        let state = RouteState { maneuver: Some(8), road: Some("MG Road".into()), destination: Some("Home".into()), ..Default::default() };
+        let position = CurrentPosition { distance_m: Some(320), ..Default::default() };
+        ui.set_metadata(&NavUpdate { status: Some(1), state: Some(state), position: Some(position), ..Default::default() }, &MediaUpdate::default());
+        assert_eq!((live(&ui).1, live(&ui).3.as_str()), (false, "Home"));
+        ui.set_map_fix_at(Some(FIX), t0 + Duration::from_secs(s + 1));
+        assert_eq!(data(&ui).0, 0, "nothing of ours on the map");
+        let before = say.0.lock().unwrap().len();
+        for k in 2..8 {
+            ui.set_map_fix_at(Some(FIX), t0 + Duration::from_secs(s + k));
+        }
+        assert_eq!(say.0.lock().unwrap().len(), before, "nothing said while the phone guides");
+        // The phone stops: ours is shown again, still on its route.
+        ui.set_metadata(&NavUpdate { status: Some(0), ..Default::default() }, &MediaUpdate::default());
+        ui.set_map_fix_at(Some(FIX), t0 + Duration::from_secs(s + 9));
+        assert_eq!((live(&ui).1, data(&ui).0), (true, 3));
+    }
+
+    #[test]
+    fn the_voice_follows_the_settings() {
+        let mut ui = ui(false);
+        let say = Arc::new(Rec::default());
+        ui.set_speaker(say.clone());
+        let mut s = Settings::default();
+        s.speech.voice = false;
+        s.speech.volume = 40;
+        ui.set_settings(&s, false);
+        let log = say.0.lock().unwrap().clone();
+        assert_eq!(log.last().map(String::as_str), Some("voice false 40"), "{log:?}");
+    }
+
+    /// The strip over the status bar's row on pages that have no turn card of their own, only while ours guides.
+    #[test]
+    fn the_strip_shows_on_other_pages_while_guiding() {
+        let (w, h) = (800u32, 480u32);
+        let mut ui = ui(true);
+        let t0 = Instant::now();
+        ui.set_map_fix_at(Some(FIX), t0);
+        ui.view.borrow_mut().guide.choose(navigate::Dest { name: "Demo Cafe".into(), pos: LatLon::new(12.9756, 77.6006) });
+        pump(&mut ui, t0, 1, Some(FIX), |u| u.guide().phase() == navigate::Phase::Preview);
+        ui.set_screen(Screen::Media);
+        let mut before = vec![0u8; (w * h * 4) as usize];
+        ui.redraw();
+        ui.render_into(&mut before);
+        ui.press(ButtonId::NavStart);
+        pump(&mut ui, t0, 5, Some(FIX), |u| live(u).0);
+        let mut after = vec![0u8; (w * h * 4) as usize];
+        ui.redraw();
+        ui.render_into(&mut after);
+        let row = |b: &[u8]| b[(8 * w * 4) as usize..((8 + 40) * w * 4) as usize].to_vec();
+        assert_ne!(row(&before), row(&after), "the strip is drawn over the status bar's row");
+        assert!(ui.app.global::<Live>().get_nav_own());
     }
 }

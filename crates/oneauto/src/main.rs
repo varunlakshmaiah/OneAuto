@@ -215,6 +215,9 @@ fn main() {
     let net = oneauto::net::Net::default();
     // N-2, tier 3: the Software update page's worker; no thread until the page opens or "check when online" asks.
     let update = oneauto::update::UpdateLink::default();
+    // The mixer's queue is made here: the spoken directions' voice (tier 3: no thread, no helper before its first prompt) and
+    // the audio thread below share it.
+    let (audio, audio_rx) = AudioSink::new();
     let link = UiLink {
         router: router.clone(),
         input: ui_input,
@@ -229,6 +232,7 @@ fn main() {
         vehicle: vehicle.clone(),
         net: net.clone(),
         update: update.clone(),
+        speech: Some(std::sync::Arc::new(oneauto::speech::Voice::new(audio.clone(), &hub.get()))),
     };
     let screen = std::thread::Builder::new()
         .name("display".into())
@@ -238,7 +242,6 @@ fn main() {
     oneauto::diagnostics::spawn_helper(diag.clone()); // after the display: only the settings load comes before it (G1)
     // G1: audio starts once the splash is on screen, or after 3 s without a display; the sink's
     // bounded queue holds what a session sends meanwhile. The phone search does not wait.
-    let (audio, audio_rx) = AudioSink::new();
     vehicle.radio().set_audio(audio.clone()); // f-radio: the radio's audio into the mixer, as local music's
     let (device, gate, audio_hub) = (audio::out::output_device(), first_commit.clone(), hub.clone());
     // R150, R151: the session flag and the device's rates shared with the media thread, and the media clock.

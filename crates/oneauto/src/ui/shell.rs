@@ -259,10 +259,7 @@ pub fn nav_view_in(n: &NavUpdate, u: Units) -> NavView {
     };
     let remaining = n.position.as_ref().map_or(String::new(), |p| {
         let far = p.remaining_m.map(|m| u.fmt_metres(f64::from(m))).or_else(|| p.remaining_display.as_deref().filter(|d| !d.trim().is_empty()).map(|d| with_unit(d, p.remaining_unit)));
-        let time = p.remaining_s.filter(|&s| s >= 0).map(|s| match s / 60 {
-            m @ ..60 => format!("{m} min"),
-            m => format!("{} h {} min", m / 60, m % 60),
-        });
+        let time = p.remaining_s.filter(|&s| s >= 0).map(|s| duration_text(i64::from(s) / 60));
         [far, time].into_iter().flatten().collect::<Vec<_>>().join(" · ")
     });
     NavView {
@@ -282,8 +279,16 @@ pub fn nav_view_in(n: &NavUpdate, u: Units) -> NavView {
     }
 }
 
+/// "25 min", or "1 h 5 min" from an hour.
+pub(super) fn duration_text(minutes: i64) -> String {
+    match minutes {
+        m @ ..60 => format!("{m} min"),
+        m => format!("{} h {} min", m / 60, m % 60),
+    }
+}
+
 /// A next-turn icon's small copy (ui/icons: `lane-*`, 24 px at 480 lines), for the lanes and the step after.
-fn small(icon: &str) -> &'static str {
+pub(super) fn small(icon: &str) -> &'static str {
     match icon {
         "slight-left" => "lane-slight-left",
         "slight-right" => "lane-slight-right",
@@ -300,7 +305,7 @@ fn small(icon: &str) -> &'static str {
 }
 
 /// A next-turn icon's maneuver in words, for a step that names no road.
-fn maneuver_words(icon: &str) -> &'static str {
+pub(super) fn maneuver_words(icon: &str) -> &'static str {
     match icon {
         "slight-left" => "Slight left",
         "slight-right" => "Slight right",

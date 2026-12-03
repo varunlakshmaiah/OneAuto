@@ -35,6 +35,8 @@ pub enum Kind {
     Png,
     Jpeg,
     Webp,
+    /// Mapbox Vector Tiles (Protomaps basemap schema v4), drawn by crate::render.
+    Mvt,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -90,8 +92,9 @@ impl Header {
             2 => Kind::Png,
             3 => Kind::Jpeg,
             4 => Kind::Webp,
-            1 | 6 => return Err(bad("a vector map: OneAuto draws raster maps (PNG, JPEG or WebP tiles)")),
-            t => return Err(bad(format!("tile type {t}: OneAuto draws PNG, JPEG or WebP tiles"))),
+            1 => Kind::Mvt,
+            6 => return Err(bad("MapLibre tiles (MLT): OneAuto draws Mapbox vector tiles (MVT), PNG, JPEG or WebP")),
+            t => return Err(bad(format!("tile type {t}: OneAuto draws MVT, PNG, JPEG or WebP tiles"))),
         };
         let (internal, tiles) = (b[97], b[98]);
         if internal > 2 || tiles > 2 {

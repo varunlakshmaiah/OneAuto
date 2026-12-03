@@ -1,0 +1,22 @@
+[package]
+name = "oneauto-route"
+description = "The offline road graph file route.oar: its builder (host only, feature build), reader, snapping, contraction-hierarchy router and manoeuvres (docs/design/offline-maps.md)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# The OSM PBF to graph builder. Host only: the image's oneauto-navd depends on this crate WITHOUT it, so the image
+# carries no PBF reader, no protobuf and no threads library from here. The reader side uses std and oneauto-navtypes only.
+build = ["dep:osmpbf"]
+
+[dependencies]
+oneauto-navtypes = { path = "../oneauto-navtypes" }
+# Pure Rust (protobuf + flate2 miniz backend), MIT OR Apache-2.0; reads *.osm.pbf. Optional, builder only.
+osmpbf = { version = "0.3", optional = true }
+
+[[test]]
+name = "route"
+required-features = ["build"]

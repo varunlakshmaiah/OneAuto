@@ -11,3 +11,5 @@ publish.workspace = true
 # oneauto-data for the places and the track on the data partition.
 [dependencies]
 oneauto-data = { path = "../oneauto-data" }
+# Plain LatLon and Bbox (no dependencies of its own), for the packs' coverage.
+oneauto-navtypes = { path = "../oneauto-navtypes" }

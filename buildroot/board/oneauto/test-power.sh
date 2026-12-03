@@ -42,7 +42,7 @@ EOF
 cat >"$tmp/bin/setpriv" <<EOF
 #!/bin/sh
 echo "setpriv \$*" >>$tmp/log
-case "\$1 \$2 \$3 \$4" in '--nnp chpst -u oneauto:oneauto' | '--nnp chpst -u sensors:sensors' | '--nnp chpst -u radio:radio' | '--nnp chpst -u btaudio:btaudio' | '--nnp chpst -u mediad:mediad' | '--nnp chpst -u maps:maps') ;; '--nnp chpst -u obd:obd') exit 0 ;; *) exit 99 ;; esac
+case "\$1 \$2 \$3 \$4" in '--nnp chpst -u oneauto:oneauto' | '--nnp chpst -u sensors:sensors' | '--nnp chpst -u radio:radio' | '--nnp chpst -u btaudio:btaudio' | '--nnp chpst -u mediad:mediad' | '--nnp chpst -u maps:maps' | '--nnp chpst -u speech:speech' | '--nnp chpst -u navd:oneauto') ;; '--nnp chpst -u obd:obd') exit 0 ;; *) exit 99 ;; esac
 shift 4
 exec "\$@"
 EOF
@@ -310,6 +310,20 @@ grep -qF 'setpriv --nnp chpst -u maps:maps /usr/sbin/oneauto-maps "$o/sock"' "$s
 grep -qF 'mkdir -m 0750 "$o" && chown maps:oneauto "$o"' "$script" || fail "its directory is not maps:oneauto 0750"
 echo "ok $t"
 
+t=request_v_starts_the_speech_helper # as speech, in root's speech:oneauto 0750 directory; without the binary, said
+ask v
+await 'no speech helper in this image'
+grep -qF 'setpriv --nnp chpst -u speech:speech /usr/sbin/oneauto-speechd "$o/sock"' "$script" || fail "the speech helper is not started as speech"
+grep -qF 'mkdir -m 0750 "$o" && chown speech:oneauto "$o"' "$script" || fail "its directory is not speech:oneauto 0750"
+echo "ok $t"
+
+t=request_q_starts_the_navigation_helper # as navd:oneauto, in root's navd:oneauto 0750 directory; without the binary, said
+ask q
+await 'no navigation helper in this image'
+grep -qF 'setpriv --nnp chpst -u navd:oneauto /usr/sbin/oneauto-navd "$o/sock"' "$script" || fail "the navigation helper is not started as navd"
+grep -qF 'mkdir -m 0750 "$o" && chown navd:oneauto "$o"' "$script" || fail "its directory is not navd:oneauto 0750"
+echo "ok $t"
+
 t=request_x_copies_the_track_to_a_usb_drive # g-mapproc: the newest GPX, read as oneauto, onto the first USB drive, writable only for the copy; never over a file or through a link
 mkdir -p "$tmp/data/tracks" "$tmp/run/media/usb-1" "$tmp/proc"
 printf '<?xml version="1.0"?>\n<gpx>1</gpx>\n' >"$tmp/data/tracks/track-20261201T080000Z.gpx"
@@ -440,8 +454,16 @@ ask u && await 'Bluetooth decoder started'
 ask e && await 'local music decoder started'
 ask y && await 'map reader started'
 ask h && await 'display helper started'
+mkdir -p "$tmp/run/oneauto-speech" && ln -sf "$tmp/h1/f" "$tmp/run/oneauto-speech/sock" && mkfifo "$tmp/run/oneauto-speech/fifo"
+printf '#!/bin/sh\nexit 0\n' >"$tmp/sbin/oneauto-speechd" && chmod +x "$tmp/sbin/oneauto-speechd"
+ask v && await 'speech helper started'
+mkdir -p "$tmp/run/oneauto-navd" && ln -sf "$tmp/h1/f" "$tmp/run/oneauto-navd/sock" && mkfifo "$tmp/run/oneauto-navd/fifo"
+printf '#!/bin/sh\nexit 0\n' >"$tmp/sbin/oneauto-navd" && chmod +x "$tmp/sbin/oneauto-navd"
+ask q && await 'navigation helper started'
+[ -p "$tmp/run/oneauto-navd/fifo" ] && [ -L "$tmp/run/oneauto-navd/sock" ] || fail "navd's plants were touched"
+[ -p "$tmp/run/oneauto-speech/fifo" ] && [ -L "$tmp/run/oneauto-speech/sock" ] || fail "speech's plants were touched"
 [ "$(cat "$tmp/h1/f")" = secret ] && [ "$(stat -c %a "$tmp/h1/f")" = 600 ] || fail "a planted link's target was changed"
-! grep -E "^(chown|chgrp|chmod) .*$tmp/run/oneauto-(obd|sensors|radio|mesh|btaudio|mediad|maps|hdmi)" "$tmp/log" || fail "root changed something in a helper's directory"
+! grep -E "^(chown|chgrp|chmod) .*$tmp/run/oneauto-(obd|sensors|radio|mesh|btaudio|mediad|maps|hdmi|speech|navd)" "$tmp/log" || fail "root changed something in a helper's directory"
 for h in obd sensors radio mesh btaudio mediad maps hdmi; do
   [ -p "$tmp/run/oneauto-$h/fifo" ] && [ -L "$tmp/run/oneauto-$h/sock" ] || fail "$h's plants were touched"
 done

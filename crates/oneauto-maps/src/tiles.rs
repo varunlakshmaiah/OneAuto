@@ -16,7 +16,8 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
-use crate::proto::{self, Reply, Req};
+use crate::packs::Packs;
+use crate::proto::{self, Reply, Req, Style};
 
 /// A tile's side in pixels, as drawn.
 pub const SIZE: usize = 256;
@@ -34,6 +35,8 @@ pub const RESTARTS: u32 = 3;
 const REPLY: Duration = Duration::from_secs(5);
 
 pub type Key = (u8, u32, u32);
+/// A tile as the cache holds it: its place and the style it was drawn in (a raster map has one look; both are cached).
+type Full = (Key, Style);
 /// A decoded tile: `SIZE`×`SIZE` RGB, rows top to bottom.
 pub type Px = Arc<Vec<u8>>;
 /// How the tile thread reaches the map reader: OneAuto asks root to start it and connects to its socket (ui/map.rs);
@@ -60,22 +63,22 @@ pub fn map_dirs(media: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-/// The `.pmtiles` files in `dirs`, by name, at most `FILES`: names only (the reader checks and opens them).
+/// The tile files of the usable packs in `dirs` (map pack folders and loose `.pmtiles` files, best first: see
+/// `packs`), at most `FILES`, with each pack's manifest attribution; names only (the reader checks and opens them).
 pub fn map_files(dirs: &[PathBuf]) -> Vec<PathBuf> {
-    let mut files: Vec<PathBuf> = dirs
-        .iter()
-        .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten())
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("pmtiles")) && p.is_file())
-        .collect();
-    files.sort();
-    files.truncate(FILES);
-    files
+    pack_files(dirs).into_iter().map(|f| f.0).collect()
+}
+
+fn pack_files(dirs: &[PathBuf]) -> Vec<(PathBuf, String)> {
+    let packs = Packs::scan(dirs);
+    let mut v: Vec<(PathBuf, String)> = packs.list().iter().filter(|p| p.usable()).filter_map(|p| p.tiles.clone().map(|t| (t, p.attribution.clone()))).collect();
+    v.truncate(FILES);
+    v
 }
 
 /// The page to the thread.
 enum Ask {
-    Tile(Key),
+    Tile(Key, Style),
     /// The page shown again: the folders listed again (a drive plugged in since).
     Look,
 }
@@ -83,13 +86,13 @@ enum Ask {
 /// The thread to the page.
 enum Msg {
     /// A new list of files: what was known about the last one goes.
-    Files,
+    Files(Vec<(PathBuf, String)>),
     File(MapFile),
     Refused(PathBuf, String),
     /// The files are listed and opened (or none, or given up): the view may start.
     Ready,
     /// A tile decoded (`Some(Some)`), known absent (`Some(None)`), or a request dropped (`None`).
-    Tile(Key, Option<Option<Px>>),
+    Tile(Full, Option<Option<Px>>),
 }
 
 /// The tile thread's side of the reader.
@@ -113,12 +116,13 @@ struct Worker {
 impl Worker {
     /// The folders listed; a new list is a new session: the link closed, the files opened anew. False: the page is gone.
     fn look(&mut self, first: bool) -> bool {
-        let files = map_files(&map_dirs(&self.media));
+        let found = pack_files(&map_dirs(&self.media));
+        let files: Vec<PathBuf> = found.iter().map(|f| f.0.clone()).collect();
         if !first && files == self.files {
             return true;
         }
         (self.files, self.live, self.link, self.described, self.stops) = (files.clone(), files, None, false, 0);
-        if self.tx.send(Msg::Files).is_err() {
+        if self.tx.send(Msg::Files(found)).is_err() {
             return false;
         }
         // Opened now, so the page knows the files' zooms and centres before it draws.
@@ -184,11 +188,11 @@ impl Worker {
 
     /// Tile `k`'s pixels, None where no map has it: asked again of a new reader after each stop, the grid's once the
     /// files are given up.
-    fn tile(&mut self, k: Key) -> Option<Px> {
+    fn tile(&mut self, (k, style): Full) -> Option<Px> {
         let (z, x, y) = k;
         loop {
             let Some(s) = self.reader() else { return Some(Arc::new(crate::synth::tile(z, x, y))) };
-            let why = match s.write_all(Req::Tile(k).line().as_bytes()).and_then(|()| proto::read(s)) {
+            let why = match s.write_all(if style == Style::Day { Req::Tile(k) } else { Req::Styled(k, style) }.line().as_bytes()).and_then(|()| proto::read(s)) {
                 Ok(Reply::Tile(px)) => return Some(px),
                 Ok(Reply::Absent) => return None,
                 Ok(Reply::Broken(i, why)) => {
@@ -210,7 +214,7 @@ fn work(mut w: Worker, rx: Receiver<Ask>) {
     if !w.look(true) {
         return;
     }
-    let mut todo: Vec<Key> = Vec::new();
+    let mut todo: Vec<Full> = Vec::new();
     loop {
         let mut asks: Vec<Ask> = Vec::new();
         if todo.is_empty() {
@@ -222,7 +226,7 @@ fn work(mut w: Worker, rx: Receiver<Ask>) {
         asks.extend(rx.try_iter());
         for a in asks {
             match a {
-                Ask::Tile(k) => todo.push(k),
+                Ask::Tile(k, st) => todo.push((k, st)),
                 Ask::Look if !w.look(false) => return,
                 Ask::Look => {}
             }
@@ -250,8 +254,12 @@ pub struct Tiles {
     tx: Sender<Ask>,
     rx: Receiver<Msg>,
     /// A tile decoded (or known absent: `None`), and when it was last drawn.
-    cache: HashMap<Key, (Option<Px>, u64)>,
-    pending: HashSet<Key>,
+    cache: HashMap<Full, (Option<Px>, u64)>,
+    pending: HashSet<Full>,
+    /// The style tiles are asked and drawn in (the app's night state); part of every cache key.
+    style: Style,
+    /// The manifest attribution of each tile file found.
+    credits: Vec<(PathBuf, String)>,
     bytes: usize,
     budget: usize,
     tick: u64,
@@ -264,7 +272,7 @@ impl Tiles {
         let (tx, worker_rx) = channel();
         let (worker_tx, rx) = channel();
         let w = Worker { media, connect, tx: worker_tx, files: Vec::new(), live: Vec::new(), asked: Vec::new(), link: None, described: false, stops: 0, why: String::new() };
-        let mut t = Tiles { files: Vec::new(), refused: Vec::new(), ready: false, tx, rx, cache: HashMap::new(), pending: HashSet::new(), bytes: 0, budget, tick: 0 };
+        let mut t = Tiles { files: Vec::new(), refused: Vec::new(), ready: false, tx, rx, cache: HashMap::new(), pending: HashSet::new(), style: Style::Day, credits: Vec::new(), bytes: 0, budget, tick: 0 };
         if let Err(e) = std::thread::Builder::new().name("map-tiles".into()).spawn(move || work(w, worker_rx)) {
             t.refused.push((PathBuf::new(), format!("the tile thread did not start: {e}")));
             t.ready = true;
@@ -295,22 +303,38 @@ impl Tiles {
         (self.files.iter().map(|f| f.min_zoom).min().unwrap_or(0), self.files.iter().map(|f| f.max_zoom).max().unwrap_or(0))
     }
 
-    /// The map's attribution line: the files' own, else OpenStreetMap's (most raster maps are made from its data).
+    /// Vector maps are drawn day or night: tiles are asked in this style, and cached apart from the other's.
+    pub fn set_style(&mut self, s: Style) {
+        self.style = s;
+    }
+
+    pub fn style(&self) -> Style {
+        self.style
+    }
+
+    /// The map's attribution line while its files are in use: each pack's manifest line, else the file's own, else
+    /// OpenStreetMap's (most raster maps are made from its data).
     pub fn attribution(&self) -> String {
-        let mut a: Vec<&str> = self.files.iter().map(|f| f.attribution.as_str()).filter(|a| !a.is_empty()).collect();
-        a.dedup();
+        let mut a: Vec<&str> = Vec::new();
+        for f in &self.files {
+            let credit = self.credits.iter().find(|c| c.0 == f.path).map(|c| c.1.as_str()).filter(|c| !c.is_empty()).unwrap_or(f.attribution.as_str());
+            if !credit.is_empty() && !a.contains(&credit) {
+                a.push(credit);
+            }
+        }
         if a.is_empty() { "© OpenStreetMap contributors".into() } else { a.join(" · ") }
     }
 
     /// Tile `k` if decoded; else asked for (with `ask`) and `None` until it comes. A tile the maps lack is `None` too.
     pub fn get(&mut self, k: Key, ask: bool) -> Option<Px> {
         self.tick += 1;
-        if let Some(e) = self.cache.get_mut(&k) {
+        let full = (k, self.style);
+        if let Some(e) = self.cache.get_mut(&full) {
             e.1 = self.tick;
             return e.0.clone();
         }
-        if ask && self.pending.insert(k) {
-            let _ = self.tx.send(Ask::Tile(k));
+        if ask && self.pending.insert(full) {
+            let _ = self.tx.send(Ask::Tile(k, self.style));
         }
         None
     }
@@ -325,8 +349,8 @@ impl Tiles {
         let mut new = false;
         while let Ok(m) = self.rx.try_recv() {
             match m {
-                Msg::Files => {
-                    (self.files, self.refused, self.ready) = (Vec::new(), Vec::new(), false);
+                Msg::Files(found) => {
+                    (self.files, self.refused, self.ready, self.credits) = (Vec::new(), Vec::new(), false, found);
                     self.forget();
                 }
                 // The most detailed file first: its centre is where the map opens.
@@ -433,7 +457,8 @@ mod tests {
                         Some(Req::Open(_)) => Reply::File(info(4)),
                         Some(Req::Tile((z, ..))) if z > 4 => Reply::Absent,
                         Some(Req::Tile((z, ..))) => Reply::Tile(Arc::new(vec![z; TILE_BYTES])),
-                        None => return,
+                        Some(Req::Styled((z, ..), Style::Night)) => Reply::Tile(Arc::new(vec![z + 100; TILE_BYTES])),
+                        Some(Req::Styled(..)) | None => return,
                     };
                     if proto::write(&mut w, &r).is_err() {
                         return;
@@ -482,6 +507,33 @@ mod tests {
         assert!(until(&mut t, |t| t.ready()) && t.synthetic());
         assert_eq!(*wait(&mut t, (3, 5, 2)).unwrap(), crate::synth::tile(3, 5, 2));
         assert_eq!(none.load(SeqCst), 0, "no file: no reader");
+    }
+
+    /// Packs (folders with a manifest, and a loose file) are what the page opens; their manifest attribution is the
+    /// map's line while they are in use; and a tile in the night style is cached apart from the day one.
+    #[test]
+    fn packs_are_opened_their_attribution_shown_and_the_style_is_part_of_the_cache_key() {
+        let m = media("packs", &["loose.pmtiles"]);
+        let p = m.join("usb-1/maps/city");
+        std::fs::create_dir_all(&p).unwrap();
+        std::fs::write(p.join("tiles.pmtiles"), b"x").unwrap();
+        std::fs::write(
+            p.join("manifest.json"),
+            r#"{"format":1,"id":"city","name":"City","bbox":[77,12,78,13],"tiles":{"file":"tiles.pmtiles","kind":"mvt"},"attribution":"© OpenStreetMap contributors (ODbL) · City pack"}"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(m.join("usb-1/maps/.hidden.part")).unwrap();
+        assert_eq!(map_files(&map_dirs(&m)), [p.join("tiles.pmtiles"), m.join("usb-1/maps/loose.pmtiles")], "the pack first, the loose file last");
+        let mut t = Tiles::start(m, BUDGET, fake(Arc::new(AtomicU32::new(0)), |_, _| false));
+        assert!(until(&mut t, |t| t.ready()));
+        assert_eq!(t.files.len(), 2);
+        assert!(t.attribution().contains("City pack"), "{}", t.attribution());
+        assert_eq!(*wait(&mut t, (3, 5, 2)).unwrap(), vec![3; TILE_BYTES]);
+        t.set_style(Style::Night);
+        assert!(t.get((3, 5, 2), false).is_none(), "the day tile is not the night tile");
+        assert_eq!(*wait(&mut t, (3, 5, 2)).unwrap(), vec![103; TILE_BYTES]);
+        t.set_style(Style::Day);
+        assert_eq!(*t.get((3, 5, 2), false).unwrap(), vec![3; TILE_BYTES], "both kept");
     }
 
     /// The reader stopping mid-request: started again and the tile asked again. A reader that always stops (a tile
