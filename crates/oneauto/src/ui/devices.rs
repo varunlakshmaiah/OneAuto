@@ -95,6 +95,8 @@ pub struct Info {
     pub radio_noise: Vec<(u32, f32)>,
     pub radio_sim: bool,
     pub radio_link: String,
+    /// Boot options, booted-from, USB drive mode's state and the second screen's connectors (crate::hardware).
+    pub hw: crate::hardware::Hw,
 }
 
 impl Info {
@@ -266,7 +268,7 @@ pub enum Mode {
 pub fn page(mode: Mode, i: &Info, s: &Settings, now: Instant) -> (Vec<Row>, String, &'static str) {
     match mode {
         Mode::List => {
-            let rows = KINDS
+            let mut rows: Vec<Row> = KINDS
                 .iter()
                 .enumerate()
                 .map(|(k, (id, name, _))| {
@@ -274,9 +276,12 @@ pub fn page(mode: Mode, i: &Info, s: &Settings, now: Instant) -> (Vec<Row>, Stri
                     Row { text: format!("{name}: {}. {why}", st.words()), note: String::new(), info: false, bad: st == State::NoData, go: Go::Open(k) }
                 })
                 .collect();
+            // Storage and hardware: the pages after the device kinds (ui::hardware).
+            rows.extend((0..super::hardware::PANELS.len()).map(|n| Row { text: super::hardware::list_line(n, &i.hw), note: String::new(), info: false, bad: false, go: Go::Open(KINDS.len() + n) }));
             (rows, "Plug a part in, then Detect hardware: what it finds is added with one tap.".into(), "Detect hardware")
         }
         Mode::Wizard { since, added } => wizard(i, s, since, added, now),
+        Mode::Panel(k) if k >= KINDS.len() => super::hardware::panel((k - KINDS.len()).min(super::hardware::PANELS.len() - 1), &i.hw, s),
         Mode::Panel(k) => panel(k.min(KINDS.len() - 1), i, s),
         Mode::Sniffer => super::vehnet::sniffer(i),
     }

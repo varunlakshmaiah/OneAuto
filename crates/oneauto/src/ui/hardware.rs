@@ -38,11 +38,11 @@ fn restart_row() -> Row {
 }
 
 /// The page's rows, its line beside Back (the status line), and the top button's label ("" none).
-pub fn panel(n: usize, hw: &Hw, extra: &super::devices::Info) -> (Vec<Row>, String, &'static str) {
+pub fn panel(n: usize, hw: &Hw, s: &crate::settings::Settings) -> (Vec<Row>, String, &'static str) {
     match n {
         0 => options(hw),
         1 => usb_drive(hw),
-        _ => super::outputs::panel(&extra.outputs_view),
+        _ => second_screen(hw, &s.screen.second),
     }
 }
 
@@ -122,6 +122,28 @@ fn usb_drive(hw: &Hw) -> (Vec<Row>, String, &'static str) {
     }
     let note = if hw.device_mode { "USB-C is a USB device: ready" } else { "USB-C is a host: not ready" };
     (rows, note.into(), "")
+}
+
+fn second_screen(hw: &Hw, s: &oneauto_screen::second::Second) -> (Vec<Row>, String, &'static str) {
+    use oneauto_screen::second::{SecondChange, SecondMode, second_of};
+    let set = |c| Go::Set(crate::settings::SettingChange::Screen(oneauto_screen::Change::Second(c)));
+    let found = second_of(&hw.outputs, &hw.primary).map(|o| o.name.clone());
+    let mut rows = Vec::new();
+    rows.push(match (&found, hw.second_running) {
+        (Some(n), true) => info(format!("Second screen: {n} is showing it"), "Running"),
+        (Some(n), false) if s.mode == SecondMode::Off => info(format!("Second screen: {n} found; the mode below is Off"), "Off"),
+        (Some(n), false) => info(format!("Second screen: {n} found; it starts within a few seconds"), "Starting"),
+        (None, _) => Row { bad: s.mode != SecondMode::Off, ..info("Second screen: none found. Plug a monitor into the Pi's other HDMI port; it is looked for after the first frame, then every few seconds", "") },
+    });
+    for m in SecondMode::ALL {
+        rows.push(row(m.words(), if s.mode == m { "In use" } else { "" }, set(SecondChange::Mode(m))));
+    }
+    rows.push(row(format!("Night on the second screen: {}", s.night.words()), "Change", set(SecondChange::NightNext)));
+    rows.push(row(format!("Brightness of the second screen: {} %", s.brightness), "Tap: dimmer", set(SecondChange::BrightnessStep(-1))));
+    rows.push(row(format!("Turn the second screen: {}°", s.rotation), "Tap: 90° more", set(SecondChange::RotationNext)));
+    rows.push(info("Touch works on the main screen only: the second one shows, it takes no taps. Its picture is its own: reverse's video and Android Auto stay on the main screen", ""));
+    rows.push(info("The main screen cannot be turned in software: its video, camera and map planes are placed by the display hardware and every touch region would need mirroring, so a panel mounted upside down uses its own flip (for a DSI panel, the overlay's own options)", "Main screen"));
+    (rows, "A second HDMI monitor: off by default. Changes apply at once; unplugging it stops it, plugging it in starts it.".into(), "")
 }
 
 #[cfg(test)]

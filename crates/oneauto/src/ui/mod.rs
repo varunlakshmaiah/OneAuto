@@ -17,6 +17,7 @@
 
 pub mod apps;
 pub mod devices;
+pub mod hardware;
 pub mod vehnet;
 pub mod drive;
 mod focus;
@@ -70,6 +71,7 @@ pub mod navigate;
 pub mod network;
 pub mod camera;
 pub mod screen;
+pub mod second;
 // f-radio: the Radio page.
 pub mod radio;
 pub mod vehicle;
@@ -166,6 +168,8 @@ pub enum UiAction {
     SaveQueue(String),
     /// A command for the player, through the media thread.
     Media(Cmd),
+    /// Storage and hardware: a boot option, or USB drive mode's start and end (ui::hardware, crate::hardware).
+    Hw(crate::hardware::HwCmd),
     /// w2-ui-shell: the phone and vehicle pages, and Android Auto's connect flow: the choice, then a way's steps.
     OpenPhone,
     OpenVehicle,

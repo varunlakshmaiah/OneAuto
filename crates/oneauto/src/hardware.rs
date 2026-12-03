@@ -28,6 +28,10 @@ pub struct Hw {
     pub device_mode: bool,
     /// Root's USB drive mode state: its first word and the rest.
     pub storage: (String, String),
+    /// The DRM connectors sysfs lists, the main screen's (set by the display thread), and whether the second screen runs.
+    pub outputs: Vec<oneauto_screen::second::Output>,
+    pub primary: String,
+    pub second_running: bool,
 }
 
 impl Hw {
@@ -97,6 +101,9 @@ pub fn read(root: &Path, previous: Option<&Hw>) -> Hw {
         root: root_slot(&text("proc/cmdline", 2048)),
         device_mode: dwc2 && udc,
         storage: storage_state(&text(STORAGE_STATE, 256)),
+        outputs: oneauto_screen::second::outputs(&root.join("sys/class/drm")),
+        primary: previous.map(|p| p.primary.clone()).unwrap_or_default(),
+        second_running: previous.is_some_and(|p| p.second_running),
     }
 }
 

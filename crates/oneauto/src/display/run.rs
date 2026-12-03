@@ -93,6 +93,8 @@ pub enum Action {
     ConfirmPairing(Confirmation, bool),
     /// R163: a command for the player, to the media thread.
     Media(Cmd),
+    /// Storage and hardware: a boot option, or USB drive mode's start and end (crate::hardware).
+    Hw(crate::hardware::HwCmd),
     /// Browse's folder (source id, path from its root), read off this thread.
     List(String, PathBuf),
     /// A Vehicle screen command for the OBD-II polling thread.
@@ -475,6 +477,9 @@ impl Controller {
                 }
                 actions
             }
+            // USB drive mode takes the media partition: the player stops first (root's umount refuses what is still open).
+            UiAction::Hw(c @ crate::hardware::HwCmd::StorageStart) => vec![Action::Media(Cmd::Stop), Action::Hw(c)],
+            UiAction::Hw(c) => vec![Action::Hw(c)],
             UiAction::Vehicle(c) => vec![Action::Vehicle(c)],
             UiAction::Drive(c) => vec![Action::Drive(c)],
             UiAction::Detect => vec![Action::Detect],
@@ -808,7 +813,11 @@ fn run_with<D: VideoDecoder>(
             r => r,
         };
         let session = match opened {
-            Ok(display) => t.show(display),
+            Ok(display) => {
+                let session = t.show(display);
+                t.second = None; // its card file goes with the display's
+                session
+            }
             Err(e) => {
                 let retry = retry(started.elapsed());
                 // A display still coming up at boot is not an error yet; after that, one error a minute.
@@ -897,6 +906,12 @@ struct Thread<D> {
     /// drive: the Drive model's last refresh, and its settings as the hub last had them.
     drive_shown: Option<Instant>,
     devices_shown: Option<Instant>,
+    /// The second screen: its thread, when it was last looked at (a connector found, settings, data), and the hardware page's last state.
+    second: Option<super::second::Handle>,
+    second_at: Option<Instant>,
+    second_try: Option<Instant>,
+    primary: String,
+    hw: Option<crate::hardware::Hw>,
     drive_cfg: crate::settings::DriveSettings,
     /// When the first frame was on screen, and whether the shell (tier 2) has been loaded since.
     first_flip: Option<Instant>,
@@ -940,7 +955,69 @@ struct Thread<D> {
 impl<D: VideoDecoder> Thread<D> {
     fn new(rx: VideoRx, first_commit: FirstCommit, cursor: CursorPos, link: UiLink) -> Self {
         let (ctl, pacer, decoder_retry) = (Controller::new(), Pacer::new(REFRESH), Instant::now());
-        Self { rx, ctl, pacer, decoder: None, decoder_retry, first_commit, cursor, link, settings_seen: None, mode: String::new(), reopen: false, diag_seen: None, update_seen: None, update_shown: false, update_notice_since: None, restarts: 0, off: None, off_read: None, net_scan: None, net_pause: None, media_seen: None, bt_vol: None, bt_hub_ver: None, bt_target: None, folders: std::sync::mpsc::channel(), power_seen: None, vehicle_shown: None, drive_shown: None, devices_shown: None, drive_cfg: Default::default(), first_flip: None, shell: false, local: None, layout: LayoutMode::default(), nav: Default::default(), delay: DecodeDelay::default(), cam: Default::default(), camera_cfg: Default::default(), batt_cut: false, battery: None, trial: None, reverting: false, screen_cfg: Default::default(), tz: String::new(), night_seen: None, fix: None, fix_read: false, fix_at: None, support_rx: None, radio_owned: false, batt_trusted: None, fast: false }
+        Self { rx, ctl, pacer, decoder: None, decoder_retry, first_commit, cursor, link, settings_seen: None, mode: String::new(), reopen: false, diag_seen: None, update_seen: None, update_shown: false, update_notice_since: None, restarts: 0, off: None, off_read: None, net_scan: None, net_pause: None, media_seen: None, bt_vol: None, bt_hub_ver: None, bt_target: None, folders: std::sync::mpsc::channel(), power_seen: None, vehicle_shown: None, drive_shown: None, devices_shown: None, second: None, second_at: None, second_try: None, primary: String::new(), hw: None, drive_cfg: Default::default(), first_flip: None, shell: false, local: None, layout: LayoutMode::default(), nav: Default::default(), delay: DecodeDelay::default(), cam: Default::default(), camera_cfg: Default::default(), batt_cut: false, battery: None, trial: None, reverting: false, screen_cfg: Default::default(), tz: String::new(), night_seen: None, fix: None, fix_read: false, fix_at: None, support_rx: None, radio_owned: false, batt_trusted: None, fast: false }
+    }
+
+    /// Storage and hardware: a boot option (the file, then the root update helper's `bootopts`), or USB drive mode's start
+    /// and end (root's oneauto-storage-mode, through oneauto-power).
+    fn hardware(&mut self, c: crate::hardware::HwCmd) {
+        use crate::hardware::HwCmd;
+        use crate::power::{REQUEST_PATH, Request, request};
+        let asked = |r| request(std::path::Path::new(REQUEST_PATH), r).map_err(|e| format!("oneauto-power isn't taking requests: {e}"));
+        let done = match &c {
+            HwCmd::StorageStart => asked(Request::StorageMode),
+            HwCmd::StorageEnd => asked(Request::StorageModeEnd),
+            _ => crate::hardware::run_option(std::path::Path::new("/"), &c),
+        };
+        match done {
+            Ok(()) => log::info!("hardware: {c:?} asked"),
+            Err(e) => log::warn!("hardware: {c:?}: {e}"),
+        }
+    }
+
+    /// The second screen, looked at about every 100 ms: its thread started when the mode is not Off and a second display is
+    /// found (sysfs, every few seconds, never before the first frame), stopped when either goes; its settings, look and data
+    /// handed to it, and, for the mirror, the main screen's frame just drawn.
+    fn second_pass(&mut self, display: &Display, ui: &mut Option<Ui>, drawn: bool) {
+        if self.primary.is_empty() {
+            self.primary = display.connector_name().to_string();
+        }
+        let now = Instant::now();
+        if self.second_at.is_some_and(|t| now.duration_since(t) < super::second::TICK) {
+            return;
+        }
+        self.second_at = Some(now);
+        let s = self.link.hub.get();
+        let want = s.screen.second.mode != oneauto_screen::second::SecondMode::Off;
+        if self.second.as_ref().is_some_and(|h| !h.running()) || !want {
+            self.second = None; // ended (an error, the monitor unplugged) or switched off
+        }
+        if want && self.second.is_none() && self.first_flip.is_some() && self.second_try.is_none_or(|t| now.duration_since(t) >= Duration::from_secs(5)) {
+            self.second_try = Some(now);
+            let outputs = oneauto_screen::second::outputs(std::path::Path::new("/sys/class/drm"));
+            if oneauto_screen::second::second_of(&outputs, &self.primary).is_some() {
+                match display.second_ctx().and_then(|ctx| super::second::Handle::spawn(ctx, Default::default())) {
+                    Ok(h) => self.second = Some(h),
+                    Err(e) => log::warn!("second screen: {e}"),
+                }
+            }
+        }
+        let Some(h) = &self.second else { return };
+        let mirror = s.screen.second.mode == oneauto_screen::second::SecondMode::Mirror;
+        let data = ui.as_ref().map(Ui::second_data);
+        let frame = (mirror && drawn).then(|| (display.ui_frame().to_vec(), display.size()));
+        h.update(|sh| {
+            sh.settings = s.screen.second.clone();
+            sh.night = s.night;
+            sh.core = s.core.clone();
+            sh.scheme = s.scheme.clone();
+            if let Some(d) = data {
+                sh.data = d;
+            }
+            if frame.is_some() {
+                sh.frame = frame;
+            }
+        });
     }
 
     /// b2-split: the layout the video is placed by: the setting's, or Full for now.
@@ -1089,6 +1166,7 @@ impl<D: VideoDecoder> Thread<D> {
                 };
                 let (stale, blank) = (self.ctl.ui_stale(), self.ctl.ui_blank());
                 let drawn = draw(&mut ui, display.ui_buffer(), stale, blank);
+                self.second_pass(&display, &mut ui, drawn);
                 if drawn && !stale {
                     self.ctl.ui_changed();
                 }
@@ -1309,6 +1387,11 @@ impl<D: VideoDecoder> Thread<D> {
             info.mesh = u.mesh_detected();
             info.sun = self.sun_today();
             info.hdmi = self.link.diag.power.hdmi();
+            let mut hw = crate::hardware::read(std::path::Path::new("/"), self.hw.as_ref());
+            hw.primary.clone_from(&self.primary);
+            hw.second_running = self.second.as_ref().is_some_and(|h| h.running());
+            self.hw = Some(hw.clone());
+            info.hw = hw;
             // f-radio: the radio's health readout and simulator, on the RTL-SDR's panel.
             let radio = self.link.vehicle.radio();
             (info.radio_sim, info.radio_noise) = (radio.settings().sim, radio.view().noise);
@@ -1897,6 +1980,7 @@ impl<D: VideoDecoder> Thread<D> {
                 Action::Update(b) => self.link.update.press(b),
                 Action::Camera(on) => self.cam.manual(on),
                 Action::StayOn => self.link.diag.power.stay_on(),
+                Action::Hw(c) => self.hardware(c),
                 Action::ConfirmClock => self.link.diag.power.confirm_clock(),
                 Action::ModeTrial(keep) => self.end_trial(keep),
                 Action::SupportBundle => self.support_bundle(),

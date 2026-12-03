@@ -40,12 +40,13 @@ import { RadioPage, RadioData } from "radio.slint";
 import { ToolsPage, ToolsData } from "radio_tools.slint";
 import { EmergencyPage, EmergencyData } from "emergency.slint";
 import { UpdatePage } from "update.slint";
+import { SecondApp } from "second.slint";
 import { CameraPage, GuideMark } from "camera.slint";
 import { TouchCalPage, ModeTrialPanel } from "screen.slint";
 // f-maps: the Map page and its data.
 import { MapPage, MapData, MapMark } from "map.slint";
 
-export { Screen, PageKind, ButtonId, SettingRow, SettingOpt, SettingTile, Gauge, AppTile, HomeCard, StatusSlot, PairedPhone, NavLane, DspSlider, DspChoice, DspCol, RecentRow, MediaRow, MediaTile, KeyCap, Theme, Icons, Live, DriveData, DriveTile, TyreCell, DriveFig, SensorRow, MapData, MapMark, RadioData, ToolsData, EmergencyData }
+export { SecondApp, Screen, PageKind, ButtonId, SettingRow, SettingOpt, SettingTile, Gauge, AppTile, HomeCard, StatusSlot, PairedPhone, NavLane, DspSlider, DspChoice, DspCol, RecentRow, MediaRow, MediaTile, KeyCap, Theme, Icons, Live, DriveData, DriveTile, TyreCell, DriveFig, SensorRow, MapData, MapMark, RadioData, ToolsData, EmergencyData }
 
 export component App inherits Window {
     in property <Screen> screen: Screen.splash;
