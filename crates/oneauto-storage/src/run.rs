@@ -26,6 +26,11 @@ pub trait Sys {
     fn mount(&self, dev: &Path, at: &Path, fstype: &str, data: &str) -> io::Result<()>;
     /// umount2(MNT_DETACH), then rmdir.
     fn umount_detach(&self, at: &Path) -> io::Result<()>;
+    /// The dashcam's drive: the same flags as `mount` less MS_RDONLY, then `DASHCAM_DIR` made on it, owned by oneauto.
+    /// Nothing but this one drive is ever mounted writable; an implementation without it refuses.
+    fn mount_rw(&self, _dev: &Path, _at: &Path, _fstype: &str, _data: &str) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     /// /run/oneauto-late/storage/<dev>, written or removed.
     fn note(&self, dev: &str, text: Option<&str>);
     /// /dev/kmsg, as "oneauto-storage: <line> <uptime>s".
@@ -255,6 +260,17 @@ fn add(sys: &dyn Sys, dev: &str, disk: bool) -> Result<(), String> {
         sys.log(&format!("{dev}: {}, which {USB_FILESYSTEMS} leaves out: not mounted", fs.name()));
         return Ok(());
     }
+    // The dashcam's drive (label OneAutoCam, FAT or ext4): read-write at its own place, if no other is there already.
+    if let Some((fstype, data)) = dashcam_options(fs).filter(|_| label_is(&head, fs, DASHCAM_LABEL) && usb_allowed(fs, &conf)) {
+        if mounts(&text).any(|(_, t)| t == DASHCAM_MOUNT) {
+            sys.log(&format!("{dev}: a dashcam drive is already mounted: this one is not"));
+        } else {
+            sys.mount_rw(&node, Path::new(DASHCAM_MOUNT), fstype, &data).map_err(|e| format!("mounting {dev} at {DASHCAM_MOUNT}: {e}"))?;
+            sys.note(dev, None);
+            sys.log(&format!("mounted {dev} at {DASHCAM_MOUNT} ({fstype}, read-write: the dashcam's drive)"));
+            return Ok(());
+        }
+    }
     let mut at = mount_point(id.as_deref(), dev);
     if mounts(&text).any(|(_, t)| t == at) {
         at = mount_point(None, dev);
@@ -267,8 +283,10 @@ fn detach(sys: &dyn Sys, dev: &str, disk: bool) {
     let text = sys.mounts();
     let ours = format!("{MEDIA}/usb-");
     for (src, at) in mounts(&text) {
+        // The dashcam's drive too (its mount point is not under usb-*).
+        let ours = if at == DASHCAM_MOUNT { DASHCAM_MOUNT } else { ours.as_str() };
         let Some(rest) = src.strip_prefix("/dev/").and_then(|s| s.strip_prefix(dev)) else { continue };
-        if (rest.is_empty() || disk && rest.bytes().all(|c| c.is_ascii_digit())) && at.starts_with(&ours) {
+        if (rest.is_empty() || disk && rest.bytes().all(|c| c.is_ascii_digit())) && at.starts_with(ours) {
             match sys.umount_detach(Path::new(at)) {
                 Ok(()) => sys.log(&format!("unmounted {at} ({dev} removed)")),
                 Err(e) => sys.log(&format!("unmounting {at}: {e}")),

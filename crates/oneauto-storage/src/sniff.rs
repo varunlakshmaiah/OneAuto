@@ -86,6 +86,23 @@ pub fn sniff(head: &[u8]) -> (Fs, Option<String>) {
     (Fs::Unknown, None)
 }
 
+/// Whether the volume's label is `want`, ignoring case and the padding. Only a yes or no leaves this function: a label
+/// is a drive's own text and never reaches a path or a log. FAT keeps it in the boot sector, ext4 in the superblock;
+/// the other filesystems say no (exFAT's label is a directory entry far from the head, and is not read).
+pub fn label_is(head: &[u8], fs: Fs, want: &str) -> bool {
+    let field = match fs {
+        Fs::Vfat => fat(head).and_then(|_| head.get(if le16(head, 22) == Some(0) { 71..82 } else { 43..54 })),
+        Fs::Ext4 => head.get(1144..1160),
+        _ => None,
+    };
+    field.is_some_and(|f| {
+        let end = f.iter().position(|&c| c == 0).unwrap_or(f.len());
+        let text = &f[..end];
+        let text = &text[..text.iter().rposition(|&c| c != b' ').map_or(0, |i| i + 1)];
+        text.eq_ignore_ascii_case(want.as_bytes())
+    })
+}
+
 /// FAT12/16/32: a boot sector with a sane BPB and its type word (an MBR has neither).
 fn fat(b: &[u8]) -> Option<(Fs, Option<String>)> {
     let bps = le16(b, 11)?;

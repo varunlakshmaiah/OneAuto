@@ -182,6 +182,27 @@ impl Sys for RealSys {
         })
     }
 
+    fn mount_rw(&self, dev: &Path, at: &Path, fstype: &str, data: &str) -> io::Result<()> {
+        make_dir(Path::new(MEDIA))?;
+        make_dir(at)?;
+        let data = std::ffi::CString::new(data).map_err(io::Error::other)?;
+        rustix::mount::mount(dev, at, fstype, MOUNT_FLAGS.difference(MountFlags::RDONLY), data.as_c_str()).map_err(|e| {
+            let _ = fs::remove_dir(at);
+            io::Error::from(e)
+        })?;
+        // The clips' folder, owned by oneauto, whatever the drive's own owners are (FAT's are the mount's). A folder
+        // that is already there but is a link or a file is left alone: the dashcam then finds no folder and says so.
+        let dir = at.join(crate::policy::DASHCAM_DIR);
+        match fs::symlink_metadata(&dir) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => DirBuilder::new().mode(0o770).create(&dir)?,
+            Err(e) => return Err(e),
+            Ok(m) if !m.is_dir() => return Ok(()),
+            Ok(_) => {}
+        }
+        std::os::unix::fs::lchown(&dir, Some(crate::policy::ONEAUTO_UID), Some(crate::policy::ONEAUTO_GID))?;
+        fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o770))
+    }
+
     fn umount_detach(&self, at: &Path) -> io::Result<()> {
         rustix::mount::unmount(at, UnmountFlags::DETACH)?;
         fs::remove_dir(at)

@@ -177,6 +177,11 @@ impl Sys for Fake {
         self.mounted.borrow_mut().push((dev.display().to_string(), at.display().to_string()));
         Ok(())
     }
+    fn mount_rw(&self, dev: &Path, at: &Path, fstype: &str, data: &str) -> io::Result<()> {
+        self.call(format!("mount-rw {} {} {fstype} {data}", dev.display(), at.display()));
+        self.mounted.borrow_mut().push((dev.display().to_string(), at.display().to_string()));
+        Ok(())
+    }
     fn umount_detach(&self, at: &Path) -> io::Result<()> {
         self.call(format!("umount {}", at.display()));
         self.mounted.borrow_mut().retain(|(_, a)| Path::new(a) != at);
@@ -816,4 +821,53 @@ fn hotplug_random_env_never_panics() {
         }
         let _ = hotplug(&e, &f);
     }
+}
+
+// ---- the dashcam's drive ----
+
+/// A drive labelled OneAutoCam (FAT or ext4) is mounted read-write at its own place; any other label, exFAT with that
+/// label (not read), or a second such drive is mounted as every USB drive is, read-only.
+#[test]
+fn the_dashcam_drive_is_mounted_read_write_and_only_it() {
+    let v = volume("camvfat", 64, &["mkfs.vfat", "-F", "32", "-n", "ONEAUTOCAM", "-i", "1234ABCD"]);
+    let f = with_nodes(&[("sdb1", &v)]);
+    hotplug(&add("sdb1", "partition"), &f).unwrap();
+    assert_eq!(f.ops()[1], format!("mount-rw {} /run/media/dashcam vfat uid=1001,gid=1001,fmask=0117,dmask=0007,utf8,shortname=mixed,flush", v.0.display()));
+    assert!(f.logs().contains("read-write: the dashcam's drive"));
+    // ext4, with the journal replayed; the label's case does not matter.
+    let e = volume("camext4", 64, &["mke2fs", "-q", "-t", "ext4", "-L", "oneautocam", "-F"]);
+    let f = with_nodes(&[("sdb2", &e)]);
+    hotplug(&add("sdb2", "partition"), &f).unwrap();
+    assert_eq!(f.ops()[1], format!("mount-rw {} /run/media/dashcam ext4 commit=1,errors=remount-ro", e.0.display()));
+    // Another label, or an exFAT drive: read-only.
+    let o = volume("camother", 64, &["mkfs.vfat", "-F", "32", "-n", "ONEAUTOCAM2", "-i", "1234ABCD"]);
+    let f = with_nodes(&[("sdb3", &o)]);
+    hotplug(&add("sdb3", "partition"), &f).unwrap();
+    assert!(f.ops()[1].starts_with("mount ") && !f.ops()[1].contains("dashcam"), "{:?}", f.ops());
+    let x = volume("camexfat", 64, &["mkfs.exfat", "-L", "OneAutoCam"]);
+    let f = with_nodes(&[("sdb4", &x)]);
+    hotplug(&add("sdb4", "partition"), &f).unwrap();
+    assert!(f.ops()[1].starts_with("mount "), "exFAT is not offered for recording: {:?}", f.ops());
+    // A second one while the first is there.
+    let w = volume("camvfat2", 64, &["mkfs.vfat", "-F", "32", "-n", "ONEAUTOCAM", "-i", "5678ABCD"]);
+    let f = with_nodes(&[("sdb1", &v), ("sdc1", &w)]);
+    hotplug(&add("sdb1", "partition"), &f).unwrap();
+    hotplug(&add("sdc1", "partition"), &f).unwrap();
+    let ops = f.ops();
+    assert!(ops.iter().filter(|o| o.starts_with("mount-rw")).count() == 1 && ops.iter().any(|o| o.contains("/run/media/usb-5678-abcd")), "{ops:?}");
+    // The setting that leaves ext4 out leaves the dashcam's ext4 drive out too.
+    let f = Fake { usb_fs: Some("exfat vfat".into()), ..with_nodes(&[("sdb2", &e)]) };
+    hotplug(&add("sdb2", "partition"), &f).unwrap();
+    assert!(!f.ops().iter().any(|o| o.starts_with("mount")), "{:?}", f.ops());
+}
+
+#[test]
+fn unplugging_the_dashcam_drive_unmounts_it() {
+    let f = Fake::default();
+    for (d, a) in [("/dev/sdb1", "/run/media/dashcam"), ("/dev/sdc1", "/run/media/usb-aaaa-bbbb")] {
+        f.mounted.borrow_mut().push((d.into(), a.into()));
+    }
+    hotplug(&env(&[("ACTION", "remove"), ("MDEV", "sdb1"), ("DEVTYPE", "partition")]), &f).unwrap();
+    assert_eq!(f.ops(), ["umount /run/media/dashcam", "note sdb1 -"]);
+    assert_eq!(f.mounted.borrow().len(), 1);
 }

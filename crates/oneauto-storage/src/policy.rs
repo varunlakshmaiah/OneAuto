@@ -5,7 +5,7 @@ use crate::Fs;
 pub const MEDIA: &str = "/run/media";
 pub const INTERNAL: &str = "/run/media/internal";
 /// oneauto's fixed gid (users.table): the group that may read the media.
-const ONEAUTO_GID: u32 = 1001;
+pub const ONEAUTO_GID: u32 = 1001;
 /// g-mapproc: the map reader's fixed uid (users.table), the volumes' owner, so the restricted reader can open map
 /// files. The mounts are read-only (sys.rs), so owning the files lets it read and nothing else; oneauto reads as the
 /// group. ext4 keeps the drive's own modes.
@@ -24,6 +24,27 @@ pub fn mount_options(fs: Fs) -> Option<(&'static str, String)> {
         // No journal replay on someone else's disk; the drive's own file modes.
         Fs::Ext4 => Some(("ext4", "noload".into())),
         Fs::Hfsplus | Fs::Apfs | Fs::Unknown => None,
+    }
+}
+
+/// The dashcam's drive: the one USB drive mounted read-write, only when its label is this (FAT or ext4; the dashcam
+/// writes its clips there, docs/design/cameras.md). Mounted at a fixed place, not under usb-*, so the media scan and the
+/// map packs never see it.
+pub const DASHCAM_LABEL: &str = "OneAutoCam";
+pub const DASHCAM_MOUNT: &str = "/run/media/dashcam";
+/// The folder on it that holds the clips, made owned by oneauto.
+pub const DASHCAM_DIR: &str = "OneAutoCam";
+/// oneauto's fixed uid (users.table; its gid is `ONEAUTO_GID`).
+pub const ONEAUTO_UID: u32 = 1001;
+
+/// (fstype, data) for the dashcam's drive, read-write. FAT is owned by oneauto and flushed early (`flush`); ext4 replays
+/// its journal (a drive cut from power in a car needs it; the label says it is the owner's own) and commits every
+/// second. exFAT and NTFS have no journal worth the name here and are not offered.
+pub fn dashcam_options(fs: Fs) -> Option<(&'static str, String)> {
+    match fs {
+        Fs::Vfat => Some(("vfat", format!("uid={ONEAUTO_UID},gid={ONEAUTO_GID},fmask=0117,dmask=0007,utf8,shortname=mixed,flush"))),
+        Fs::Ext4 => Some(("ext4", "commit=1,errors=remount-ro".into())),
+        _ => None,
     }
 }
 
