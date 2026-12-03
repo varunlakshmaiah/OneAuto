@@ -667,6 +667,7 @@ pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
         ("Output and microphone", &[ButtonId::OutCard, ButtonId::MicCard, ButtonId::OutProfile]),
         ("Sound processing", &[ButtonId::Dsp, ButtonId::Equaliser, ButtonId::Speakers, ButtonId::Loudness]),
         ("Music sources", &[ButtonId::Sources]),
+        ("Phone calls", &[ButtonId::CallCleanup]),
     ]),
     (ButtonId::CatPhone, "Phone & Android Auto", &[
         ("Phones", &[ButtonId::PairPhone]),
@@ -723,7 +724,7 @@ fn unit_field(b: ButtonId) -> Option<usize> {
 const QUICK: [ButtonId; 5] = [ButtonId::Night, ButtonId::Wireless, ButtonId::NetSwitch, ButtonId::Dsp, ButtonId::Bench];
 
 /// The grace period's preset chips, in seconds.
-const GRACES: [u32; 5] = [30, 60, 120, 300, 900];
+const GRACES: [u32; 7] = [0, 30, 60, 120, 300, 900, 1800];
 
 /// Settings' controls (SettingRow.kind in types.slint).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -743,7 +744,7 @@ pub enum Ctl {
 /// for the grace period, a sheet for a longer list, the theme's pickers; else a link to its page or an action.
 pub fn kind(b: ButtonId) -> Ctl {
     match b {
-        ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile | ButtonId::HdmiOff => Ctl::Switch,
+        ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile | ButtonId::HdmiOff | ButtonId::CallCleanup => Ctl::Switch,
         ButtonId::Night | ButtonId::AfterUnplug | ButtonId::Shutdown | ButtonId::MeshShare | ButtonId::UnitPreset | ButtonId::Performance => Ctl::Segmented,
         b if unit_field(b).is_some() => Ctl::Sheet,
         ButtonId::Volume | ButtonId::VolStart | ButtonId::VolMax | ButtonId::BrightDay | ButtonId::BrightNight | ButtonId::Loudness | ButtonId::AlertCoolant | ButtonId::AlertBattery | ButtonId::AlertTyre => Ctl::Slider,
@@ -898,6 +899,7 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
         ButtonId::Wireless => SettingChange::Wireless(!s.wireless),
         ButtonId::Country => SettingChange::Country(next(&COUNTRIES, &s.wifi_country)),
         ButtonId::NetSwitch => SettingChange::WifiInternet(!s.wifi_internet),
+        ButtonId::CallCleanup => SettingChange::CallCleanup(!s.call_cleanup),
         ButtonId::Theme => SettingChange::Core(next(&crate::settings::CORES, &s.core)),
         ButtonId::Scheme => SettingChange::Scheme(next(&crate::settings::SCHEMES, &s.scheme)),
         ButtonId::MeshShare => SettingChange::MeshShare(next(&crate::settings::MESH_SHARE, &s.mesh_share)),
@@ -1018,6 +1020,7 @@ fn setting_row(v: &View, id: ButtonId) -> SettingRow {
             link("Network", if s.wifi_internet { &line } else { "Wi-Fi internet: off" })
         }
         ButtonId::NetSwitch => row(format!("Wi-Fi internet: {}", on(s.wifi_internet)), "", false),
+        ButtonId::CallCleanup => row(format!("Call clean-up: {}", on(s.call_cleanup)), "echo and noise removed from your voice on calls", false),
         ButtonId::Theme => row(format!("Layout: {}", theme::CORES[theme::index(&crate::settings::CORES, &s.core)].0), "the shape of every screen", false),
         ButtonId::Scheme => row(format!("Colours: {}", theme::SCHEMES[theme::index(&crate::settings::SCHEMES, &s.scheme)].name), "any colour scheme works with any layout", false),
         ButtonId::TouchCal => link("Touch calibration", "four crosses to touch, for a screen that misreads"),
@@ -1115,6 +1118,7 @@ fn control(v: &View, id: ButtonId) -> SettingRow {
     let (name, on) = match id {
         ButtonId::Wireless => ("Wireless Android Auto".into(), s.wireless),
         ButtonId::NetSwitch => ("Wi-Fi internet".into(), s.wifi_internet),
+        ButtonId::CallCleanup => ("Call clean-up".into(), s.call_cleanup),
         ButtonId::Dsp => (name, s.dsp.on && dsp_off(v).is_none()),
         ButtonId::Bench => (name, v.bench),
         ButtonId::DriveDemo => (name, s.drive.demo),
@@ -1313,15 +1317,20 @@ pub const CLEAR_GUARD: std::time::Duration = std::time::Duration::from_millis(50
 pub const CLEAR_WINDOW: std::time::Duration = std::time::Duration::from_secs(5);
 
 fn clear_codes(v: &mut View) -> Option<UiAction> {
+    clear_confirmed(v).then_some(UiAction::Vehicle(Command::ClearCodes))
+}
+
+/// The same two presses for Drag runs' Clear results. True on the confirming one.
+fn clear_confirmed(v: &mut View) -> bool {
     match v.clear_armed.map(|at| at.elapsed()) {
-        Some(e) if e < CLEAR_GUARD => None,
+        Some(e) if e < CLEAR_GUARD => false,
         Some(e) if e < CLEAR_WINDOW => {
             v.clear_armed = None;
-            Some(UiAction::Vehicle(Command::ClearCodes))
+            true
         }
         _ => {
             v.clear_armed = Some(std::time::Instant::now());
-            None
+            false
         }
     }
 }
@@ -1781,6 +1790,7 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
         ButtonId::DrivePrev | ButtonId::DriveNext => {
             let n = drive::VIEWS.len();
             v.drive_view = (v.drive_view + if b == ButtonId::DriveNext { 1 } else { n - 1 }) % n;
+            v.clear_armed = None;
             None
         }
         ButtonId::DriveSensors => {
@@ -1789,6 +1799,7 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
         }
         ButtonId::LapMark => Some(UiAction::Drive(DriveCmd::MarkLap)),
         ButtonId::DragArm => Some(UiAction::Drive(DriveCmd::DragArm)),
+        ButtonId::DragClear => clear_confirmed(v).then_some(UiAction::Drive(DriveCmd::DragClear)),
         ButtonId::AlertAck => Some(UiAction::Drive(DriveCmd::Ack)),
         ButtonId::TestAlert => Some(UiAction::Drive(DriveCmd::TestAlert)),
         ButtonId::ImuCal => Some(UiAction::Drive(DriveCmd::Calibrate)),
@@ -3509,6 +3520,10 @@ impl Ui {
         let (new, changed) = (take && !v.take_on, take != v.take_on);
         v.take_on = take;
         let (view, settings, units) = (v.drive_view, v.settings.drive.clone(), v.settings.units());
+        if v.clear_armed.is_some_and(|at| at.elapsed() >= CLEAR_WINDOW) {
+            v.clear_armed = None;
+            self.app.set_clear_armed(false);
+        }
         drop(v);
         drive::show(&self.app, d, &settings, units, view, alerts, now);
         if new && matches!(self.view.borrow().screen, Screen::Projection | Screen::Video) {
@@ -5143,6 +5158,7 @@ mod tests {
                     "Loudness: off | needs sound processing on | false".into(),
                 ],
                 vec!["Music sources | the card and USB drives | false | link".into()],
+                vec!["Call clean-up: on | echo and noise removed from your voice on calls | false".into()],
                 vec!["Pair phone | for wireless Android Auto | false | link".into()],
                 vec![format!("Wireless: on | {restart} | false"), "After unplugging: wait for Connect | the cable's phone, until you connect it | false".into()],
                 vec![format!("Video: auto | {reconnect} | false"), format!("DPI: 160 | {reconnect} | true"), "Android Auto layout: in the main UI | the phone fits it when it reconnects | false".into()],
@@ -5172,7 +5188,7 @@ mod tests {
             shown,
             ["Night mode: night", "Brightness by day: 100 %", "Brightness by night: 50 %", "Layout: Race", "Colours: Race", "Pinned app: Settings", "Display: 1280x720", "Touch calibration",
              "Units: Metric", "Speed: km/h", "Distance: km", "Temperature: °C", "Pressure: bar", "Fuel economy: L/100 km", "Altitude: m", "Coordinates: Decimal degrees", "Backlight: PWM on GPIO 18", "Turn the screen off with the ignition: off",
-             "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources",
+             "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources", "Call clean-up: on",
              "Pair phone", "Wireless: off", "After unplugging: reconnect wirelessly", "Video: 1080p", "DPI: 200", "Android Auto layout: strip",
              "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages",
              "Devices", "Sensors and tyres", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera",
@@ -5306,7 +5322,7 @@ mod tests {
         assert_eq!(pick(&v, ButtonId::Tier, 3), Some(SettingChange::Tier("1080p".into())));
         assert_eq!(pick(&v, ButtonId::DisplayMode, 2), Some(SettingChange::DisplayMode("1280x720".into())));
         assert_eq!(pick(&v, ButtonId::Night, 0), Some(SettingChange::NightMode("auto".into())));
-        assert_eq!(pick(&v, ButtonId::Grace, 2), Some(SettingChange::GraceStep(120 - 300)));
+        assert_eq!(pick(&v, ButtonId::Grace, 3), Some(SettingChange::GraceStep(120 - 300)));
         assert_eq!(pick(&v, ButtonId::Theme, 4), Some(SettingChange::Core("mosaic".into())));
         assert_eq!(pick(&v, ButtonId::Scheme, 10), Some(SettingChange::Scheme("daylight".into())));
         assert_eq!(pick(&v, ButtonId::Dpi, 0), Some(SettingChange::DpiStep(-40)));

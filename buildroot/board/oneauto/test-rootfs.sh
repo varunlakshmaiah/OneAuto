@@ -477,7 +477,7 @@ t=early_perms_match_mdev_conf # m4c I1: oneauto-dev-perms, on a stand-in /dev an
 perms=$ov/usr/sbin/oneauto-dev-perms
 [ -x "$perms" ] || fail "$perms missing or not executable"
 r=$tmp/perms; mkdir -p "$tmp/pbin" "$r"/dev/{dri,dma_heap,snd,input,bus/usb/001,bus/usb/002} "$r/sys/bus/usb/devices"
-for c in chgrp chmod; do printf '#!/bin/sh\necho "%s $*" >>"$LOG"\n' $c >"$tmp/pbin/$c"; chmod +x "$tmp/pbin/$c"; done
+for c in chgrp chmod; do printf '#!/bin/sh\nm=$1; shift; for f; do echo "%s $m $f" >>"$LOG"; done\n' $c >"$tmp/pbin/$c"; chmod +x "$tmp/pbin/$c"; done
 nodes='dri/card0 dri/card1 dri/renderD128 video10 video31 dma_heap/linux,cma dma_heap/system snd/controlC0 snd/pcmC0D0p
   snd/timer input/event0 input/event3 bus/usb/001/001 bus/usb/001/004 bus/usb/002/001 bus/usb/002/002 bus/usb/002/007'
 # Nodes OneAuto doesn't open: mdev.conf leaves them root's. S-M3: the firmware mailbox among them. S-M2: a USB stick.
@@ -503,8 +503,8 @@ usb 2-1 2 2 ef 18d1:2d01 ff:ff:00 ff:42:01; usb 2-2 2 3 00 0781:5583 08:06:50; u
 # The stand-in nodes are plain files (no mknod without root), so the copy run here takes any file for a node. It reads
 # oneauto-usbperm's policy from the root it is given.
 mkdir -p "$r/usr/sbin" && cp "$ov/usr/sbin/oneauto-usbperm" "$r/usr/sbin/"
-sed 's/\[ -c "\$1" \]/[ -e "$1" ]/' "$perms" >"$tmp/perms.sh"
-! cmp -s "$perms" "$tmp/perms.sh" || fail "oneauto-dev-perms no longer tests [ -c \"\$1\" ]"
+sed 's/\[ -c "\$f" \]/[ -e "$f" ]/' "$perms" >"$tmp/perms.sh"
+! cmp -s "$perms" "$tmp/perms.sh" || fail "oneauto-dev-perms no longer tests [ -c \"\$f\" ]"
 LOG=$tmp/perms.log PATH=$tmp/pbin:$PATH sh "$tmp/perms.sh" "$r" || fail "oneauto-dev-perms failed"
 # Each touched node: chgrp oneauto, then chmod 660 (never wider on the way), and exactly what mdev.conf gives it.
 touched=$(sed -n "s#^chgrp oneauto $r/dev/##p" "$tmp/perms.log")

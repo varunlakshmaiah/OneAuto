@@ -79,6 +79,8 @@ pub enum Change {
     TouchCal(Vec<f64>),
     /// The next choice: Off, By hours, By sun.
     NightByNext,
+    /// A chosen mode (Devices lists the three).
+    NightBy(NightBy),
     /// An hour step, wrapping (0 to 23).
     NightFromStep(i32),
     NightToStep(i32),
@@ -91,6 +93,7 @@ impl Settings {
         match c {
             Change::TouchCal(v) => self.touch_cal = if Cal::from_vec(&v).is_some() { v } else { Vec::new() },
             Change::NightByNext => self.night_by = self.night_by.next(),
+            Change::NightBy(by) => self.night_by = by,
             Change::NightFromStep(by) => self.night_from_h = hour(self.night_from_h, by),
             Change::NightToStep(by) => self.night_to_h = hour(self.night_to_h, by),
             Change::HdmiOffWithIgnition(on) => self.hdmi_off_with_ignition = on,
@@ -453,6 +456,8 @@ mod tests {
         let mut s = Settings::default();
         let seen: Vec<_> = (0..3).map(|_| { s.apply(Change::NightByNext); s.night_by }).collect();
         assert_eq!(seen, [NightBy::Hours, NightBy::Sun, NightBy::Off]);
+        s.apply(Change::NightBy(NightBy::Sun));
+        assert_eq!(s.night_by, NightBy::Sun);
     }
 
     #[test]

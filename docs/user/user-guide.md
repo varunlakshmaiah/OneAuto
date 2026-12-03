@@ -132,6 +132,9 @@ Settings › Sound.
 - **Sound processing** is OneAuto's own DSP, off by default; off keeps the output bit-perfect. On, the **Equaliser**
   (presets), **Speakers** (level, distance, high-pass, low-pass) and **Loudness** apply, and the output is no longer
   bit-perfect. With the External DSP profile these rows are dimmed and say why. Calls never go through the DSP.
+- **Phone calls › Call clean-up** (on by default): removes the speakers' echo and steady noise (road, fan) from your voice
+  during a Bluetooth call, with a short extra delay of about 10 ms. Switch it off if your voice sounds thin or choppy. Its
+  settings are a first guess made without a car; they need tuning with a real car and phone.
 - The sound follows the USB DAC: unplug it and the sound moves to the next output (HDMI) with a note at the top.
 
 Verified on hardware: DAC output, bit-perfect rates, DSP on and off yes; roles and the External DSP profile with the amplifier no.
@@ -151,7 +154,8 @@ the four tyres, the trip), **Touring**, **Engine** (only what this diesel report
   speed (OBD-II or CAN), else the GNSS's. A rolling start is not timed, a creep under 10 km/h re-arms it, and a lost or
   switched speed signal, a stop mid-run or a simulated speed (demo, simulated adapter) voids the run. Times show to
   0.01 s with the speed at the line; the last 50 runs are kept (the best times are never dropped) and the newest seven
-  are listed. They are on Internal storage and are not exported.
+  are listed. They are on Internal storage and are not exported. **Clear results** (under the list) forgets them all:
+  press it twice, as with Clear codes (the second press within five seconds clears; the button says "Press again to clear").
 - **What a tile shows:** a value that is current is bright. A value older than its own timeout is **dimmed** with its
   age (stale). A value never seen, or five timeouts old, is **absent**: its tile collapses or a substitute takes its
   place with the reason. An absent signal is never shown as zero.
@@ -188,9 +192,9 @@ and touch, CAN interfaces, Sensor bus nodes, Canbox (steering keys, doors), Mesh
   example `can1`), on the card's boot partition from a computer; the screen can't do it (`docs/design/sensor-bus.md`). A sensor
   node's values reach the Drive tiles only once you pick their channel on its row.
 - **Display and touch:** a panel's mode, and touch calibration (four crosses) if touches land in the wrong place.
-  **Night brightness** there is Off, By hours (night from one hour to another) or By sun (sunset to sunrise at the last position
+  **Night brightness** there is a list of three choices, Off, By hours (night from one hour to another) or By sun (sunset to sunrise at the last position
   the GPS gave, kept across restarts, with today's two times shown in your 12 or 24 hour clock). Without a position, or
-  where the sun does not set or rise that day, the hours are used. A file from before 0.15.0 with the old clock switch on
+  where the sun does not set or rise that day, the hours are used (with By sun they are labelled Fallback night from and Fallback day from). A file from before 0.15.0 with the old clock switch on
   becomes By hours.
 - **HDMI display control:** for an HDMI monitor that takes commands over its cable. Detect asks the monitor and says
   *Not supported*, *DDC/CI brightness*, *CEC power*, or both. Add it (it is never added by *Add all found*, because it
@@ -324,11 +328,11 @@ Software update. Tap a tile for its group: its sections down the left, one secti
 | Group | Sections and their controls |
 |---|---|
 | Display & Home | **Brightness & night**: Night mode (Auto, Day, Night), brightness by day and by night · **Theme**: layout and colour scheme (see Themes) · **Screen**: pinned app, display mode (asks "Keep this display mode?" for 10 s), touch calibration · **Units** and **More units**: see Units below · **Advanced**: backlight (software dim or PWM on GPIO 18) |
-| Sound | **Volume**: volume, the External DSP's start-up and highest volume · **Output and microphone**: output card, microphone card, External DSP profile · **Sound processing**: on or off, Equaliser, Speakers, Loudness · **Music sources** |
+| Sound | **Volume**: volume, the External DSP's start-up and highest volume · **Output and microphone**: output card, microphone card, External DSP profile · **Sound processing**: on or off, Equaliser, Speakers, Loudness · **Music sources** · **Phone calls**: call clean-up on or off |
 | Phone & Android Auto | **Phones**: Pair phone, and a card for each paired phone (Connect or Open, Music on or off, Forget) · **Wireless**: wireless Android Auto, after unplugging · **Android Auto display**: video quality, text size (DPI), layout |
 | Connections | **Wi-Fi internet**: on or off, Network, Wi-Fi country · **Hotspot**: when its password changes · **Mesh radio**: share my position, Messages |
 | Vehicle | **Devices and sensors**: Devices, sensors and tyres · **Controls** · **Drive displays**: demo drive, test alert · **Drive alerts**: coolant, battery and tyre levels · **Reverse camera** |
-| Power | **After the ignition**: grace period (0:30, 1:00, 2:00, 5:00 or 15:00), then power off or stay on dimmed (low voltage always powers off), bench mode (resets at boot) · **Restart or power off** |
+| Power | **After the ignition**: grace period, the delay from ignition off to shutdown (0:00, 0:30, 1:00, 2:00, 5:00, 15:00 or 30:00; see [ignition-wiring.md](ignition-wiring.md)), then power off or stay on dimmed (low voltage always powers off), bench mode (resets at boot) · **Restart or power off** |
 | System | **Software update** · **Date and time**: time zone, clock (12 or 24 hour), date order · **Performance**: off or dedicated core · **Diagnostics** · **About**: About, save a support bundle |
 
 The controls: a **switch** for on or off; **segments** for two or three choices; a **slider** with − and + for a number
