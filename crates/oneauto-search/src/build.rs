@@ -560,7 +560,7 @@ pub fn synthetic(n: usize, bbox: Bbox, out: &Path) -> Result<usize, String> {
         &[("amenity", "atm")],
         &[("shop", "supermarket")],
         &[("amenity", "cafe")],
-        &[("place", "suburb")],
+        &[("amenity", "bank")], // (places are few in real data; the locality search is quadratic in their density)
         &[("amenity", "pharmacy")],
         &[("tourism", "hotel")],
     ];
