@@ -438,6 +438,8 @@ grep -qx 'hdmi 1014 hdmi 1014 \* - - - OneAuto HDMI display helper' $board/users
 grep -q 'usr/sbin/oneauto-hdmi' tools/build-br-app.sh || fail "the HDMI display helper is not installed"
 grep -qx 'speech 1016 speech 1016 \* - - - OneAuto speech helper' $board/users.table || fail "no speech user"
 grep -q 'usr/sbin/oneauto-speechd' tools/build-br-app.sh || fail "the speech helper is not installed"
+grep -qx 'navd 1017 oneauto 1001 \* - - - OneAuto route and search helper' $board/users.table || fail "no navd user"
+grep -q 'usr/sbin/oneauto-navd' tools/build-br-app.sh || fail "the navigation helper is not installed"
 # 0.12: the CAN process's and the mesh messenger's users and binaries.
 grep -qx 'can 1005 can 1005 \* - - - OneAuto CAN process' $board/users.table || fail "no can user"
 grep -q 'usr/sbin/oneauto-can' tools/build-br-app.sh || fail "the CAN process is not installed"
@@ -1056,9 +1058,9 @@ t=power_bytes_and_ui_up_tokens # merge 3: the one list of what OneAuto may ask r
 pw=$ov/usr/sbin/oneauto-power
 bytes=$(sed -nE 's/^    ([a-z])\) .*/\1/p' "$pw" | sort | tr -d '\n')
 # 0.12: f-install's amplifier (a, m) and support bundle (b), f-vehnet's CAN (c), f-mesh's mesh (n: m was taken),
-# f-radio's radio (f) and RDS clock (t), the HDMI display helper (h), g-mapproc's map reader (y) and GPX copy (x), M5's Bluetooth decoder (u), the HDMI display helper (h), the speech helper (v):
+# f-radio's radio (f) and RDS clock (t), the HDMI display helper (h), g-mapproc's map reader (y) and GPX copy (x), M5's Bluetooth decoder (u), the HDMI display helper (h), the speech helper (v), the navigation helper (q):
 # each its own byte.
-[ "$bytes" = abcdefghkmnoprstuvwxy ] || fail "oneauto-power acts on '$bytes', not a b c d e f g h k m n o p r s t u v w x y"
+[ "$bytes" = abcdefghkmnopqrstuvwxy ] || fail "oneauto-power acts on '$bytes', not a b c d e f g h k m n o p q r s t u v w x y"
 asked=$(sed -n '/^fn byte(r: Request)/,/^}/p' crates/oneauto/src/power/mod.rs | sed -nE "s/.*=> b'([a-z])',.*/\1/p" | sort | tr -d '\n')
 [ "$asked" = "$bytes" ] || fail "OneAuto asks '$asked', oneauto-power takes '$bytes'"
 # ui-up: wireless=on|off, country=XX, hotspot=new (with a fresh passphrase), internet=on (N-1).
@@ -1068,4 +1070,4 @@ read_by() { grep -hoE "(wireless|country|hotspot|internet)=[*a-z]*\)" "$@" | sed
 [ "$(read_by $ov/usr/sbin/oneauto-modules)" = "internet=wireless=" ] || fail "oneauto-modules reads $(read_by $ov/usr/sbin/oneauto-modules)"
 [ "$(read_by $ov/usr/sbin/oneauto-wireless)" = "country=hotspot=wireless=" ] || fail "oneauto-wireless reads $(read_by $ov/usr/sbin/oneauto-wireless)"
 [ "$(read_by $ov/usr/sbin/oneauto-modules $ov/usr/sbin/oneauto-wireless)" = "$written" ] || fail "a ui-up word nobody reads, or read and never written"
-echo "ok $t: oneauto-power takes a b c d f g k m n o p r s t w x y, as OneAuto asks; ui-up says country hotspot internet wireless, each read by root"
+echo "ok $t: oneauto-power takes a b c d e f g h k m n o p q r s t u v w x y, as OneAuto asks; ui-up says country hotspot internet wireless, each read by root"

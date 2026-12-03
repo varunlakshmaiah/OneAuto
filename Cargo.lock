@@ -3580,6 +3580,7 @@ dependencies = [
  "oneauto-maps",
  "oneauto-mediad",
  "oneauto-mesh",
+ "oneauto-navd",
  "oneauto-net",
  "oneauto-obd",
  "oneauto-radio",
@@ -3668,6 +3669,8 @@ version = "0.18.0"
 dependencies = [
  "flate2",
  "oneauto-navtypes",
+ "oneauto-route",
+ "oneauto-search",
 ]
 
 [[package]]
@@ -3709,6 +3712,19 @@ version = "0.18.0"
 dependencies = [
  "libc",
  "oneauto-data",
+ "rustix 1.1.6",
+]
+
+[[package]]
+name = "oneauto-navd"
+version = "0.18.0"
+dependencies = [
+ "libc",
+ "oneauto-data",
+ "oneauto-maps",
+ "oneauto-navtypes",
+ "oneauto-route",
+ "oneauto-search",
  "rustix 1.1.6",
 ]
 

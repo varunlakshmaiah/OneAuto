@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Settings › Connections › Maps: the offline map packs found on Internal storage and the USB drives, one row each (its
+// name, then region, size, date and whether it can be used and why not), the Check files button and its progress or
+// result, free space, and the attribution the licence asks for. A tall page: no bottom bar; every target Theme.tap high.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId } from "types.slint";
+import { MediaRow } from "media.slint";
+import { Panel, Label, Btn } from "parts.slint";
+
+export component MapsPage inherits Rectangle {
+    // Each pack: its name (`text`) and its facts (`note`).
+    in property <[MediaRow]> rows;
+    // Free space and the attribution; the check's progress or result.
+    in property <string> note;
+    in property <string> check;
+    in property <ButtonId> focused;
+    callback clicked(ButtonId);
+    property <length> g: Theme.gap;
+    property <length> p: 16px * Theme.u;
+    property <length> top-h: Theme.tap;
+    property <length> back-w: max(Theme.tap * 1.5, root.width * 15%);
+    property <length> lw: (root.width - root.g) * 38%;
+    property <length> py: root.top-h + root.g;
+    property <length> ph: root.height - root.py;
+    Btn {
+        x: 0;
+        y: 0;
+        width: root.back-w;
+        height: root.top-h;
+        label: "Back";
+        icon: Icons.back;
+        focused: root.focused == ButtonId.back;
+        clicked => { root.clicked(ButtonId.back); }
+    }
+    Btn {
+        x: root.width - self.width;
+        y: 0;
+        width: max(root.width * 32%, 200px * Theme.u);
+        height: root.top-h;
+        label: "Check files";
+        focused: root.focused == ButtonId.check-maps;
+        clicked => { root.clicked(ButtonId.check-maps); }
+    }
+    Panel {
+        x: 0;
+        y: root.py;
+        width: root.lw;
+        height: root.ph;
+        Text {
+            x: root.p;
+            y: root.p;
+            width: parent.width - root.p * 2;
+            height: (parent.height - root.p * 2) * 55%;
+            text: root.check;
+            color: Theme.text;
+            font-size: Theme.t-s;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+        Text {
+            x: root.p;
+            y: root.p + (parent.height - root.p * 2) * 55%;
+            width: parent.width - root.p * 2;
+            height: (parent.height - root.p * 2) * 45%;
+            text: root.note;
+            color: Theme.faint;
+            font-size: Theme.t-xs;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: bottom;
+        }
+    }
+    packs := Panel {
+        x: root.lw + root.g;
+        y: root.py;
+        width: root.width - self.x;
+        height: root.ph;
+        property <length> rh: min(self.height / 4, (self.height - root.p * 1.2) / max(1, root.rows.length));
+        for row[i] in root.rows: Rectangle {
+            x: root.p;
+            y: root.p * 0.6 + i * packs.rh;
+            width: parent.width - root.p * 2;
+            height: packs.rh;
+            Text {
+                x: 0;
+                width: parent.width;
+                height: parent.height * 38%;
+                text: row.text;
+                color: Theme.text;
+                font-family: Theme.head-font;
+                font-weight: Theme.head-weight;
+                font-size: Theme.t-s;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Text {
+                x: 0;
+                y: parent.height * 38%;
+                width: parent.width;
+                height: parent.height * 62%;
+                text: row.note;
+                color: Theme.dim;
+                font-size: Theme.t-xs;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-alignment: top;
+            }
+        }
+        if root.rows.length == 0: Text {
+            width: parent.width - root.p * 2;
+            x: root.p;
+            text: "No map packs found. Copy a pack folder to the maps folder of Internal storage or a USB drive (see the offline maps guide).";
+            color: Theme.dim;
+            font-size: Theme.t-s;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}

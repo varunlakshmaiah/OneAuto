@@ -411,6 +411,7 @@ impl Controller {
             UiAction::OpenMessages => self.open(Screen::Messages),
             UiAction::OpenAudioPage => vec![Action::AudioPage],
             UiAction::OpenAbout => self.open(Screen::About),
+            UiAction::OpenMaps => self.open(Screen::Maps),
             UiAction::OpenNetwork => self.open(Screen::Network),
             UiAction::Net(c) => vec![Action::Net(c)],
             UiAction::OpenUpdate => self.open(Screen::SoftwareUpdate),

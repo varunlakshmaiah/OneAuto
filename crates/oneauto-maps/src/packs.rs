@@ -55,6 +55,8 @@ pub struct Pack {
     pub tiles: Option<PathBuf>,
     pub route: Option<PathBuf>,
     pub search: Option<PathBuf>,
+    /// The manifest's checksums of the tiles, route and search files, in that order (None: not given).
+    pub sha256: [Option<String>; 3],
     pub loose: bool,
     pub state: PackState,
 }
@@ -78,6 +80,7 @@ impl Pack {
             tiles: None,
             route: None,
             search: None,
+            sha256: [None, None, None],
             loose: false,
             state: PackState::Unusable(why.into()),
         }
@@ -265,7 +268,8 @@ pub fn parse_manifest(dir: &Path, text: &str) -> Result<Pack, String> {
     if min_zoom > max_zoom {
         return Err("tiles.minzoom is above maxzoom".into());
     }
-    let tiles = data_file(dir, t, "tiles")?;
+    let (tiles, tsum) = data_file(dir, t, "tiles")?;
+    let mut route_sum = None;
     let route = match j.get("route") {
         None => None,
         Some(r) => {
@@ -274,21 +278,43 @@ pub fn parse_manifest(dir: &Path, text: &str) -> Result<Pack, String> {
             {
                 return Err(format!("route.profile {p} is not supported (car)"));
             }
-            Some(data_file(dir, r, "route")?)
+            let (p, sum) = data_file(dir, r, "route")?;
+            route_sum = sum;
+            Some(p)
         }
     };
-    let search = j.get("search").map(|s| data_file(dir, s, "search")).transpose()?;
-    Ok(Pack { id, name, dir: dir.to_path_buf(), bbox: Some(bbox), created, attribution, kind, min_zoom, max_zoom, tiles: Some(tiles), route, search, loose: false, state: PackState::Usable })
+    let (search, search_sum) = match j.get("search").map(|s| data_file(dir, s, "search")).transpose()? {
+        Some((p, sum)) => (Some(p), sum),
+        None => (None, None),
+    };
+    Ok(Pack {
+        id,
+        name,
+        dir: dir.to_path_buf(),
+        bbox: Some(bbox),
+        created,
+        attribution,
+        kind,
+        min_zoom,
+        max_zoom,
+        tiles: Some(tiles),
+        route,
+        search,
+        sha256: [tsum, route_sum, search_sum],
+        loose: false,
+        state: PackState::Usable,
+    })
 }
 
 /// A section's `file`: a bare name in the pack's folder (no separator, no `..`, no dot name), a regular file (no link),
 /// not empty and not absurdly large; its `sha256`, when given, 64 hex digits.
-fn data_file(dir: &Path, sect: &Json, what: &str) -> Result<PathBuf, String> {
+fn data_file(dir: &Path, sect: &Json, what: &str) -> Result<(PathBuf, Option<String>), String> {
     let name = sect.str("file", 1, 64)?.ok_or_else(|| format!("{what} has no file"))?;
     if name.starts_with('.') || name.contains(['/', '\\', '\0']) {
         return Err(format!("{what}.file {name:?} is not a plain file name in the pack's folder"));
     }
-    if let Some(h) = sect.str("sha256", 0, 64)?
+    let sum = sect.str("sha256", 0, 64)?;
+    if let Some(h) = &sum
         && (h.len() != 64 || !h.bytes().all(|b| b.is_ascii_hexdigit()))
     {
         return Err(format!("{what}.sha256 is not 64 hex digits"));
@@ -301,7 +327,7 @@ fn data_file(dir: &Path, sect: &Json, what: &str) -> Result<PathBuf, String> {
     if m.len() == 0 || m.len() > FILE_MAX {
         return Err(format!("{what} file {name} has an impossible size"));
     }
-    Ok(p)
+    Ok((p, sum))
 }
 
 /// JSON as far as manifests need: bounded depth, strict syntax.

@@ -64,6 +64,7 @@ mod library;
 pub mod messages;
 // f-maps: the Map page.
 pub mod map;
+mod maps;
 pub mod network;
 pub mod camera;
 pub mod screen;
@@ -186,6 +187,8 @@ pub enum UiAction {
     OpenMessages,
     /// O-18: Settings › System › About.
     OpenAbout,
+    /// Settings › Connections › Maps.
+    OpenMaps,
     /// N-1: Settings › Phone and wireless › Network, and a command for the network helper (oneauto::net).
     OpenNetwork,
     Net(oneauto_net::proto::Cmd),
@@ -402,6 +405,8 @@ pub struct Ui {
     controls: Option<crate::input::controls::Controls>,
     /// f-mesh: the Messages page's model, made when the page is first opened (tier 3).
     msgs: Option<messages::Page>,
+    /// Settings › Connections › Maps: the packs and their check, made at the first visit (tier 3).
+    maps: Option<maps::Page>,
     /// f-maps: the Map page's touch events (MapData's callbacks), done after Slint dispatched them and each frame.
     map_in: Rc<RefCell<Vec<map::Ev>>>,
     /// f-mesh + f-maps: the mesh's nodes as the Map page's Mesh layer, given to the map at the first poll.
@@ -679,6 +684,7 @@ pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
         ("Wi-Fi internet", &[ButtonId::NetSwitch, ButtonId::Network, ButtonId::Country]),
         ("Hotspot", &[ButtonId::Hotspot]),
         ("Mesh radio", &[ButtonId::MeshShare, ButtonId::Messages]),
+        ("Offline maps", &[ButtonId::MapsPage]),
     ]),
     (ButtonId::CatVehicle, "Vehicle", &[
         ("Devices and sensors", &[ButtonId::Devices, ButtonId::DriveSensors]),
@@ -1043,6 +1049,7 @@ fn setting_row(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::Camera => link("Reverse camera", "its picture now; set it up under Devices"),
         ButtonId::MeshShare => row(format!("Share my position: {}", s.mesh_share), "with the mesh radio's other units", false),
         ButtonId::Messages => link("Messages", "the off-grid mesh messenger"),
+        ButtonId::MapsPage => link("Maps", "installed map packs, check their files"),
         ButtonId::SoftwareUpdate => link("Software update", v.update_notice.as_deref().unwrap_or("check for and install a new version")),
         ButtonId::SupportBundle => link("Save a support bundle", "logs and versions to the card, for a bug report"),
         ButtonId::BrightDay => row(format!("Brightness by day: {} %", s.brightness_day), "", true),
@@ -1839,6 +1846,7 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
         ButtonId::AudioOut => Some(UiAction::OpenAudioPage),
         ButtonId::Diagnostics => Some(UiAction::OpenDiagnostics),
         ButtonId::About => Some(UiAction::OpenAbout),
+        ButtonId::MapsPage => Some(UiAction::OpenMaps),
         ButtonId::Equaliser => Some(UiAction::OpenEqualiser),
         ButtonId::Speakers => Some(UiAction::OpenSpeakers),
         ButtonId::DeletePreset => {
@@ -2005,7 +2013,7 @@ fn back(v: &View) -> UiAction {
         (Screen::ConnectWired | Screen::ConnectWireless, _) => UiAction::OpenConnect,
         (Screen::Drive, _) => UiAction::OpenVehicle,
         (Screen::Settings | Screen::Diagnostics | Screen::Messages, _) => UiAction::OpenApps,
-        (Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::About | Screen::Network, _) => UiAction::OpenSettings,
+        (Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::About | Screen::Network | Screen::Maps, _) => UiAction::OpenSettings,
         // N-2: About's Check for update opens the Software update page; Back goes there again.
         (Screen::SoftwareUpdate, _) => UiAction::OpenAbout,
         (Screen::Camera, _) => UiAction::CloseCamera,
@@ -2333,6 +2341,7 @@ fn controls(v: &View, phone: bool) -> Vec<ButtonId> {
         Screen::Diagnostics | Screen::Controls | Screen::Camera | Screen::TouchCal => vec![ButtonId::Back],
         Screen::Devices => [Some(ButtonId::Back), (!devices::page(v.devices_mode, &v.devices_info, &v.settings, Instant::now()).2.is_empty()).then_some(ButtonId::DevAction)].into_iter().flatten().collect(),
         Screen::About => vec![ButtonId::Back, ButtonId::SupportBundle, ButtonId::SoftwareUpdate],
+        Screen::Maps => vec![ButtonId::Back, ButtonId::CheckMaps],
         Screen::Messages => [Some(ButtonId::Back), v.msg_action.then_some(ButtonId::DevAction)].into_iter().flatten().collect(),
         Screen::Radio => v.radio.controls(),
         Screen::RadioTools => v.radio.tools_controls(),
@@ -2421,7 +2430,7 @@ fn media_key(v: &View, i: usize) -> Option<UiAction> {
 pub fn page_kind(s: Screen) -> PageKind {
     match s {
         // b2-split: the projection inside the shell takes the bottom bar's height too (800x480 is short).
-        Screen::Apps | Screen::Settings | Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::Messages | Screen::About | Screen::Network | Screen::SoftwareUpdate | Screen::Projection => PageKind::Tall,
+        Screen::Apps | Screen::Settings | Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::Messages | Screen::About | Screen::Maps | Screen::Network | Screen::SoftwareUpdate | Screen::Projection => PageKind::Tall,
         Screen::Map => PageKind::Map,
         _ => PageKind::Normal,
     }
@@ -2661,7 +2670,7 @@ impl Ui {
         // art's loader starts at the first picture asked for (tier 3).
         let arts = Rc::new(RefCell::new(Arts::default()));
         let map_in = map::connect(&app);
-        Self { app, window, actions, view, taps, lib_rows: None, lib_made: None, held: Default::default(), arts, np_job: None, controls: None, msgs: None, full: true, map_in, mesh_layer: None }
+        Self { app, window, actions, view, taps, lib_rows: None, lib_made: None, held: Default::default(), arts, np_job: None, controls: None, msgs: None, maps: None, full: true, map_in, mesh_layer: None }
     }
 
     /// The display's 60 Hz sizes, which the settings page offers after "auto" (R46).
@@ -3215,6 +3224,9 @@ impl Ui {
         if changed && s == Screen::Devices {
             self.show_devices(); // devices: the rows at once; the display thread's Info follows
         }
+        if changed && s == Screen::Maps {
+            self.maps.get_or_insert_with(maps::Page::real).open();
+        }
         if changed && s == Screen::Messages {
             self.msgs.get_or_insert_with(|| msgs_page(messages::Page::new, &self.view.borrow().settings)).open(Instant::now()); // f-mesh: made at the first visit
             self.show_messages();
@@ -3578,10 +3590,30 @@ impl Ui {
         self.view.borrow_mut().map.set_fix(fix);
     }
 
+    /// Settings › Connections › Maps: each frame while the page shows, the packs and the check's progress.
+    pub fn maps_tick(&mut self) {
+        if self.view.borrow().screen != Screen::Maps {
+            return;
+        }
+        let Some(p) = self.maps.as_mut() else { return };
+        if p.poll() {
+            let rows: Vec<MediaRow> = p.rows().into_iter().map(|(a, b)| MediaRow { text: a.into(), note: b.into(), ..Default::default() }).collect();
+            self.app.set_maps_rows(ModelRc::new(VecModel::from(rows)));
+            self.app.set_maps_check(p.check_text().into());
+            self.app.set_maps_note(p.note().into());
+        }
+    }
+
+    /// The Maps page, for tests (its packs from a simulated helper).
+    pub fn set_maps(&mut self, p: maps::Page) {
+        self.maps = Some(p);
+    }
+
     /// f-maps: each frame while the Map page shows: its touch events, the tiles decoded since, the picture and overlay.
     pub fn map_tick(&mut self) {
         self.map_events();
         let v = &mut *self.view.borrow_mut();
+        v.map.night = v.settings.night;
         v.map.sync(&self.app, v.settings.drive.demo); // the demo drive's simulated aircraft, vessels and nodes too
     }
 
@@ -4053,6 +4085,11 @@ impl Ui {
                 };
                 drop(v);
                 self.show_devices();
+            }
+            ButtonId::CheckMaps => {
+                if let Some(p) = self.maps.as_mut() {
+                    p.check();
+                }
             }
             ButtonId::DevAction if self.view.borrow().screen == Screen::Messages => {
                 if let Some(p) = self.msgs.as_mut() {
@@ -5189,6 +5226,7 @@ mod tests {
                 vec!["Wi-Fi internet: off |  | false".into(), "Network | Wi-Fi internet: off | false | link".into(), "Wi-Fi country: IN | the hotspot's after restart | false".into()],
                 vec!["Hotspot password: new after Forget | paired phones get the new one by themselves | false".into()],
                 vec!["Share my position: off | with the mesh radio's other units | false".into(), "Messages | the off-grid mesh messenger | false | link".into()],
+                vec!["Maps | installed map packs, check their files | false | link".into()],
                 vec!["Devices | detect and add the OBD adapter, sensors, clock, inputs and knob | false | link".into(), "Sensors and tyres | IMU calibration, tyre sensors, each sensor's state | false | link".into()],
                 vec!["Controls | keys, remotes, knobs and the steering wheel's buttons | false | link".into()],
                 vec!["Demo drive: off | a synthetic drive in place of the car and the sensors | false".into(), "Test alert | the strip, the block and the takeover, once | false | link".into()],
@@ -5214,7 +5252,7 @@ mod tests {
              "Units: Metric", "Speed: km/h", "Distance: km", "Temperature: °C", "Pressure: bar", "Fuel economy: L/100 km", "Altitude: m", "Coordinates: Decimal degrees", "Backlight: PWM on GPIO 18", "Turn the screen off with the ignition: off",
              "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources", "Call clean-up: on", "Voice prompts: on", "Voice volume: 80 %",
              "Pair phone", "Wireless: off", "After unplugging: reconnect wirelessly", "Video: 1080p", "DPI: 200", "Android Auto layout: strip",
-             "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages",
+             "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages", "Maps",
              "Devices", "Sensors and tyres", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera",
              "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Restart", "Power off", "Power button: off", "Software update", "Time zone: UTC", "Clock: 24 hour", "Date: Day, month", "Performance: off", "Diagnostics", "About", "Save a support bundle"]
         );

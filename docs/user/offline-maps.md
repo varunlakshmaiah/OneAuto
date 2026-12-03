@@ -7,11 +7,11 @@ Navigation inside Android Auto stays the phone's. The offline map, place search 
 phone and no data.
 
 **Status:** the pack tool below is tried against Protomaps' live builds (a Bengaluru extract was fetched, built,
-verified and installed). Route and place data need the road-graph and place-index builders, which are not in the tool
-until `oneauto-route` and `oneauto-search` are merged (see "What the tool does today"). Nothing here has been run on
-a Pi or in a car, and the tool has been run on Linux only. The image side so far is the library that finds and checks
-packs (`oneauto-maps`, module `packs`); the Map page, routing and search are not yet wired to it, so steps 6 and the
-credit line below describe where this is going, not what a unit does today.
+verified and installed), and its road-graph and place-index builders are in it (tested on a small synthetic city, not
+yet on a real region's OpenStreetMap file). The unit's side (the Map page reading packs, the route and search helper,
+Settings > Connections > Maps) is written and tested in Docker and under QEMU-free unit tests only: **nothing here has
+been run on a Pi or in a car**, and the tool has been run on Linux only. The search and route screens come next; this
+version has the Map page, the pack list and the file check.
 
 ## What a pack is
 
@@ -114,13 +114,32 @@ The commands are the same on macOS, Linux and Windows. On Windows use PowerShell
 6. Put the drive in OneAuto (or restart with the card). The map lists what it found; a pack it can't use is named with
    the reason.
 
+## On the unit
+
+- **The Map page** draws every usable pack, the smallest region first, vector packs in the day or the night style
+  (it follows Night mode) and raster packs as they are. A loose `.pmtiles` file still works. While a pack is in use
+  the credit line from its manifest is shown on the map ("(C) OpenStreetMap contributors (ODbL)...").
+- **Settings > Connections > Offline maps > Maps** lists each pack found: name, size, area, date, the drive it is on,
+  whether it has routes and search, and **usable or why not** (a wrong version, a damaged manifest, a missing file).
+  Under it: the free space of the drives that hold packs, and the credit lines.
+- **Check files** reads every file of each usable pack and compares it with the checksum in its manifest, one pack
+  after the other, showing the file and the percent; the result names any file that is damaged or changed. It takes
+  about as long as copying the pack (a minute or two for a large pack on a USB drive), and the map keeps drawing from
+  its own helper meanwhile; route and search wait for it. Nothing is checked at boot.
+- Route and place search run in a separate restricted helper (`oneauto-navd`) that starts the first time they are
+  needed and has no network, no way to write a file and a memory limit. If it stops, it is started again; if it keeps
+  stopping on the same request (a damaged pack file) it is left alone for 30 seconds and the screen says so.
+- A route needs one pack that covers every point and has `route.oar`; the messages say which point no pack covers,
+  or that the pack has no road graph. A route can't cross from one pack to another: install a pack for the whole
+  trip.
+
 ## What the tool does today
 
 - `list-regions`, `fetch`, `build` (tiles), `verify`, `install` all work and are tested; `fetch` was run against the
   live Protomaps and Geofabrik servers (tiles: yes, a Bengaluru extract; the large OpenStreetMap download: not run).
-- `build` makes `route.oar` and `search.oas` only when the tool was compiled with its `with-route-search` feature,
-  which is off until the two builder crates are merged and wired in (`crates/oneauto-mappack/src/builders.rs`, the
-  steps are in `Cargo.toml`). Without it `build` says so and writes a tiles-only pack. It never writes a half pack.
+- `build` makes `route.oar` and `search.oas` when given `--pbf` (the tool's `with-route-search` feature, on by default;
+  built without it, or without `--pbf`, `build` says so and writes a tiles-only pack). It never writes a half pack.
+  Tested end to end on a hand-made city of a few streets; a real region's build time and memory are not measured.
 - States and union territories of India have no OpenStreetMap download of their own on Geofabrik, only six large zones;
   the tool uses the whole of India for them (about 2 GB, downloaded once). A region outside the table needs
   `--pbf-url`, or an extract ordered from BBBike (https://extract.bbbike.org, free, needs an email address and takes
