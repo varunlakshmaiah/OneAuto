@@ -412,6 +412,7 @@ impl Controller {
             UiAction::OpenAudioPage => vec![Action::AudioPage],
             UiAction::OpenAbout => self.open(Screen::About),
             UiAction::OpenMaps => self.open(Screen::Maps),
+            UiAction::OpenNavSearch => self.open(Screen::NavSearch),
             UiAction::OpenNetwork => self.open(Screen::Network),
             UiAction::Net(c) => vec![Action::Net(c)],
             UiAction::OpenUpdate => self.open(Screen::SoftwareUpdate),

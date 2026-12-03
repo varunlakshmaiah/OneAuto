@@ -65,6 +65,8 @@ pub mod messages;
 // f-maps: the Map page.
 pub mod map;
 mod maps;
+// Offline navigation: search, route preview and guidance (tier 3).
+pub mod navigate;
 pub mod network;
 pub mod camera;
 pub mod screen;
@@ -189,6 +191,8 @@ pub enum UiAction {
     OpenAbout,
     /// Settings › Connections › Maps.
     OpenMaps,
+    /// Offline navigation: the search page (the Map page's Navigate key).
+    OpenNavSearch,
     /// N-1: Settings › Phone and wireless › Network, and a command for the network helper (oneauto::net).
     OpenNetwork,
     Net(oneauto_net::proto::Cmd),
@@ -382,6 +386,13 @@ fn size_text(bytes: u64) -> String {
     }
 }
 
+/// The wall clock now in the settings' zone, for an arrival time (None until the clock is plausible: no wrong time).
+fn clock_now(s: &Settings) -> Option<navigate::Clock> {
+    let epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
+    let offset = crate::clock::zone(&s.time_zone).map_or(0, |z| crate::clock::offset(&z, epoch));
+    wall_clock(epoch, offset).map(|_| navigate::Clock { epoch, offset })
+}
+
 /// The UI. Slint objects are not `Send`, so create it on the thread that renders it.
 pub struct Ui {
     app: app::App,
@@ -514,6 +525,14 @@ struct View {
     drive_view: usize,
     /// f-maps: the Map page's state (tier 3: its files and tile thread opened when it first shows).
     map: map::Map,
+    /// Offline navigation: the guide (search, route, guidance), Android Auto's own turn card (it outranks the guide's),
+    /// what was last shown of them and the rows on the Search page.
+    guide: navigate::Guide,
+    nav_aa: NavView,
+    nav_own: bool,
+    nav_seen: Option<(u64, crate::units::Units, bool, Screen)>,
+    nav_phase: navigate::Phase,
+    nav_rows: usize,
     heard: Vec<String>,
     take_on: bool,
     cards: Vec<crate::audio::out::Card>,
@@ -650,6 +669,8 @@ enum Typing {
     MeshText,
     /// f-radio: a radio preset's name.
     RadioName,
+    /// Offline navigation: a place, an address or coordinates.
+    Place,
 }
 
 /// The longest text the keyboard takes.
@@ -1774,6 +1795,25 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
         ButtonId::ModeRevert => Some(UiAction::RevertMode),
         // f-maps: the Map app, and its page's keys.
         ButtonId::Map => Some(UiAction::OpenMap),
+        // Offline navigation: the Map page's Navigate key, the preview's Start and Cancel, guidance's End, the arrival's
+        // Done, the link to Maps, and a saved place's Go to.
+        ButtonId::NavGo => Some(UiAction::OpenNavSearch),
+        ButtonId::NavStart => {
+            v.guide.start(Instant::now());
+            None
+        }
+        ButtonId::NavCancel | ButtonId::NavStop | ButtonId::NavDone => {
+            v.guide.cancel();
+            None
+        }
+        ButtonId::NavMaps => Some(UiAction::OpenMaps),
+        ButtonId::NavHere => {
+            if let Some(p) = v.map.picked_place() {
+                v.guide.choose(navigate::Dest { name: p.name, pos: crate::nav::LatLon::new(p.lat, p.lon) });
+                v.map.sel = None;
+            }
+            None
+        }
         b if v.screen == Screen::Map && v.map.button(b) => None,
         // O-10: the Music app, like the rail's Media key, opens Media: the sources, Now Playing a tap away there.
         ButtonId::Music | ButtonId::Sources | ButtonId::RailMedia => Some(UiAction::OpenMedia),
@@ -2021,6 +2061,7 @@ fn back(v: &View) -> UiAction {
         (Screen::Radio, _) => UiAction::OpenMedia,
         (Screen::RadioTools, _) => UiAction::OpenRadio,
         (Screen::Emergency, _) => UiAction::OpenApps,
+        (Screen::NavSearch, _) => UiAction::OpenMap,
         _ => UiAction::Home,
     }
 }
@@ -2319,7 +2360,8 @@ fn controls(v: &View, phone: bool) -> Vec<ButtonId> {
         Screen::Vehicle if v.codes_open => vec![ButtonId::ReadCodes, ButtonId::ClearCodes, ButtonId::CodesBack],
         Screen::Vehicle => vec![ButtonId::Drive, ButtonId::Codes, ButtonId::Log, ButtonId::ResetTrip],
         Screen::Drive => drive::controls(v.drive_view),
-        Screen::Map => v.map.controls(),
+        Screen::Map => v.map.controls().into_iter().chain(v.guide.controls()).collect(),
+        Screen::NavSearch => [ButtonId::Back, ButtonId::Entry].into_iter().chain(CHIP_IDS).collect(),
         // w1-calls: Connect and Pair phone, the tab's own (paired rows and recents are rows, after these), then the
         // tabs; or the call card's while a call is dialled, rings or runs.
         Screen::Phone if on_call(v) && v.tones => [drive, ButtonId::PairPhone, ButtonId::CallKeypad].into_iter().chain(KEYS.map(|k| k.0)).chain([ButtonId::CallEnd]).collect(),
@@ -2387,6 +2429,9 @@ fn controls(v: &View, phone: bool) -> Vec<ButtonId> {
     }
 }
 
+/// Offline navigation: the Search page's category chips, in `navigate::CHIPS`' order.
+const CHIP_IDS: [ButtonId; 6] = [ButtonId::NavFuel, ButtonId::NavCharging, ButtonId::NavParking, ButtonId::NavFood, ButtonId::NavHospital, ButtonId::NavAtm];
+
 /// The rail's keys, top to bottom, then the bottom bar's on a page that has it.
 const RAIL: [ButtonId; 7] = [ButtonId::RailHome, ButtonId::RailAuto, ButtonId::RailMedia, ButtonId::RailPhone, ButtonId::RailPinned, ButtonId::RailApps, ButtonId::Voice];
 const BAR: [ButtonId; 4] = [ButtonId::VolDown, ButtonId::VolUp, ButtonId::DayNight, ButtonId::Mute];
@@ -2430,7 +2475,7 @@ fn media_key(v: &View, i: usize) -> Option<UiAction> {
 pub fn page_kind(s: Screen) -> PageKind {
     match s {
         // b2-split: the projection inside the shell takes the bottom bar's height too (800x480 is short).
-        Screen::Apps | Screen::Settings | Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::Messages | Screen::About | Screen::Maps | Screen::Network | Screen::SoftwareUpdate | Screen::Projection => PageKind::Tall,
+        Screen::Apps | Screen::Settings | Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::Messages | Screen::About | Screen::Maps | Screen::NavSearch | Screen::Network | Screen::SoftwareUpdate | Screen::Projection => PageKind::Tall,
         Screen::Map => PageKind::Map,
         _ => PageKind::Normal,
     }
@@ -2487,6 +2532,7 @@ fn line_rows(v: &View, app: &app::App) -> usize {
         Screen::Controls => v.controls_rows,
         Screen::Devices => v.devices_go.len(),
         Screen::Messages => v.msg_rows,
+        Screen::NavSearch => v.nav_rows,
         Screen::Network => network::rows(&v.net).len(),
         Screen::Radio => v.radio.rows().len(),
         Screen::Emergency => v.radio.emergency_rows().len(),
@@ -2726,6 +2772,7 @@ impl Ui {
             v.minute = None; // the clock again, in the new zone
         }
         (v.settings, v.bench) = (s.clone(), bench);
+        v.guide.apply(s); // the voice on or off, its level
         crate::units::set(s.units());
         self.app.global::<app::DriveData>().set_speed_unit(s.units().speed_unit().into());
         drop(v);
@@ -2878,25 +2925,10 @@ impl Ui {
     /// Draws nothing unless something shown changed.
     pub fn set_metadata(&mut self, nav: &NavUpdate, media: &MediaUpdate) {
         let (nav, aa) = (nav_view(nav), aa_media(media));
+        self.view.borrow_mut().nav_aa = nav;
+        self.show_nav();
         let mut v = self.view.borrow_mut();
         let live = self.app.global::<Live>();
-        if v.nav != nav {
-            live.set_nav_active(nav.active);
-            live.set_nav_icon(v.icons.get(nav.icon).cloned().unwrap_or_default());
-            live.set_nav_distance(nav.distance.as_str().into());
-            live.set_nav_road(nav.road.as_str().into());
-            live.set_nav_eta(nav.eta.as_str().into());
-            live.set_nav_destination(nav.destination.as_str().into());
-            let icon = |name: &str| v.icons.get(name).cloned().unwrap_or_default();
-            live.set_nav_then_icon(icon(nav.then_icon));
-            live.set_nav_then_road(nav.then_road.as_str().into());
-            live.set_nav_remaining(nav.remaining.as_str().into());
-            live.set_nav_rerouting(nav.rerouting);
-            live.set_nav_current(nav.current_road.as_str().into());
-            let lanes: Vec<app::NavLane> = nav.lanes.iter().map(|&(name, on)| app::NavLane { icon: icon(name), on }).collect();
-            live.set_nav_lanes(ModelRc::new(VecModel::from(lanes)));
-            v.nav = nav;
-        }
         if v.aa != aa {
             live.set_aa_playing(aa.playing);
             live.set_aa_app(aa.app.as_str().into());
@@ -2915,6 +2947,120 @@ impl Ui {
                 self.show_rows(); // O-11: Android Auto's tile
             }
         }
+    }
+
+    /// Home's turn card, the Map page's banner and the strip: Android Auto's guidance while the phone guides, else
+    /// OneAuto's own. Draws nothing unless what is shown changed.
+    fn show_nav(&mut self) {
+        let mut v = self.view.borrow_mut();
+        let (u, clock) = (crate::units::cur(), clock_now(&v.settings));
+        let own = if v.nav_aa.active { None } else { v.guide.view(u, clock) };
+        let (nav, is_own) = (own.clone().unwrap_or_else(|| v.nav_aa.clone()), own.is_some());
+        if v.nav == nav && v.nav_own == is_own {
+            return;
+        }
+        let live = self.app.global::<Live>();
+        live.set_nav_active(nav.active);
+        live.set_nav_own(is_own);
+        live.set_nav_icon(v.icons.get(nav.icon).cloned().unwrap_or_default());
+        live.set_nav_small_icon(v.icons.get(shell::small(nav.icon)).cloned().unwrap_or_default());
+        live.set_nav_distance(nav.distance.as_str().into());
+        live.set_nav_road(nav.road.as_str().into());
+        live.set_nav_eta(nav.eta.as_str().into());
+        live.set_nav_destination(nav.destination.as_str().into());
+        let icon = |name: &str| v.icons.get(name).cloned().unwrap_or_default();
+        live.set_nav_then_icon(icon(nav.then_icon));
+        live.set_nav_then_road(nav.then_road.as_str().into());
+        live.set_nav_remaining(nav.remaining.as_str().into());
+        live.set_nav_rerouting(nav.rerouting);
+        live.set_nav_current(nav.current_road.as_str().into());
+        let lanes: Vec<app::NavLane> = nav.lanes.iter().map(|&(name, on)| app::NavLane { icon: icon(name), on }).collect();
+        live.set_nav_lanes(ModelRc::new(VecModel::from(lanes)));
+        (v.nav, v.nav_own) = (nav, is_own);
+    }
+
+    /// Offline navigation: what the guide shows, made again only when it (or the units, the screen, Android Auto's
+    /// guidance) changed: the Map page's card and route, the turn card, the Search page's rows. A route that has just
+    /// arrived is fitted on the page; guidance that has just begun is followed.
+    fn nav_sync(&mut self) {
+        let mut v = self.view.borrow_mut();
+        let key = (v.guide.rev(), crate::units::cur(), v.nav_aa.active, v.screen);
+        if v.nav_seen == Some(key) {
+            return;
+        }
+        v.nav_seen = Some(key);
+        let (u, clock, aa) = (key.1, clock_now(&v.settings), key.2);
+        let phase = v.guide.phase();
+        // Android Auto guiding: nothing of ours on the map (its banner is the turn card).
+        let (mode, card) = (if aa { 0 } else { v.guide.mode() }, v.guide.card(u, clock));
+        let ov = if aa { navigate::Overlay::default() } else { v.guide.overlay() };
+        v.map.set_overlay(ov);
+        if v.nav_phase != phase && !aa {
+            match phase {
+                navigate::Phase::Preview if v.guide.route().is_some() => v.map.fit_route(),
+                navigate::Phase::Guiding => v.map.follow_car(),
+                _ => {}
+            }
+            v.nav_phase = phase;
+        }
+        let d = self.app.global::<app::MapData>();
+        d.set_nav_mode(mode);
+        d.set_nav_title(card.title.as_str().into());
+        d.set_nav_summary(card.summary.as_str().into());
+        d.set_nav_problem(card.problem.as_str().into());
+        d.set_nav_link(card.link);
+        d.set_nav_can_start(card.can_start);
+        if v.screen == Screen::NavSearch {
+            let rows: Vec<MediaRow> = v.guide.search.rows(v.guide.here(), u).into_iter().map(|r| MediaRow { text: r.text.into(), note: r.note.into(), ..Default::default() }).collect();
+            v.nav_rows = rows.len();
+            put_rows(self.app.get_nav_rows(), rows, |m| self.app.set_nav_rows(m));
+            self.app.set_nav_empty(v.guide.search.empty().into());
+            let chips: Vec<bool> = (0..navigate::CHIPS.len()).map(|i| v.guide.search.chip_on(i)).collect();
+            self.app.set_nav_chips(ModelRc::new(VecModel::from(chips)));
+            let typing = v.typing.is_some();
+            drop(v);
+            if !typing {
+                self.show_keyboard(); // the field shows the query
+            }
+        } else {
+            drop(v);
+        }
+        self.show_nav();
+    }
+
+    /// Row `i` of the Search page chosen: its route is asked for and the map shows the preview.
+    fn nav_row(&mut self, i: usize) {
+        let mut v = self.view.borrow_mut();
+        let (here, u) = (v.guide.here(), crate::units::cur());
+        let Some(row) = v.guide.search.rows(here, u).into_iter().nth(i) else { return };
+        v.guide.choose(row.dest);
+        let typing = v.typing.is_some();
+        drop(v);
+        if typing {
+            self.close_keyboard();
+        }
+        self.actions.borrow_mut().push(UiAction::OpenMap);
+        self.nav_sync();
+    }
+
+    /// Offline navigation, for the tests: the guide (its phase, route and search).
+    pub fn guide(&self) -> std::cell::Ref<'_, navigate::Guide> {
+        std::cell::Ref::map(self.view.borrow(), |v| &v.guide)
+    }
+
+    /// Offline navigation: the helper's client (tests and the demo: `Nav::demo()`; the image's is made at the first use).
+    pub fn set_nav(&mut self, nav: crate::nav::Nav) {
+        let mut v = self.view.borrow_mut();
+        v.guide.set_nav(nav);
+        v.nav_seen = None;
+    }
+
+    /// Offline navigation: what speaks the prompts (the app's `Voice`).
+    pub fn set_speaker(&mut self, s: Arc<dyn navigate::Speak>) {
+        let mut v = self.view.borrow_mut();
+        v.guide.set_speaker(s);
+        let settings = v.settings.clone();
+        v.guide.apply(&settings);
     }
 
     /// The bottom bar's audio source: the local player while it plays, else Android Auto's app while the phone
@@ -3231,8 +3377,15 @@ impl Ui {
             self.msgs.get_or_insert_with(|| msgs_page(messages::Page::new, &self.view.borrow().settings)).open(Instant::now()); // f-mesh: made at the first visit
             self.show_messages();
         }
+        if changed && s == Screen::NavSearch {
+            let mut v = self.view.borrow_mut();
+            let (saved, dir) = (v.map.places().clone(), v.map.data());
+            v.guide.search.open(saved, dir);
+            v.nav_seen = None;
+        }
         if changed && s == Screen::Map {
             let mut v = self.view.borrow_mut();
+            (v.nav_seen, v.nav_phase) = (None, navigate::Phase::Idle); // a route in view is fitted, or followed, again
             v.map.open(); // f-maps: the drives' map files looked for again
             // g-batch: the Mesh layer on: the radio's link starts with the map, so its nodes show without Messages first.
             if !v.map.hidden[2] {
@@ -3587,7 +3740,20 @@ impl Ui {
     /// The phone's make and model from the session (`Metadata`'s, empty until it says). Draws nothing unless it changed.
     /// f-maps: the position from the channel store, each Drive tick on any page (the map follows it).
     pub fn set_map_fix(&mut self, fix: Option<map::Fix>) {
-        self.view.borrow_mut().map.set_fix(fix);
+        self.set_map_fix_at(fix, Instant::now());
+    }
+
+    /// As `set_map_fix` at time `now`: the same fix feeds offline navigation (on any page, so a route keeps running
+    /// under Media); in the demo drive a route in guidance is driven along itself, and the map follows that.
+    pub fn set_map_fix_at(&mut self, fix: Option<map::Fix>, now: Instant) {
+        let mut v = self.view.borrow_mut();
+        // Android Auto guiding or a call: nothing is said (the phone's own prompts speak, or the call has the audio).
+        v.guide.quiet = v.nav_aa.active || on_call(&v) || ringing(&v);
+        let demo = v.settings.drive.demo;
+        let fix = v.guide.step(fix, demo, now).or(fix);
+        v.map.set_fix(fix);
+        drop(v);
+        self.nav_sync();
     }
 
     /// Settings › Connections › Maps: each frame while the page shows, the packs and the check's progress.
@@ -3976,6 +4142,8 @@ impl Ui {
             Some((Typing::NetName, k)) => (k.text(), "The network's name, exactly".to_string()),
             Some((Typing::MeshText, k)) => (k.text(), if self.msgs.as_ref().is_some_and(|p| p.compose == messages::NAME_TARGET) { "The radio's new name" } else { "Your message" }.to_string()),
             Some((Typing::RadioName, k)) => (k.text(), "The preset's name (empty: the station's own)".to_string()),
+            Some((Typing::Place, k)) => (k.text(), "Place, address or coordinates".to_string()),
+            None if v.screen == Screen::NavSearch => (v.guide.search.query.as_str(), "Place, address or coordinates".to_string()),
             None => (query, "Search".to_string()),
         };
         let secret = v.typing.as_ref().filter(|(t, _)| *t == Typing::Passphrase).map(|(_, k)| k.shown_text());
@@ -4004,6 +4172,10 @@ impl Ui {
             && let Some(Place::Search(q)) = v.lib.last_mut()
         {
             *q = text.clone();
+        }
+        // Offline navigation: the results follow each key.
+        if t == Typing::Place {
+            v.guide.query(&text);
         }
         drop(v);
         if done && matches!(t, Typing::Passphrase | Typing::NetName) {
@@ -4041,6 +4213,9 @@ impl Ui {
         if t == Typing::Search {
             self.show_rows();
         }
+        if t == Typing::Place {
+            self.nav_sync();
+        }
         if t == Typing::Passphrase {
             sync_view(&self.app, &self.view.borrow()); // the hint under the title, as it is typed
         }
@@ -4073,6 +4248,19 @@ impl Ui {
                 self.open_keyboard(Typing::Search, &query);
             }
             ButtonId::Save => self.open_keyboard(Typing::PlaylistName, ""),
+            // Offline navigation: the search field; a category chip runs its search (the keyboard goes away).
+            ButtonId::Entry if self.view.borrow().screen == Screen::NavSearch && !typing => {
+                let q = self.view.borrow().guide.search.query.clone();
+                self.open_keyboard(Typing::Place, &q);
+            }
+            b if CHIP_IDS.contains(&b) => {
+                if typing {
+                    self.close_keyboard();
+                }
+                let i = CHIP_IDS.iter().position(|&c| c == b).unwrap_or(0);
+                self.view.borrow_mut().guide.chip(i);
+                self.nav_sync();
+            }
             // devices: Back from the wizard or a panel to the list; the top button: Detect hardware, Add all found, Detect.
             ButtonId::Back if self.view.borrow().screen == Screen::Devices && self.view.borrow().devices_mode != devices::Mode::List => {
                 let mut v = self.view.borrow_mut();
@@ -4123,6 +4311,7 @@ impl Ui {
                 let a = press(&self.view, b);
                 self.actions.borrow_mut().extend(a);
                 sync_view(&self.app, &self.view.borrow());
+                self.nav_sync();
             }
         }
     }
@@ -4151,6 +4340,9 @@ impl Ui {
         }
         if screen == Screen::Network {
             return self.net_row(i);
+        }
+        if screen == Screen::NavSearch {
+            return self.nav_row(i);
         }
         if screen == Screen::Radio {
             let a = self.view.borrow_mut().radio.tap(i);

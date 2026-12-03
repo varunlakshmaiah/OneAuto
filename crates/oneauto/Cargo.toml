@@ -43,6 +43,9 @@ oneauto-maps = { path = "../oneauto-maps" }
 oneauto-speech = { path = "../oneauto-speech" }
 # Offline route and place search: the client of the navigation helper (tier 3: no thread, no helper before the first call).
 oneauto-navd = { path = "../oneauto-navd" }
+# Turn-by-turn guidance (a pure state machine) and the place index's coordinate parser, for the navigation screens.
+oneauto-guidance = { path = "../oneauto-guidance" }
+oneauto-search = { path = "../oneauto-search" }
 # The audio DSP (w2-dsp): tier 3, made only at the first audio with its setting on.
 oneauto-dsp = { path = "../oneauto-dsp" }
 # std: logging.rs installs its logger with set_boxed_logger.

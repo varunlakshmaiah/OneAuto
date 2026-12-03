@@ -10,6 +10,7 @@ import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { ButtonId } from "types.slint";
 import { Panel, Btn } from "parts.slint";
+import { GuideBanner, RouteCard } from "guide.slint";
 
 // A mark on the map, in the page's pixels: its kind (0 a saved place, 1 home, 2 an aircraft, 3 a vessel, 4 a mesh
 // node), its label, its glyph in a 28×28 box (turned to its heading), stale (faded), picked (ringed).
@@ -50,6 +51,16 @@ export global MapData {
     in property <string> sel-title;
     in property <string> sel-text;
     in property <bool> sel-place;
+    // Offline navigation (ui::navigate): 0 nothing, 1 finding a route, 2 the preview, 3 guiding (the banner), 4
+    // arrived; the route line as path commands in the page's pixels; the card's destination, its distance and time or
+    // why there is no route, whether Settings > Maps may help, and whether the route can start.
+    in property <int> nav-mode;
+    in property <string> route;
+    in property <string> nav-title;
+    in property <string> nav-summary;
+    in property <string> nav-problem;
+    in property <bool> nav-link;
+    in property <bool> nav-can-start;
     // The page's size, and a finger's press, moves and lift on the map, in the page's pixels.
     callback resized(length, length);
     callback pressed(length, length);
@@ -63,6 +74,11 @@ export component MapPage inherits Rectangle {
     property <length> g: Theme.gap;
     property <length> t: Theme.tap;
     property <length> strip-y: root.height - root.g - root.t;
+    // Guidance's banner takes the top; what is there otherwise moves under it.
+    property <length> btop: MapData.nav-mode == 3 ? banner.height + root.g : 0px;
+    property <bool> navigating: MapData.nav-mode != 0;
+    property <length> nx: root.t * 2.2 + root.g;
+    property <length> card-y: root.height - root.g - rcard.height;
     background: #0D1116;
     clip: true;
     init => {
@@ -110,13 +126,42 @@ export component MapPage inherits Rectangle {
         stroke: Theme.accent.transparentize(25%);
         stroke-width: 4px * Theme.u;
     }
+    // The route: the accent over a dark casing.
+    if MapData.route != "": Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.width / 1px;
+        viewbox-height: root.height / 1px;
+        clip: true;
+        commands: MapData.route;
+        stroke: #07090C;
+        stroke-width: 11px * Theme.u;
+        stroke-line-join: round;
+        stroke-line-cap: round;
+    }
+    if MapData.route != "": Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.width / 1px;
+        viewbox-height: root.height / 1px;
+        clip: true;
+        commands: MapData.route;
+        stroke: Theme.accent;
+        stroke-width: 7px * Theme.u;
+        stroke-line-join: round;
+        stroke-line-cap: round;
+    }
     for m in MapData.marks: Rectangle {
         x: m.x - self.width / 2;
         y: m.y - self.height / 2;
         width: 28px * Theme.u;
         height: 28px * Theme.u;
         opacity: m.faded ? 0.45 : 1;
-        property <color> tint: m.kind == 2 ? #7CC4FF : m.kind == 3 ? #2BD6C4 : m.kind == 4 ? #C58CFF : m.kind == 1 ? Theme.ok : Theme.accent;
+        property <color> tint: m.kind == 2 ? #7CC4FF : m.kind == 3 ? #2BD6C4 : m.kind == 4 ? #C58CFF : m.kind == 1 || m.kind == 5 ? Theme.ok : Theme.accent;
         if m.selected: Rectangle {
             x: -4px * Theme.u;
             y: -4px * Theme.u;
@@ -179,7 +224,7 @@ export component MapPage inherits Rectangle {
     // Top left: north-up or heading-up; the scale bar beside it.
     Btn {
         x: root.g;
-        y: root.g;
+        y: root.g + root.btop;
         width: root.t;
         height: root.t;
         icon: MapData.heading-up ? Icons.heading : Icons.north;
@@ -191,7 +236,7 @@ export component MapPage inherits Rectangle {
     }
     if MapData.scale-w > 0: Rectangle {
         x: root.g * 2 + root.t;
-        y: root.g;
+        y: root.g + root.btop;
         width: max(MapData.scale-w, scale.preferred-width) + 16px * Theme.u;
         height: root.t * 0.6;
         background: #000000a0;
@@ -218,7 +263,7 @@ export component MapPage inherits Rectangle {
     property <length> chip-w: root.t * 1.45;
     for name[i] in ["Aircraft", "Vessels", "Mesh", "Track"]: Btn {
         x: root.width - (root.chip-w + root.g) * (4 - i);
-        y: root.g;
+        y: root.g + root.btop;
         width: root.chip-w;
         height: root.t;
         label: name;
@@ -231,7 +276,7 @@ export component MapPage inherits Rectangle {
     }
     if MapData.note != "": Rectangle {
         x: root.g * 2 + root.t;
-        y: root.g * 2 + root.t;
+        y: root.g * 2 + root.t + root.btop;
         width: root.width - (root.g * 2 + root.t) * 2;
         height: 40px * Theme.u;
         background: #000000c0;
@@ -252,9 +297,9 @@ export component MapPage inherits Rectangle {
     // home and Delete).
     if MapData.sel: Panel {
         x: root.g;
-        y: root.g * 2 + root.t + (MapData.note != "" ? 40px * Theme.u + root.g : 0);
+        y: root.g * 2 + root.t + root.btop + (MapData.note != "" ? 40px * Theme.u + root.g : 0);
         // Narrower than half the page: the car, at its centre while followed, stays in sight.
-        width: min(300px * Theme.u, root.width / 2 - root.g * 3);
+        width: min(360px * Theme.u, root.width / 2 - root.g * 3);
         height: root.t * 3 + root.g * 2;
         small: true;
         fill: Theme.panel.transparentize(5%);
@@ -282,7 +327,7 @@ export component MapPage inherits Rectangle {
             wrap: word-wrap;
             vertical-alignment: top;
         }
-        property <length> bw: (self.width - root.g * 4) / 3;
+        property <length> bw: (self.width - root.g * 5) / 4;
         Btn {
             x: root.g;
             y: parent.height - root.t - root.g;
@@ -314,6 +359,18 @@ export component MapPage inherits Rectangle {
             focused: root.focused == ButtonId.map-delete;
             clicked => {
                 root.clicked(ButtonId.map-delete);
+            }
+        }
+        if MapData.sel-place && MapData.nav-mode == 0: Btn {
+            x: root.g * 4 + parent.bw * 3;
+            y: parent.height - root.t - root.g;
+            width: parent.bw;
+            height: root.t;
+            label: "Go to";
+            primary: true;
+            focused: root.focused == ButtonId.nav-here;
+            clicked => {
+                root.clicked(ButtonId.nav-here);
             }
         }
     }
@@ -358,7 +415,7 @@ export component MapPage inherits Rectangle {
     // The attribution, as the licence asks, just above the strip at the right.
     Rectangle {
         x: root.width - self.width - root.g;
-        y: root.strip-y - self.height - 4px;
+        y: (MapData.nav-mode == 1 || MapData.nav-mode == 2 || MapData.nav-mode == 4 ? root.card-y : root.strip-y) - self.height - 4px;
         width: min(root.width - root.g * 2, att.preferred-width + 12px);
         height: 20px * Theme.u;
         background: #000000a0;
@@ -374,8 +431,8 @@ export component MapPage inherits Rectangle {
         }
     }
 
-    // The strip: Move (the knob pans), then where the car is.
-    Panel {
+    // The strip: Navigate, Move (the knob pans), then where the car is. Not while a route is being made or followed.
+    if !root.navigating: Panel {
         x: root.g;
         y: root.strip-y;
         width: root.width - root.g * 2;
@@ -384,6 +441,19 @@ export component MapPage inherits Rectangle {
         fill: Theme.panel.transparentize(10%);
         Btn {
             x: 0;
+            y: 0;
+            width: root.t * 2.2;
+            height: root.t;
+            icon: Icons.search;
+            label: "Navigate";
+            primary: true;
+            focused: root.focused == ButtonId.nav-go;
+            clicked => {
+                root.clicked(ButtonId.nav-go);
+            }
+        }
+        Btn {
+            x: root.nx;
             y: 0;
             width: root.t;
             height: root.t;
@@ -395,7 +465,7 @@ export component MapPage inherits Rectangle {
             }
         }
         Btn {
-            x: root.t + root.g;
+            x: root.nx + root.t + root.g;
             y: 0;
             width: root.t;
             height: root.t;
@@ -406,7 +476,7 @@ export component MapPage inherits Rectangle {
             }
         }
         Btn {
-            x: (root.t + root.g) * 2;
+            x: root.nx + (root.t + root.g) * 2;
             y: 0;
             width: root.t * 1.6;
             height: root.t;
@@ -417,7 +487,7 @@ export component MapPage inherits Rectangle {
             }
         }
         Btn {
-            x: (root.t + root.g) * 2 + root.t * 1.6 + root.g;
+            x: root.nx + (root.t + root.g) * 2 + root.t * 1.6 + root.g;
             y: 0;
             width: root.t * 1.3;
             height: root.t;
@@ -428,7 +498,7 @@ export component MapPage inherits Rectangle {
             }
         }
         Text {
-            x: root.t * 4.9 + root.g * 5;
+            x: root.nx + root.t * 4.9 + root.g * 5;
             y: 4px;
             width: parent.width - self.x - root.g;
             height: parent.height * 0.5;
@@ -440,7 +510,7 @@ export component MapPage inherits Rectangle {
             vertical-alignment: center;
         }
         Text {
-            x: root.t * 4.9 + root.g * 5;
+            x: root.nx + root.t * 4.9 + root.g * 5;
             y: parent.height * 0.5;
             width: parent.width - self.x - root.g;
             height: parent.height * 0.45;
@@ -449,6 +519,35 @@ export component MapPage inherits Rectangle {
             font-size: Theme.t-s;
             overflow: elide;
             vertical-alignment: center;
+        }
+    }
+
+    // Guidance: the banner over the top of the map.
+    banner := GuideBanner {
+        x: root.g;
+        y: root.g;
+        width: root.width - root.g * 2;
+        visible: MapData.nav-mode == 3;
+        focus-id: root.focused;
+        clicked(b) => {
+            root.clicked(b);
+        }
+    }
+    // The route being found, the preview, the arrival: the card at the foot.
+    rcard := RouteCard {
+        x: root.g;
+        y: root.card-y;
+        width: root.width - root.g * 2;
+        visible: MapData.nav-mode == 1 || MapData.nav-mode == 2 || MapData.nav-mode == 4;
+        mode: MapData.nav-mode;
+        title: MapData.nav-title;
+        summary: MapData.nav-summary;
+        problem: MapData.nav-problem;
+        link: MapData.nav-link;
+        can-start: MapData.nav-can-start;
+        focus-id: root.focused;
+        clicked(b) => {
+            root.clicked(b);
         }
     }
 }

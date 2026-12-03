@@ -46,6 +46,9 @@ export global Live {
     // The research (G): rerouting (the phone recalculates), and the road you are on.
     in property <bool> nav-rerouting;
     in property <string> nav-current;
+    // Offline navigation: the turn's small icon (the strip's), and the data is OneAuto's own, not Android Auto's.
+    in property <image> nav-small-icon;
+    in property <bool> nav-own;
     // Home's Now Playing card, from Android Auto's media status when the local player is quiet.
     in property <bool> aa-playing;
     in property <string> aa-app;

@@ -77,6 +77,12 @@ impl Voice {
         self.speaker.say(p)
     }
 
+    /// "You have arrived" (the guidance's `Prompt::Arrived`), at once.
+    pub fn arrived(&self) -> Pushed {
+        let text = self.lang.now(oneauto_speech::navtypes::Turn::Arrive, None);
+        self.speaker.say(Prompt::of(phrases::Spoken { key: "arrived".into(), text, stage: phrases::Stage::Now }, self.tag))
+    }
+
     /// The route ended or was cancelled: nothing more is said.
     pub fn cancel(&self) {
         self.speaker.cancel();

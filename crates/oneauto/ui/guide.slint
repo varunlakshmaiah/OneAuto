@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Offline navigation's banners. Every one reads the same data (Live.nav-*, which Android Auto's guidance fills too, or
+// OneAuto's own when the phone is not guiding): the next turn's icon and distance, the street entered, "then ...", the
+// road now, what remains and when it ends, "recalculating". Each core lays it out in its own language: Main on a calm
+// panel, Race chamfered with capitals and its mono labels, Cockpit round with a ring round the arrow, Editorial as type
+// on hairlines with the figures very large, Mosaic as a solid accent tile. Race and Cockpit are the compact ones.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId } from "types.slint";
+import { Live } from "live.slint";
+import { Panel, Btn, Glyph } from "parts.slint";
+
+// The banner over the map while guiding. `stop` is the End key (the knob's, ButtonId.nav-stop).
+export component GuideBanner inherits Panel {
+    in property <ButtonId> focus-id;
+    callback clicked(ButtonId);
+    // The arrow is drawn at 64 px at 480 lines, shown pixel for pixel.
+    property <length> tile: 84px * Theme.u;
+    property <bool> compact: Theme.core == 1 || Theme.core == 2;
+    property <length> pad: root.compact ? 6px * Theme.u : 10px * Theme.u;
+    property <color> ink: Theme.core == 4 ? Theme.on-accent : Theme.text;
+    property <color> sub: Theme.core == 4 ? Theme.on-accent : Theme.dim;
+    property <length> stop-w: Theme.tap * 1.15;
+    property <length> col-x: root.pad + root.tile + 14px * Theme.u;
+    property <length> col-w: (root.width - root.col-x - root.stop-w - root.pad * 2) * 0.58;
+    height: root.tile + root.pad * 2;
+    fill: Theme.core == 4 ? Theme.accent : Theme.core == 3 ? Theme.ground.transparentize(6%) : Theme.panel.transparentize(4%);
+    border-width: Theme.core == 3 ? 1px : Theme.border;
+    border-color: Theme.core == 3 ? Theme.dim : Theme.line;
+
+    // The arrow's tile: the accent (inverted on Mosaic), a ring on Cockpit.
+    Rectangle {
+        x: root.pad;
+        y: root.pad;
+        width: root.tile;
+        height: root.tile;
+        border-radius: Theme.core == 2 ? root.tile / 2 : Theme.radius-s;
+        background: Theme.core == 4 ? Theme.on-accent : Theme.core == 3 ? transparent : Theme.core == 2 ? Theme.raised : Theme.accent;
+        border-width: Theme.core == 3 ? 2px : Theme.core == 2 ? Theme.focus-w : 0px;
+        border-color: Theme.accent;
+        Glyph {
+            x: 10px * Theme.u;
+            y: 10px * Theme.u;
+            width: 64px * Theme.u;
+            height: 64px * Theme.u;
+            source: Live.nav-icon;
+            tint: Theme.core == 4 ? Theme.accent : Theme.core == 3 || Theme.core == 2 ? Theme.accent : Theme.on-accent;
+        }
+    }
+    // Distance to the turn, the street entered, and the step after it.
+    Text {
+        x: root.col-x;
+        y: root.pad;
+        width: root.col-w;
+        height: root.tile * 0.5;
+        text: Live.nav-rerouting ? "..." : Live.nav-distance;
+        color: root.ink;
+        font-family: Theme.data-font;
+        font-weight: 700;
+        font-size: root.tile * (Theme.core == 3 ? 0.52 : Theme.race ? 0.5 : 0.42);
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.col-x;
+        y: root.pad + root.tile * 0.5;
+        width: root.col-w;
+        height: root.tile * 0.28;
+        text: Theme.race ? Live.nav-road.to-uppercase() : Live.nav-road;
+        color: Live.nav-rerouting ? (Theme.core == 4 ? Theme.on-accent : Theme.warn) : root.ink;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-m;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if Live.nav-then-road != "": Text {
+        x: root.col-x;
+        y: root.pad + root.tile * 0.78;
+        width: root.col-w;
+        height: root.tile * 0.22;
+        text: (Theme.race ? "THEN " : "then ") + Live.nav-then-road;
+        color: root.sub;
+        font-family: Theme.label-font;
+        font-size: Theme.t-s;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    // What remains, when it ends, and the road now.
+    property <length> rx: root.col-x + root.col-w + 12px * Theme.u;
+    property <length> rw: root.width - root.rx - root.stop-w - root.pad * 2;
+    Text {
+        x: root.rx;
+        y: root.pad;
+        width: root.rw;
+        height: root.tile * 0.4;
+        text: Live.nav-eta == "" ? Live.nav-remaining : "ETA " + Live.nav-eta;
+        color: root.ink;
+        font-family: Theme.data-font;
+        font-weight: 700;
+        font-size: Theme.t-l;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if Live.nav-eta != "": Text {
+        x: root.rx;
+        y: root.pad + root.tile * 0.4;
+        width: root.rw;
+        height: root.tile * 0.28;
+        text: Live.nav-remaining;
+        color: root.sub;
+        font-size: Theme.t-s;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.rx;
+        y: root.pad + root.tile * 0.68;
+        width: root.rw;
+        height: root.tile * 0.3;
+        text: Live.nav-current != "" ? "on " + Live.nav-current : Live.nav-destination != "" ? "to " + Live.nav-destination : "";
+        color: root.sub;
+        font-size: Theme.t-s;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Btn {
+        x: root.width - root.stop-w - root.pad;
+        y: (root.height - self.height) / 2;
+        width: root.stop-w;
+        height: Theme.tap;
+        label: "End";
+        focused: root.focus-id == ButtonId.nav-stop;
+        clicked => { root.clicked(ButtonId.nav-stop); }
+    }
+}
+
+// The card at the foot of the map: the route being found, the route preview (Start, Cancel), why there is none, or the
+// arrival (Done). `mode` is MapData.nav-mode: 1 asking, 2 preview, 4 arrived.
+export component RouteCard inherits Panel {
+    in property <int> mode;
+    in property <string> title;
+    in property <string> summary;
+    in property <string> problem;
+    in property <bool> link;
+    in property <bool> can-start;
+    in property <ButtonId> focus-id;
+    callback clicked(ButtonId);
+    property <length> g: Theme.gap;
+    property <length> t: Theme.tap;
+    property <color> ink: Theme.core == 4 ? Theme.on-accent : Theme.text;
+    height: root.t * 2.3 + root.g * 2;
+    fill: Theme.core == 4 ? Theme.accent : Theme.panel.transparentize(4%);
+    Text {
+        x: root.g * 2;
+        y: root.g;
+        width: root.width - root.g * 4;
+        height: root.t * 0.55;
+        text: root.mode == 4 ? "You have arrived" : root.title;
+        color: root.ink;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-xl;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.g * 2;
+        y: root.g + root.t * 0.55;
+        width: root.width - root.g * 4;
+        height: root.t * 0.8;
+        text: root.mode == 4 ? root.title : root.problem != "" ? root.problem : root.summary;
+        color: root.problem != "" ? (Theme.core == 4 ? Theme.on-accent : Theme.warn) : root.mode == 4 ? Theme.dim : root.ink;
+        font-family: root.problem != "" ? "" : Theme.data-font;
+        font-weight: root.problem != "" ? 400 : 700;
+        font-size: root.problem != "" ? Theme.t-m : Theme.t-l;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+    property <length> by: root.height - root.t - root.g;
+    if root.mode == 2 && root.can-start: Btn {
+        x: root.g;
+        y: root.by;
+        width: root.t * 2.6;
+        height: root.t;
+        label: "Start";
+        primary: true;
+        focused: root.focus-id == ButtonId.nav-start;
+        clicked => { root.clicked(ButtonId.nav-start); }
+    }
+    if root.mode == 1 || root.mode == 2: Btn {
+        x: root.g * 2 + (root.mode == 2 && root.can-start ? root.t * 2.6 : 0px);
+        y: root.by;
+        width: root.t * 2;
+        height: root.t;
+        label: "Cancel";
+        focused: root.focus-id == ButtonId.nav-cancel;
+        clicked => { root.clicked(ButtonId.nav-cancel); }
+    }
+    if root.mode == 2 && root.link: Btn {
+        x: root.g * 3 + (root.can-start ? root.t * 2.6 : 0px) + root.t * 2;
+        y: root.by;
+        width: root.t * 3.4;
+        height: root.t;
+        label: "Maps settings";
+        focused: root.focus-id == ButtonId.nav-maps;
+        clicked => { root.clicked(ButtonId.nav-maps); }
+    }
+    if root.mode == 4: Btn {
+        x: root.g;
+        y: root.by;
+        width: root.t * 2.6;
+        height: root.t;
+        label: "Done";
+        primary: true;
+        focused: root.focus-id == ButtonId.nav-done;
+        clicked => { root.clicked(ButtonId.nav-done); }
+    }
+}
+
+// The strip over the status bar's row on the shell's other pages while OneAuto guides: the next turn, its street and
+// what remains; a tap opens the map. Where the alert strip goes (drive.slint), and below it.
+export component NavStrip inherits Panel {
+    callback clicked;
+    small: true;
+    fill: Theme.core == 4 ? Theme.accent : Theme.raised;
+    property <color> ink: Theme.core == 4 ? Theme.on-accent : Theme.text;
+    Glyph {
+        x: 10px * Theme.u;
+        y: (root.height - self.height) / 2;
+        width: 24px * Theme.u;
+        height: self.width;
+        source: Live.nav-small-icon;
+        tint: Theme.core == 4 ? Theme.on-accent : Theme.accent;
+    }
+    Text {
+        x: 44px * Theme.u;
+        width: root.width * 0.2;
+        height: root.height;
+        text: Live.nav-rerouting ? "..." : Live.nav-distance;
+        color: root.ink;
+        font-family: Theme.data-font;
+        font-weight: 700;
+        font-size: Theme.t-l;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 44px * Theme.u + root.width * 0.2 + 8px * Theme.u;
+        width: root.width * 0.52;
+        height: root.height;
+        text: Theme.race ? Live.nav-road.to-uppercase() : Live.nav-road;
+        color: root.ink;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-m;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.width * 0.74;
+        width: root.width * 0.26 - 10px * Theme.u;
+        height: root.height;
+        text: Live.nav-remaining;
+        color: Theme.core == 4 ? Theme.on-accent : Theme.dim;
+        font-size: Theme.t-s;
+        horizontal-alignment: right;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
