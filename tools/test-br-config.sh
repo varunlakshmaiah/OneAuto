@@ -117,7 +117,7 @@ echo "ok $t"
 t=dev_usb_gadget # the USB-C port as a network link to a Mac, dev only, nothing of it before ui-up
 # Car: no gadget support, the OTG controller built in but off in the DT (no dtoverlay=dwc2).
 has "$frag" '# CONFIG_USB_GADGET is not set' CONFIG_USB_DWC2=y
-! grep -q dwc2 $board/config.txt || fail "the car's config.txt turns the USB-C port on"
+! grep -v '^#' $board/config.txt | grep -q dwc2 || fail "the car's config.txt turns the USB-C port on"
 # Dev: the controller (peripheral only) and NCM are modules, in modules.dev, which no car list names.
 has "$tmp/kdev" CONFIG_USB_GADGET=y CONFIG_USB_DWC2=m CONFIG_USB_DWC2_PERIPHERAL=y CONFIG_USB_CONFIGFS=m CONFIG_USB_CONFIGFS_NCM=y
 [ "$(grep -v '^#' $board/modules.dev | tr '\n' ' ')" = '!dwc2 !libcomposite !u_ether !usb_f_ncm ' ] || fail "modules.dev: $(cat $board/modules.dev)"

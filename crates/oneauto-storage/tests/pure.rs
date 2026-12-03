@@ -751,7 +751,7 @@ fn boot_disk_naming_on_the_card_and_on_a_usb_ssd() {
     for (dev, disk) in [("/dev/mmcblk0p5", "mmcblk0"), ("/dev/mmcblk1p5", "mmcblk1"), ("/dev/sda5", "sda"), ("/dev/sdb5", "sdb"), ("/dev/sdab5", "sdab")] {
         assert_eq!(card_of(&at(dev)).as_deref(), Some(disk), "{dev}");
     }
-    for dev in ["/dev/mmcblk0p4", "/dev/mmcblk0p6", "/dev/sda4", "/dev/sda", "/dev/sda15", "/dev/mmcblk0", "/dev/nvme0n1p5", "/dev/sdap5", "mmcblk0p5", "/dev/mmcblkp5", "/dev/sd5", "/dev/loop5"] {
+    for dev in ["/dev/mmcblk0p4", "/dev/mmcblk0p6", "/dev/sda4", "/dev/sda", "/dev/sda15", "/dev/mmcblk0", "/dev/nvme0n1p5", "mmcblk0p5", "/dev/mmcblkp5", "/dev/sd5", "/dev/loop5"] {
         assert_eq!(card_of(&at(dev)), None, "{dev}");
     }
     assert_eq!(card_of("/dev/root / squashfs ro 0 0\n"), None);

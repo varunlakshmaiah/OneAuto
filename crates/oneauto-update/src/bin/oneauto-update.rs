@@ -37,6 +37,7 @@ mod linux {
     use std::time::{Duration, Instant};
 
     use oneauto_update::Error;
+    use oneauto_update::bootopts::{Options, apply_sector};
     use oneauto_update::format::{Header, Release, hex32, read_header, verify_payload};
     use oneauto_update::health::{HealthSample, HealthSource, Rule, Verdict, watch};
     use oneauto_update::helper::{
@@ -693,6 +694,7 @@ mod linux {
                 }
                 Some(Request::Install { base, rel, allow_older }) => do_install(ctx, base, &rel, allow_older),
                 Some(Request::Restart) => do_restart(ctx),
+                Some(Request::BootOptions) => do_bootopts(ctx),
                 // A writer that opened and wrote nothing (or holds the FIFO open) costs a 2 s wait, never a log line.
                 None if buf.is_empty() => {}
                 None => log("a request it doesn't take: ignored"),
@@ -790,6 +792,10 @@ mod linux {
             Ok(slot) => {
                 log(&format!("{target} is in slot {} and read back; tryboot.txt names it: restart to try it", slot.prefix()));
                 c.armed = Some((slot, target.clone()));
+                // The trial's sector carries the hardware options too (its config.txt is the build's own).
+                if let Some((card, _)) = c.card.as_mut() {
+                    apply_options(card, &[Sector::Tryboot]);
+                }
                 c.status.state = State::Ready { target };
                 c.publish();
             }
@@ -798,6 +804,47 @@ mod linux {
                 fail(ctx, e.to_string());
             }
         }
+    }
+
+    /// The options file as the helper takes it: OneAuto's `boot-options`, opened beneath the data partition, 256 bytes.
+    fn read_options() -> Options {
+        let text = open_beneath(Base::Data, "boot-options").ok().map(|f| {
+            let mut s = String::new();
+            let _ = f.take(256).read_to_string(&mut s);
+            s
+        });
+        Options::parse(&text.unwrap_or_default())
+    }
+
+    /// `sectors` of the card with the options applied, each rewritten only if it changes. Errors are logged, never fatal.
+    fn apply_options(card: &mut RealCard, sectors: &[Sector]) -> bool {
+        let o = read_options();
+        let mut ok = true;
+        for &s in sectors {
+            let r = card.read_sector(s).map_err(|e| e.to_string()).and_then(|old| {
+                let new = apply_sector(&old, &o).map_err(|e| e.to_string())?;
+                if new != old { card.write_sector(s, &new).map_err(|e| e.to_string()) } else { Ok(()) }
+            });
+            if let Err(e) = r {
+                log(&format!("hardware options ({}): {s:?}: {e}", o.text().trim_end()));
+                ok = false;
+            }
+        }
+        ok
+    }
+
+    /// Only while nothing is being written or tried: both sectors name the committed slot then.
+    fn do_bootopts(ctx: &Mutex<Ctx>) {
+        let mut c = lock(ctx);
+        if !matches!(c.status.state, State::Idle) {
+            log("hardware options refused: an update is being written or tried");
+            return;
+        }
+        let Some((card, _)) = c.card.as_mut() else { return log("hardware options: no card") };
+        if apply_options(card, &[Sector::Config, Sector::Tryboot]) {
+            log("hardware options written to the boot sectors: they apply at the next start");
+        }
+        let _ = card.ensure(Mnt::None);
     }
 
     fn do_restart(ctx: &Mutex<Ctx>) {

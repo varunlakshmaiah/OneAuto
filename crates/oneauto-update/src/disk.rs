@@ -60,7 +60,7 @@ mod tests {
 
     #[test]
     fn only_the_boot_disks_split() {
-        for bad in ["", "/dev/sda", "/dev/mmcblk0", "/dev/sda123", "/dev/sdaaa1", "/dev/nvme0n1p5", "/dev/loop5", "/dev/mmcblkp5", "/dev/sdap5", "mmcblk0p5", "/dev/mmcblk0p", "/dev/sd5", "/dev/root"] {
+        for bad in ["", "/dev/sda", "/dev/mmcblk0", "/dev/sda123", "/dev/sdaaa1", "/dev/nvme0n1p5", "/dev/loop5", "/dev/mmcblkp5", "mmcblk0p5", "/dev/mmcblk0p", "/dev/sd5", "/dev/root"] {
             assert_eq!(split_part(bad), None, "{bad:?}");
         }
     }

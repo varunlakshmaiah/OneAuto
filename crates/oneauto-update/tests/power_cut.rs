@@ -35,7 +35,14 @@ impl Build {
     fn new(version: &str) -> Build {
         let tag = |what: &str, n: usize| -> Vec<u8> { format!("{what} {version} ").bytes().cycle().take(n).collect() };
         let f = |n: &str, d: Vec<u8>| (n.to_string(), d);
-        Build {
+        // Every overlay config.txt names, commented out or not, is in the slot (post-image.sh): the hardware options'.
+        let options: Vec<(String, Vec<u8>)> = BOARD
+            .lines()
+            .filter_map(|l| l.strip_prefix("#dtoverlay="))
+            .map(|o| o.split(',').next().unwrap_or(""))
+            .map(|o| (format!("overlays/{o}.dtbo"), tag(o, 300)))
+            .collect();
+        let mut b = Build {
             version: version.into(),
             boot: vec![
                 f("config.txt", BOARD.as_bytes().to_vec()),
@@ -50,7 +57,10 @@ impl Build {
                 f("overlays/w1-gpio.dtbo", tag("w1", 300)),
             ],
             root: tag("squashfs", 300_000),
-        }
+        };
+        let have: Vec<String> = b.boot.iter().map(|e| e.0.clone()).collect();
+        b.boot.extend(options.into_iter().filter(|o| !have.contains(&o.0)));
+        b
     }
 
     fn file(&self, name: &str) -> Option<&[u8]> {

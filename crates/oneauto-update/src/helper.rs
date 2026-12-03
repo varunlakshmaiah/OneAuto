@@ -31,6 +31,8 @@ pub enum Request {
     Install { base: Base, rel: String, allow_older: bool },
     /// Restart into the slot this run armed.
     Restart,
+    /// Write the hardware options in `boot-options` on the data partition into the boot sectors (bootopts.rs).
+    BootOptions,
 }
 
 /// One request: `install PATH`, `install-older PATH` or `restart`. The path is absolute, under one of the two bases,
@@ -46,6 +48,9 @@ pub fn parse_request(line: &[u8]) -> Option<Request> {
     }
     if s == "restart" {
         return Some(Request::Restart);
+    }
+    if s == "bootopts" {
+        return Some(Request::BootOptions);
     }
     let (allow_older, path) = match s.split_once(' ')? {
         ("install", p) => (false, p),
