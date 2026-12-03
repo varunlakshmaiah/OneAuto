@@ -228,8 +228,27 @@ is refused with a reason). Nothing here changes raster maps: PNG, JPEG and WebP 
   hidden and silent (the phone's own prompts speak); a call also silences prompts. Ours resumes after, still on its route.
 - **Reroute:** `NeedReroute` asks `Nav::route` from the fix; the Navigator rate-limits (at once, 5 s, doubling to 60 s), the
   banner says Recalculating, a failed request shows why (busy helper and so on) until the next try.
-- **Not done:** lane guidance, traffic, road names on the map, a Home tile for Navigate, a
-  second language.
+- **Not done:** lane guidance, traffic, a second language (road and place names on the map and the Home entry came in
+  0.19.0, §10).
+- **0.19.0 additions.** *Stops:* `Guide` keeps the ordered `Dest` list (last = destination, at most `MAX_STOPS` = 5);
+  the preview asks one `Route` per leg (position to stop 1, stop 1 to stop 2, ...) and draws and totals them all, Start
+  hands the navigator `set_stops` and the first leg, and later legs and reroutes come back as `NeedReroute.target`.
+  `Add stop` sets `adding`, so the next chosen search row is appended (`add_stop`) instead of replacing the trip;
+  `Screen::NavStops` lists the stops with a Remove key each (five rows of one touch target fit at 800x480; the card
+  itself could not hold them). While guiding the banner's third line says "Stop k of n" and the stop's name, `Skip stop`
+  calls `skip_stop`. `Prompt::StopReached` and `Prompt::Speeding` go to `Voice` (the limit is spoken in the user's speed
+  unit). *Speed limit:* `NavView.limit` (the number in the user's unit) and `speeding` fill `Live.nav-limit` and
+  `nav-speeding`; `LimitSign` (guide.slint, white face and red ring, warning face and heavier ring over the limit, one
+  round shape in every core, thicker ring in Race) is drawn on the Map page's guidance state and on the Drive page's
+  Touring dial. `[navigation] speed_alert` is Settings > Connections > Offline maps > Speed limit alert and reaches
+  `Navigator::set_speed_alert` from `set_settings`. *Home:* `Live.nav-offline` (a folder scan of `maps` for a usable
+  pack with a road graph, made when Home opens; no helper is started) turns the idle turn card's wording into "Navigate
+  here, or start on Android Auto" and adds a Navigate key (`ButtonId::NavGo`) to the card in all five cores. *Problems:*
+  a `NoRoute` whose message says the packs do not connect maps to `Problem::NoConnect` ("The map packs do not connect
+  here ..."), with the Maps settings link. *Labels:* the map's `Palette` colours for names (`text`, `halo`) belong to the
+  two map styles (day, night), not to the cores, so every core and scheme shows names the same way; Latin script only.
+  *Not done:* reordering stops, a stop-by-stop flag on the map (only the destination is flagged), speed limits in the
+  simulated city, and Home's Back from the search page goes to the Map page, not back to Home.
 
 
 ## 10. Speed limits and several stops (0.19.0, wave 3, simulator and unit tests only)

@@ -827,3 +827,25 @@ fn speech_voice_and_volume() {
     hub.apply(SettingChange::SpeechVolumeStep(-1000));
     assert_eq!(hub.get().speech.volume, 10);
 }
+
+/// `[navigation] speed_alert`: off by default and in every file before it; read, saved, strictly checked; the hub's switch.
+#[test]
+fn navigation_speed_alert() {
+    let d = dir("navigation");
+    let p = d.join("settings.toml");
+    assert!(!Settings::default().navigation.speed_alert);
+    std::fs::write(&p, "core = \"main\"\n").unwrap();
+    assert!(!load(&p).navigation.speed_alert, "an old file");
+    std::fs::write(&p, "[navigation]\nspeed_alert = true\n").unwrap();
+    assert!(load(&p).navigation.speed_alert);
+    assert!(oneauto::settings::check_strict(&p).is_ok());
+    std::fs::write(&p, "[navigation]\nspeed_alert = \"yes\"\n").unwrap();
+    assert!(!load(&p).navigation.speed_alert, "a wrong type: the default");
+    let on = Settings { navigation: oneauto::settings::NavigationSettings { speed_alert: true }, ..Default::default() };
+    save(&p, &on).unwrap();
+    assert!(std::fs::read_to_string(&p).unwrap().contains("[navigation]\nspeed_alert = true"));
+    assert_eq!(load(&p), on);
+    let hub = SettingsHub::new(Settings::default(), p.clone());
+    hub.apply(SettingChange::SpeedAlert(true));
+    assert!(hub.get().navigation.speed_alert && load(&p).navigation.speed_alert, "saved");
+}

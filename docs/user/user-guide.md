@@ -233,7 +233,7 @@ Apps › Map. An offline moving map. Turn-by-turn navigation from the installed 
 
 Verified on hardware: no.
 
-## Navigate (offline, 0.18.0)
+## Navigate (offline, 0.18.0; stops and speed limits 0.19.0)
 
 Turn-by-turn directions from the map packs on the unit, with no phone and no data. **Software-complete, not yet
 tried on a real road: it has run only on the desktop simulator and in tests.** It needs a map pack with road data
@@ -251,6 +251,14 @@ first) and the places you went to recently. A saved place also has **Go to** in 
 installed map covers the area, the map has no road data, no road near you or the place, no route between them, or the
 route helper is busy. Where a map pack is the cure a **Maps settings** button opens Settings > Maps.
 
+**Several stops (0.19.0).** In the preview, **Add stop** opens the search again: the place you pick becomes the
+destination and the one before it a stop on the way, up to five places in all. The card then reads "3 stops" with the
+distance and time of the whole trip, and **Stops** opens the list in order (the last is the destination), each with a
+**Remove** key. While guiding, the banner says "Stop 2 of 3" and the stop you are heading for; at a stop it shows a flag
+and "Stop reached", names the next stop and carries on when you drive off (or after 15 seconds). **Skip stop** (bottom
+right of the map) drops the next stop and routes to the one after it. Stops are driven in the order given; OneAuto does
+not reorder them.
+
 **Guidance.** The map follows you, heading up, with the route over it, the next turn marked and a banner across the top:
 the turn, its distance, the street, "then ..." the step after, what remains and when you arrive, and **End**. Home's
 card shows the same turn in every look (Main, Race, Cockpit, Editorial and Mosaic each lay it out their own way);
@@ -258,13 +266,25 @@ on other pages a strip over the status bar shows it, and touching the strip open
 banner says Recalculating and a new route is made from where you are (the helper may take a few seconds). **Arrived**
 ends the route; **End** stops it at any time. Guidance keeps running while you use Media or any other page.
 
+**Speed limit (0.19.0).** Where the map pack has the road's posted limit (packs built with 0.19.0 or later; many Indian
+roads have none, and then nothing is shown), a round sign appears at the bottom left of the map while guiding, and on the
+Drive page's Touring view beside the speed. It shows the number only, in your speed unit (Settings > Display & Home >
+Units). Over the limit (by more than 3 km/h or 5 %) the sign turns the warning colour with a heavier ring. Settings >
+Connections > Offline maps > **Speed limit alert** (off by default) also says the limit aloud once each time you go over.
+
 **Voice.** Directions are spoken offline ("In 500 metres, turn left onto MG Road") in your distance units, over the
 music (which ducks), once for each step. Settings > Sound > Spoken directions turns them off or sets the volume.
 Nothing is spoken during a call, and nothing while Android Auto is guiding: **when Android Auto shows its own
 navigation, OneAuto's banner and prompts step aside and come back after it ends.**
 
-**Limits.** English prompts only. No speed limits, lane guidance or live traffic. Place and street names are not drawn
-on the map yet. A route is one start and one destination (no stops). Roads are as good as the OpenStreetMap extract
+**From Home.** When an installed map pack has road data, Home's turn card also has a **Navigate** key (all five looks)
+that opens the search; without such a pack Home reads as before ("Start a route on Android Auto"). If the packs on the
+unit do not join up along your route, the preview says "The map packs do not connect here" with the **Maps settings**
+button: see `docs/user/offline-maps.md` on building packs that overlap.
+
+**Limits.** English prompts only. No lane guidance or live traffic. Names on the map (places, roads, points of interest)
+are drawn for Latin script only, so a map with Kannada-only names shows none of those (the English name is used where the
+map has one). A route can have up to five stops, driven in the order given. Roads are as good as the OpenStreetMap extract
 and the car profile; one-ways and turn restrictions are used, but check the road in front of you. A pack that covers
 only part of a trip cannot route across its edge. In the demo drive (Settings > Vehicle > Drive displays) the car
 drives the route by itself, so the whole flow can be seen without a GNSS receiver.

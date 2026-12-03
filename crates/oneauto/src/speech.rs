@@ -83,6 +83,19 @@ impl Voice {
         self.speaker.say(Prompt::of(phrases::Spoken { key: "arrived".into(), text, stage: phrases::Stage::Now }, self.tag))
     }
 
+    /// An intermediate stop was reached, at once.
+    pub fn stop_reached(&self) -> Pushed {
+        let mut p = Prompt::of(phrases::stop_reached(self.lang), self.tag);
+        p.priority = Priority::Urgent;
+        self.speaker.say(p)
+    }
+
+    /// Over the posted limit (`limit_kmh`, said in the speed unit the user chose).
+    pub fn speeding(&self, limit_kmh: u16) -> Pushed {
+        let shown = crate::units::cur().speed(f64::from(limit_kmh)).round() as u16;
+        self.speaker.say(Prompt::of(phrases::speeding(self.lang, shown), self.tag))
+    }
+
     /// The route ended or was cancelled: nothing more is said.
     pub fn cancel(&self) {
         self.speaker.cancel();

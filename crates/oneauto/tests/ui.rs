@@ -3440,6 +3440,18 @@ fn navigation_pages_are_reachable_and_big_enough_in_every_core() {
             tap(ui, (x + bw / 2.0) as i32, (y + bh / 2.0) as i32)
         };
         ui.set_map_fix_at(Some(FIX), t0);
+        // Home with offline maps installed: the idle card offers Navigate (with a phone, and without), which opens the search.
+        assert!(!has(&mut ui, "NavGo"), "no maps: no Navigate on Home");
+        ui.set_offline_maps(true);
+        for phone in [true, false] {
+            ui.set_phone(phone);
+            ui.set_screen(Screen::Home);
+            check(&mut ui, "Home, Navigate");
+            assert!(has(&mut ui, "NavGo"));
+        }
+        assert_eq!(press(&mut ui, "NavGo"), [UiAction::OpenNavSearch], "{core} {w}x{h}");
+        ui.set_phone(false);
+        ui.set_offline_maps(false);
         ui.set_screen(Screen::Map);
         check(&mut ui, "Map, idle");
         assert!(has(&mut ui, "NavGo"));
@@ -3457,10 +3469,42 @@ fn navigation_pages_are_reachable_and_big_enough_in_every_core() {
         pump(&mut ui, &|ui| ui.guide().phase() == Phase::Preview);
         check(&mut ui, "Map, route preview");
         assert!(has(&mut ui, "NavStart") && has(&mut ui, "NavCancel"));
+        // Several stops: Add stop opens the search, a second place (typed coordinates) joins, the list has Remove keys.
+        assert!(has(&mut ui, "NavAdd") && !has(&mut ui, "NavStops"));
+        assert_eq!(press(&mut ui, "NavAdd"), [UiAction::OpenNavSearch]);
+        ui.set_screen(Screen::NavSearch);
+        press(&mut ui, "Entry");
+        for c in "12.9756, 77.6006".chars() {
+            for _ in 0..2 {
+                let labels = ui.key_labels();
+                let key = if c == ' ' { "Space".to_string() } else { c.to_string() };
+                if let Some(i) = labels.iter().position(|l| *l == key) {
+                    ui.press_key_index(i);
+                    break;
+                }
+                let i = labels.iter().position(|l| l == "123" || l == "ABC").unwrap();
+                ui.press_key_index(i);
+            }
+        }
+        let done = ui.key_labels().iter().position(|l| l == "Done").unwrap();
+        ui.press_key_index(done);
+        assert_eq!(press(&mut ui, "Row(0)"), [UiAction::OpenMap]);
+        ui.set_screen(Screen::Map);
+        pump(&mut ui, &|ui| ui.guide().phase() == Phase::Preview);
+        assert_eq!(ui.guide().stops().len(), 2);
+        check(&mut ui, "Map, two stops");
+        assert!(has(&mut ui, "NavAdd") && has(&mut ui, "NavStops") && has(&mut ui, "NavStart"));
+        assert_eq!(press(&mut ui, "NavStops"), [UiAction::OpenNavStops]);
+        ui.set_screen(Screen::NavStops);
+        check(&mut ui, "Stops list");
+        assert!(has(&mut ui, "NavRm0") && has(&mut ui, "NavRm1") && !has(&mut ui, "NavRm2") && has(&mut ui, "Back") && has(&mut ui, "NavAdd"));
+        assert_eq!(press(&mut ui, "Back"), [UiAction::OpenMap]);
+        ui.set_screen(Screen::Map);
+        pump(&mut ui, &|ui| ui.guide().phase() == Phase::Preview);
         press(&mut ui, "NavStart");
         pump(&mut ui, &|ui| ui.guide().output().is_some());
         check(&mut ui, "Map, guiding");
-        assert!(has(&mut ui, "NavStop"));
+        assert!(has(&mut ui, "NavStop") && has(&mut ui, "NavSkip"), "Skip stop while a stop is ahead");
         // The pages around: the strip is not a knob stop (a tap opens the map), and nothing else changed.
         ui.set_screen(Screen::Media);
         check(&mut ui, "Media while guiding");

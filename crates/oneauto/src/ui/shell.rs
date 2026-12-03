@@ -215,6 +215,12 @@ pub struct NavView {
     /// The research (G): the phone recalculates (status 3), and the road you are on.
     pub rerouting: bool,
     pub current_road: String,
+    /// OneAuto's own guidance: "Stop 2 of 3" with several stops, whether Skip stop is offered, the posted limit as a number
+    /// in the user's speed unit ("" none) and whether the car is over it.
+    pub stop: String,
+    pub can_skip: bool,
+    pub limit: String,
+    pub speeding: bool,
 }
 
 /// The card while Android Auto guides: a turn, a step or a distance (the older 0x8004/0x8005 or the newer
@@ -276,6 +282,7 @@ pub fn nav_view_in(n: &NavUpdate, u: Units) -> NavView {
         remaining,
         rerouting: n.status == Some(3),
         current_road: n.position.as_ref().and_then(|p| p.current_road.clone()).unwrap_or_default(),
+        ..NavView::default()
     }
 }
 
