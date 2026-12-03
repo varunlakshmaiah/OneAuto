@@ -3654,6 +3654,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oneauto-mediad"
+version = "0.17.0"
+dependencies = [
+ "gstreamer",
+ "gstreamer-app",
+ "libc",
+ "oneauto",
+ "oneauto-data",
+ "rustix 1.1.6",
+]
+
+[[package]]
 name = "oneauto-mesh"
 version = "0.17.0"
 dependencies = [
