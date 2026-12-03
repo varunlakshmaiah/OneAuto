@@ -95,3 +95,10 @@ bcm2835-mmc
 !can_dev
 !spi_bcm2835
 !mcp251x
+# USB drive mode (docs/design/storage.md): the USB-C port as a USB mass-storage device: built but not loaded from this list:
+# oneauto-modules loads them by name, in this order, after the CAN set and before it locks module loading, and only when
+# config.txt put the port in device mode (dtoverlay=dwc2,dr_mode=peripheral: the boot option USB-C as a USB device). A boot
+# without the option loads none. Modules cannot be loaded after the lock, so choosing the mode takes a restart.
+!dwc2
+!libcomposite
+!usb_f_mass_storage

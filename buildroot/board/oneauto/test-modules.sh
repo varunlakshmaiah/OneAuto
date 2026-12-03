@@ -320,17 +320,19 @@ t=late_state_root_owned # R142, the M4b rule: root's state never in /run/oneauto
 grep -qF 'mkdir -m 0755 "$late"' "$script" || fail "/run/oneauto-late is not made 0755"
 echo "ok $t"
 
-t=dev_usb_gadget_modules_with_dwc2 # the dev image's USB-C link: its modules only with dtoverlay=dwc2, then oneauto-usb
-gadget='dwc2 libcomposite u_ether usb_f_ncm '
-[ "$(grep -v '^#' $board/modules.dev | tr '\n' ' ')" = '!dwc2 !libcomposite !u_ether !usb_f_ncm ' ] || fail "modules.dev is not the gadget set, by name: $(cat $board/modules.dev)"
+t=usb_gadget_modules_with_dwc2 # USB drive mode and the dev image's USB-C link: their modules only with dtoverlay=dwc2
+gadget='dwc2 libcomposite usb_f_mass_storage '
+[ "$(grep -v '^#' $board/modules.dev | tr '\n' ' ')" = '!u_ether !usb_f_ncm ' ] || fail "modules.dev is not dev's gadget set, by name: $(cat $board/modules.dev)"
 DWC2=1 go 'wireless=off country=GB' dev
-[ "$(mods)" = "$late${wifi/brcmfmac /$fw}$gadget$hevc" ] || fail "dev with dwc2: $(mods)"
+[ "$(mods)" = "$late${wifi/brcmfmac /$fw}${gadget}u_ether usb_f_ncm $hevc" ] || fail "dev with dwc2: $(mods)"
 logged 'USB gadget modules loaded (dtoverlay=dwc2)'
 [ "$(grep '^oneauto-usb ' "$tmp/log")" = 'oneauto-usb  ready locked' ] || fail "oneauto-usb: $(grep '^oneauto-usb' "$tmp/log" || echo none)"
 go 'wireless=off country=GB' dev
 [ "$(mods)" = "$late${wifi/brcmfmac /$fw}$hevc" ] || fail "dev without dwc2: $(mods)"
 grep -q '^oneauto-usb ' "$tmp/log" || fail "oneauto-usb not started without dwc2 (it says why itself)"
 DWC2=1 go 'wireless=on country=GB'
+[ "$(mods)" = "$late$radios$gadget$hevc" ] || fail "the car with dwc2 (USB drive mode) loaded: $(mods)"
+go 'wireless=on country=GB'
 [ "$(mods)" = "$late$radios$hevc" ] || fail "the car loaded: $(mods)"
 ! grep -q '^oneauto-usb ' "$tmp/log" || fail "the car started oneauto-usb"
 echo "ok $t"

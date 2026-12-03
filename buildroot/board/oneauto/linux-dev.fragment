@@ -10,29 +10,6 @@ CONFIG_BCMGENET=y
 CONFIG_CFG80211_REQUIRE_SIGNED_REGDB=y
 CONFIG_CFG80211_USE_KERNEL_REGDB_KEYS=y
 CONFIG_CRYPTO_SHA256=y
-# The USB-C port as a USB network adapter, one cable from a Mac (oneauto-usb loads it after ui-up). The gadget core is
-# built in, which keeps the transceiver stub that the car builds in; the OTG controller in peripheral mode and the NCM
-# function are modules, so nothing probes during boot; none of bcm2711's other configfs functions.
-CONFIG_USB_GADGET=y
-CONFIG_USB_DWC2=m
-CONFIG_USB_DWC2_PERIPHERAL=y
-CONFIG_USB_ROLE_SWITCH=y
-CONFIG_USB_CONFIGFS=m
+# The USB-C port as a USB network adapter, one cable from a Mac (oneauto-usb loads it after ui-up): the car's gadget
+# set (linux.fragment: the OTG controller, configfs and mass storage) plus the NCM function, a module too.
 CONFIG_USB_CONFIGFS_NCM=y
-# CONFIG_USB_CONFIGFS_SERIAL is not set
-# CONFIG_USB_CONFIGFS_ACM is not set
-# CONFIG_USB_CONFIGFS_OBEX is not set
-# CONFIG_USB_CONFIGFS_ECM is not set
-# CONFIG_USB_CONFIGFS_ECM_SUBSET is not set
-# CONFIG_USB_CONFIGFS_RNDIS is not set
-# CONFIG_USB_CONFIGFS_EEM is not set
-# CONFIG_USB_CONFIGFS_MASS_STORAGE is not set
-# CONFIG_USB_CONFIGFS_F_LB_SS is not set
-# CONFIG_USB_CONFIGFS_F_FS is not set
-# CONFIG_USB_CONFIGFS_F_UAC1 is not set
-# CONFIG_USB_CONFIGFS_F_UAC2 is not set
-# CONFIG_USB_CONFIGFS_F_MIDI is not set
-# CONFIG_USB_CONFIGFS_F_MIDI2 is not set
-# CONFIG_USB_CONFIGFS_F_HID is not set
-# CONFIG_USB_CONFIGFS_F_UVC is not set
-# CONFIG_USB_CONFIGFS_F_PRINTER is not set

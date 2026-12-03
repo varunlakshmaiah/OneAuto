@@ -147,11 +147,13 @@ echo "$radio" >"$late/radio.tmp" && chmod 0644 "$late/radio.tmp" && mv -f "$late
 [ "$internet" = on ] || internet=off
 echo "$internet" >"$late/internet.tmp" && chmod 0644 "$late/internet.tmp" && mv -f "$late/internet.tmp" "$late/internet"
 
-# The dev image's USB-C network link (modules.dev, oneauto-usb), only with dtoverlay=dwc2: the controller's node on.
+# USB drive mode (oneauto-storage-mode; the dev image's USB-C network link too, modules.dev, oneauto-usb), only with
+# dtoverlay=dwc2: the controller's node on, which only the boot option "USB-C as a USB device" (or dev's config-dev.txt) does.
 dwc2=
-[ "$img" = car ] || [ "$(tr -d '\0' <"$proc/device-tree/soc/usb@7e980000/status" 2>/dev/null)" != okay ] || dwc2=1
+[ "$(tr -d '\0' <"$proc/device-tree/soc/usb@7e980000/status" 2>/dev/null)" != okay ] || dwc2=1
 if [ -n "$dwc2" ]; then
-  load dwc2 libcomposite u_ether usb_f_ncm
+  load dwc2 libcomposite usb_f_mass_storage
+  [ "$img" = car ] || load u_ether usb_f_ncm
   log "USB gadget modules loaded (dtoverlay=dwc2)"
 fi
 # R153: local video's HEVC block (tier 3: OneAuto opens it only for an HEVC video), whatever the wireless setting. Last,
