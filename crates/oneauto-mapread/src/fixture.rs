@@ -194,7 +194,7 @@ fn rect(x0: i32, y0: i32, x1: i32, y1: i32) -> Vec<(i32, i32)> {
 
 /// A hand-made tile in the Protomaps basemap schema v4's layers and kinds, on the 4096 grid: earth; a park with a
 /// pond cut out; a lake and a river; four buildings; a highway, a major and a medium road, minor streets, a path, a
-/// railway; a regional boundary; one place. It exercises each style rule; it is not any real place.
+/// railway; a regional boundary; named roads, two places (one with a Kannada name) and a POI. It exercises each style rule; it is not any real place.
 pub fn vector_tile() -> Vec<u8> {
     let mut t = Vec::new();
     let mut layer = |l: Vec<u8>| field(&mut t, 3, &l);
@@ -217,16 +217,25 @@ pub fn vector_tile() -> Vec<u8> {
         "roads",
         4096,
         &[
-            (2, &[("kind", "highway"), ("kind_detail", "motorway")], vec![vec![(-100, 4000), (1200, 2700), (2300, 2000), (4200, 1900)]]),
-            (2, &[("kind", "major_road")], vec![vec![(-100, 1500), (4200, 1500)]]),
-            (2, &[("kind", "medium_road")], vec![vec![(1800, -100), (1800, 4200)]]),
-            (2, &[("kind", "minor_road")], vec![vec![(-100, 2400), (1700, 2400)], vec![(2800, -100), (2800, 1450)], vec![(3400, 1550), (3400, 2300), (3900, 2300)]]),
+            (2, &[("kind", "highway"), ("kind_detail", "motorway"), ("name", "NH 44")], vec![vec![(-100, 4000), (1200, 2700), (2300, 2000), (4200, 1900)]]),
+            (2, &[("kind", "major_road"), ("name", "MG Road")], vec![vec![(-100, 1500), (4200, 1500)]]),
+            (2, &[("kind", "medium_road"), ("name", "Church Street")], vec![vec![(1800, -100), (1800, 4200)]]),
+            (2, &[("kind", "minor_road"), ("name", "Temple Lane")], vec![vec![(-100, 2400), (1700, 2400)], vec![(2800, -100), (2800, 1450)], vec![(3400, 1550), (3400, 2300), (3900, 2300)]]),
             (2, &[("kind", "path")], vec![vec![(400, 1300), (800, 1000), (1200, 1300)]]),
             (2, &[("kind", "rail")], vec![vec![(-100, 3000), (1000, 3050), (2000, 3300), (4200, 3950)]]),
         ],
     ));
     layer(mvt_layer("boundaries", 4096, &[(2, &[("kind", "region")], vec![vec![(0, 60), (2000, 100), (4096, 40)]])]));
-    layer(mvt_layer("places", 4096, &[(1, &[("kind", "locality"), ("name", "Testville")], vec![vec![(2048, 1100)]])]));
+    layer(mvt_layer(
+        "places",
+        4096,
+        &[
+            (1, &[("kind", "locality"), ("name", "Testville")], vec![vec![(2048, 1100)]]),
+            // A Kannada local name the font lacks, with the English one beside it.
+            (1, &[("kind", "locality"), ("kind_detail", "village"), ("name", "ಬೆಂಗಳೂರು"), ("name:en", "Bengaluru")], vec![vec![(700, 2000)]]),
+        ],
+    ));
+    layer(mvt_layer("pois", 4096, &[(1, &[("kind", "cafe"), ("name", "Test Cafe")], vec![vec![(3300, 1000)]])]));
     t
 }
 

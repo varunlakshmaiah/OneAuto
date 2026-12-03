@@ -9,8 +9,10 @@
 //! Overzoom: a tile deeper than the archive's deepest is drawn from its ancestor's data (`View::child`): the same
 //! shapes, scaled and shifted, with the widths of the requested zoom.
 //!
-//! Labels: not drawn yet. `labels` collects what would be written (place names; road names are the next addition) in
-//! tile pixels, so the API a theme or the UI needs exists. TODO: a built-in bitmap font and collision, in a later pass.
+//! Labels (`text`): place names, road names along roads and, from zoom 16, POI names, drawn last with a halo and
+//! collision (priority place > road class > POI). `labels` still lists the place names in tile pixels.
+
+mod text;
 
 use crate::mvt::{Feature, Geom, Layer, Tile};
 use crate::style::{self, Palette, Road, Rgb};
@@ -277,6 +279,7 @@ pub fn render(tile: &Tile, pal: &Palette, z: u8, view: View) -> Vec<u8> {
             c.flush(col);
         }
     }
+    text::draw(&mut c, tile, pal, z, view);
     c.rgb
 }
 
@@ -289,7 +292,7 @@ pub struct Label {
     pub y: f32,
 }
 
-/// The names of the tile's places (`places` points with a `name`), for the labels not yet drawn (module doc).
+/// The names of the tile's places (`places` points with a `name`), (what `text::draw` draws first).
 pub fn labels(tile: &Tile, view: View) -> Vec<Label> {
     let mut out = Vec::new();
     for l in tile.layers.iter().filter(|l| l.name == "places") {
