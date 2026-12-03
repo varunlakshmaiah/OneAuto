@@ -151,6 +151,15 @@ The commands are the same on macOS, Linux and Windows. On Windows use PowerShell
 - Raster maps: `build --tiles` takes a PNG-tile PMTiles file (made with QGIS or GDAL and `pmtiles convert`) as well; the
   pack is then raster (`kind: png`).
 
+## Speed limits and stops along the way
+
+Packs built from 0.19.0 on carry the speed limits OpenStreetMap has for each road (many Indian roads have none, and
+then nothing is shown). The navigation screen can show the limit and mark when you are over it; a spoken warning is
+off unless you turn on `speed_alert` in the `[navigation]` section of the settings. A route can have up to five stops,
+the last being the destination: at each stop OneAuto says "Stop reached" and carries on to the next one when you drive
+off or after a short wait; you can skip a stop. Older packs still work, they just show no limits. Lane guidance is not
+available.
+
 ## Credit and licence
 
 The vector tiles come from Protomaps' public daily builds of OpenStreetMap data. Road and place data come from

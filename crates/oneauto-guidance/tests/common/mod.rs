@@ -39,7 +39,7 @@ pub fn route_at(wps: &[(f64, f64)], mans: &[(usize, Turn, &str)], shift: (f64, f
             Maneuver { turn, at: at[wp], distance_m: next - cum[at[wp]], street: (!street.is_empty()).then(|| street.to_string()) }
         })
         .collect();
-    Route { points: pts, length_m, time_s: length_m / (50.0 / 3.6), maneuvers }
+    Route { points: pts, length_m, time_s: length_m / (50.0 / 3.6), maneuvers, limits: vec![] }
 }
 
 /// The L-shaped test route: 1000 m north, 800 m east, 1000 m north (2800 m).

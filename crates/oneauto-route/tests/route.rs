@@ -4,6 +4,7 @@
 //! Real data: `ONEAUTO_TEST_PBF=/path/bengaluru.osm.pbf tools/ci.sh -p oneauto-route --features build --test route -- --ignored --nocapture`
 //! (a BBBike extract of Bangalore from download.bbbike.org; ONEAUTO_TEST_BBOX="w,s,e,n" overrides the box).
 
+#![allow(clippy::type_complexity, clippy::needless_range_loop)] // test grids index by (row, column); a newer clippy than CI flags the old code
 use oneauto_navtypes::{Bbox, LatLon, Route, RouteError, Turn};
 use oneauto_route::build::{build_bytes, BuildOptions, Element, Member, MemberKind};
 use oneauto_route::{fnv64, Graph, FNV_START};
@@ -455,7 +456,7 @@ fn truncated_files_are_rejected() {
 fn damaged_headers_and_tables_are_rejected() {
     let f = small_file();
     // absurd counts with a valid header checksum
-    for (at, v) in [(32usize, u32::MAX), (36, u32::MAX), (36, 1 << 29), (32, 1 << 30), (40, u32::MAX), (44, u32::MAX), (48, 0), (52, 1000), (52, 3), (8, 2)] {
+    for (at, v) in [(32usize, u32::MAX), (36, u32::MAX), (36, 1 << 29), (32, 1 << 30), (40, u32::MAX), (44, u32::MAX), (48, 0), (52, 1000), (52, 3), (8, 3), (8, 0)] {
         let mut b = f.clone();
         poke_u32(&mut b, at, v);
         rehash(&mut b);
@@ -619,4 +620,30 @@ fn real_extract_bengaluru() {
         assert!(r.length_m > lmin && r.length_m < lmax, "{name}: {} m", r.length_m);
         assert!(r.time_s / 60.0 > tmin && r.time_s / 60.0 < tmax, "{name}: {} min", r.time_s / 60.0);
     }
+}
+
+// ---- speed limits (format version 2) ----
+
+#[test]
+fn posted_limits_reach_the_snap_and_the_route_and_version_1_still_opens() {
+    let mut c = City::new();
+    let mut props = |a: (usize, usize), _b: (usize, usize)| {
+        if a.1 < 3 { vec![("highway", "residential"), ("maxspeed", "40")] } else { vec![("highway", "residential"), ("maxspeed", "IN:urban")] }
+    };
+    grid(&mut c, 1, 6, &mut props);
+    let g = c.build();
+    assert_eq!(g.snap(at(0.0, 0.5), None).unwrap().limit_kmh, Some(40));
+    assert_eq!(g.snap(at(0.0, 4.5), None).unwrap().limit_kmh, None);
+    let r = g.route(at(0.0, 0.0), at(0.0, 5.0), &[]).unwrap();
+    assert_eq!(r.limits.first().map(|l| (l.at, l.kmh)), Some((0, Some(40))));
+    assert_eq!(r.limits.last().map(|l| l.kmh), Some(None));
+    assert_eq!(r.limits.len(), 2, "{:?}", r.limits);
+    assert_eq!(r.limit_at(1), Some(40));
+    assert_eq!(r.limit_at(r.points.len() - 1), None);
+    // a version 1 file (the limit byte was always 0 there) opens
+    let mut f = small_file();
+    poke_u32(&mut f, 8, 1);
+    rehash(&mut f);
+    let g1 = Graph::from_bytes(f).expect("v1");
+    assert_eq!(g1.snap(at(0.5, 0.5), None).unwrap().limit_kmh, None);
 }

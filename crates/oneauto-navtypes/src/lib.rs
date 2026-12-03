@@ -75,12 +75,28 @@ pub struct Maneuver {
     pub street: Option<String>,
 }
 
+/// The posted speed limit from route point `at` on, until the next span; `None` where none is posted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LimitSpan {
+    pub at: usize,
+    pub kmh: Option<u16>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Route {
     pub points: Vec<LatLon>,
     pub length_m: f64,
     pub time_s: f64,
     pub maneuvers: Vec<Maneuver>,
+    /// Posted limits along the route, sorted by `at`, consecutive spans differ; empty when the map has none.
+    pub limits: Vec<LimitSpan>,
+}
+
+impl Route {
+    /// The posted limit at route point `idx`.
+    pub fn limit_at(&self, idx: usize) -> Option<u16> {
+        self.limits.iter().rev().find(|s| s.at <= idx).and_then(|s| s.kmh)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

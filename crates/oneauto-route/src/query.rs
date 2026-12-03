@@ -4,7 +4,7 @@
 
 use crate::format::*;
 use crate::reader::{Bad, Graph, R, Snap};
-use oneauto_navtypes::{LatLon, Maneuver, Route, RouteError, Turn};
+use oneauto_navtypes::{LatLon, LimitSpan, Maneuver, Route, RouteError, Turn};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
@@ -288,6 +288,13 @@ impl Graph {
             let (s, _, _) = self.edge(first.edge)?.ok_or(Bad)?;
             mans.push(Maneuver { turn: Turn::Depart, at: 0, distance_m: 0.0, street: self.name(s.name)? });
         }
+        let mut limits: Vec<LimitSpan> = Vec::new();
+        for (t, &at) in used.iter().zip(&start_idx) {
+            let kmh = self.edge(t.edge)?.and_then(|(s, _, _)| (s.limit > 0).then_some(s.limit as u16));
+            if limits.last().map_or(kmh.is_some(), |l| l.kmh != kmh) {
+                limits.push(LimitSpan { at, kmh });
+            }
+        }
         let mut rb: Option<(usize, u32)> = None;
         for i in 1..used.len() {
             let (e, f) = (used[i - 1], used[i]);
@@ -357,7 +364,7 @@ impl Graph {
             let next = mans.get(i + 1).map(|m| cum[m.at]).unwrap_or(cum[mans[i].at]);
             mans[i].distance_m = (next - cum[mans[i].at]).max(0.0);
         }
-        Ok(Route { points, length_m, time_s: cost_cs / 100.0, maneuvers: mans })
+        Ok(Route { points, length_m, time_s: cost_cs / 100.0, maneuvers: mans, limits })
     }
 }
 

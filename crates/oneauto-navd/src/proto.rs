@@ -10,7 +10,7 @@
 
 use std::io::{self, Read, Write};
 
-use oneauto_navtypes::{LatLon, Maneuver, Route, Turn};
+use oneauto_navtypes::{LatLon, LimitSpan, Maneuver, Route, Turn};
 use oneauto_search::Hit;
 
 pub const SOCKET: &str = "/run/oneauto-navd/sock";
@@ -328,6 +328,8 @@ pub struct SnapInfo {
     pub point: LatLon,
     pub dist_m: f64,
     pub street: Option<String>,
+    /// The posted limit of the road, km/h.
+    pub speed_limit_kmh: Option<u16>,
 }
 
 /// A Check's progress: the file being read, bytes done of its total.
@@ -499,6 +501,11 @@ impl Reply {
                     w.f64(m.distance_m);
                     w.opt_s(&m.street);
                 }
+                w.u32(r.limits.len() as u32);
+                for l in &r.limits {
+                    w.u32(l.at as u32);
+                    w.0.extend_from_slice(&l.kmh.unwrap_or(0).to_le_bytes());
+                }
                 3
             }
             Reply::Snap(s) => {
@@ -507,6 +514,7 @@ impl Reply {
                     w.pt(s.point);
                     w.f64(s.dist_m);
                     w.opt_s(&s.street);
+                    w.0.extend_from_slice(&s.speed_limit_kmh.unwrap_or(0).to_le_bytes());
                 }
                 4
             }
@@ -583,14 +591,24 @@ impl Reply {
                     }
                     maneuvers.push(Maneuver { turn: turn_of(c, x)?, at, distance_m, street });
                 }
-                Reply::Route(Route { points, length_m, time_s, maneuvers })
+                let k = r.count(MAX_POINTS, 6)?;
+                let mut limits = Vec::with_capacity(k);
+                for _ in 0..k {
+                    let (at, kmh) = (r.u32()? as usize, u16::from_le_bytes(r.take(2)?.try_into().unwrap_or([0; 2])));
+                    if at >= points.len().max(1) || kmh > 400 {
+                        return Err(bad("a speed limit off the route"));
+                    }
+                    limits.push(LimitSpan { at, kmh: (kmh > 0).then_some(kmh) });
+                }
+                Reply::Route(Route { points, length_m, time_s, maneuvers, limits })
             }
             4 => Reply::Snap(if r.flag()? {
                 let (point, dist_m, street) = (r.pt()?, r.f64()?, r.opt_s()?);
                 if !dist_m.is_finite() {
                     return Err(bad("distance is not a number"));
                 }
-                Some(SnapInfo { point, dist_m, street })
+                let kmh = u16::from_le_bytes(r.take(2)?.try_into().unwrap_or([0; 2]));
+                Some(SnapInfo { point, dist_m, street, speed_limit_kmh: (kmh > 0 && kmh <= 400).then_some(kmh) })
             } else {
                 None
             }),
@@ -680,9 +698,10 @@ mod tests {
                 Maneuver { turn: Turn::Roundabout(3), at: 1, distance_m: 5.0, street: None },
                 Maneuver { turn: Turn::Arrive, at: 2, distance_m: 0.0, street: None },
             ],
+            limits: vec![LimitSpan { at: 0, kmh: Some(50) }, LimitSpan { at: 2, kmh: None }],
         };
         rt_reply(Reply::Route(route));
-        rt_reply(Reply::Snap(Some(SnapInfo { point: A, dist_m: 3.5, street: None })));
+        rt_reply(Reply::Snap(Some(SnapInfo { point: A, dist_m: 3.5, street: None, speed_limit_kmh: Some(50) })));
         rt_reply(Reply::Snap(None));
         rt_reply(Reply::Progress(Progress { file: "tiles.pmtiles".into(), done: 5, total: 10 }));
         rt_reply(Reply::Checked(CheckReport { pack: "a".into(), files: vec![("tiles.pmtiles".into(), None), ("route.oar".into(), Some("damaged".into()))] }));

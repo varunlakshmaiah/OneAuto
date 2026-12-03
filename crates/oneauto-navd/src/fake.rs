@@ -131,7 +131,7 @@ impl Fake {
             let distance_m = corners.get(i + 1).map_or(0.0, |n| corners[i].distance_m(*n));
             maneuvers.push(Maneuver { turn, at: idx, distance_m, street: (i > 0 || turn == Turn::Depart).then(|| STREET.to_string()) });
         }
-        Ok(Route { points, length_m, time_s: length_m / SPEED_MPS, maneuvers })
+        Ok(Route { points, length_m, time_s: length_m / SPEED_MPS, maneuvers, limits: vec![] })
     }
 }
 
@@ -145,7 +145,7 @@ impl Backend for Fake {
                 if !self.covers(*pos) {
                     return Err(NavError::new(ErrKind::NoPack, "no map pack covers the position"));
                 }
-                Reply::Snap(Some(SnapInfo { point: *pos, dist_m: 0.0, street: Some(STREET.into()) }))
+                Reply::Snap(Some(SnapInfo { point: *pos, dist_m: 0.0, street: Some(STREET.into()), speed_limit_kmh: None }))
             }
             Request::Check { pack } if pack == "demo" => {
                 for (file, total) in [("tiles.pmtiles", 10u64), ("route.oar", 4), ("search.oas", 2)] {

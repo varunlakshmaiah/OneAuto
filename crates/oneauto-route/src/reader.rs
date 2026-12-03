@@ -95,6 +95,8 @@ pub(crate) struct Seg {
     pub name: u32,
     pub geom: u32,
     pub speed: u8,
+    /// Posted limit km/h, 0 unknown.
+    pub limit: u8,
     #[allow(dead_code)] // in the format (docs), for tools; the router does not need it
     pub class: u8,
     pub flags: u8,
@@ -121,6 +123,8 @@ pub struct Snap {
     pub fwd: bool,
     pub bwd: bool,
     pub street: Option<String>,
+    /// The posted speed limit of the road here, km/h.
+    pub limit_kmh: Option<u16>,
 }
 
 /// An open `route.oar`.
@@ -178,7 +182,7 @@ impl Graph {
         if &h[0..8] != MAGIC {
             return Err("not a route.oar (bad magic)".into());
         }
-        if le32(&h, 8) != VERSION {
+        if !(MIN_VERSION..=VERSION).contains(&le32(&h, 8)) {
             return Err(format!("unsupported route.oar version {}", le32(&h, 8)));
         }
         if le64(&h, 88) != fnv64(&h[..88], FNV_START) {
@@ -359,6 +363,7 @@ impl Graph {
             speed: b[20],
             class: b[21],
             flags: b[22],
+            limit: b[23],
         };
         if s.a >= self.n_nodes || s.b >= self.n_nodes {
             return Err(Bad);
@@ -625,7 +630,7 @@ impl Graph {
             score += pen / 180.0 * 60.0;
         }
         let street = self.name(s.name)?;
-        Ok(Some((score, Snap { point, seg: si, frac, dist_m: d, fwd, bwd, street })))
+        Ok(Some((score, Snap { point, seg: si, frac, dist_m: d, fwd, bwd, street, limit_kmh: (s.limit > 0).then_some(s.limit as u16) })))
     }
 
     // ---- verification ----
