@@ -3704,6 +3704,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oneauto-navd"
+version = "0.18.0"
+dependencies = [
+ "libc",
+ "oneauto-data",
+ "oneauto-maps",
+ "oneauto-navtypes",
+ "oneauto-route",
+ "oneauto-search",
+ "rustix 1.1.6",
+]
+
+[[package]]
 name = "oneauto-navtypes"
 version = "0.18.0"
 

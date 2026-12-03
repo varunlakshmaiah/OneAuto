@@ -32,3 +32,7 @@ hdmi 1014 hdmi 1014 * - - - OneAuto HDMI display helper
 # Offline spoken directions (oneauto-speechd): runs the espeak-ng engine on the text OneAuto sends and writes PCM back;
 # reads its own data directory only; no device, no network, no shell, no other group.
 speech 1016 speech 1016 * - - - OneAuto speech helper
+# Offline route and place search (oneauto-navd): opens the road graphs and place indexes of the map packs and answers
+# OneAuto's requests. Its primary group is oneauto: the media volumes are mounted read-only for owner maps, group oneauto
+# (fmask 0137, dmask 0027), so the group is how it reads them; it can create no socket, so it reaches no other helper.
+navd 1017 oneauto 1001 * - - - OneAuto route and search helper

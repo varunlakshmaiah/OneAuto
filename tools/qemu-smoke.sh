@@ -459,7 +459,7 @@ if [ "$profile" = dev ]; then
   # shellcheck disable=SC2016  # expanded by the guest's shell
   o=$(as_root 'for p in /proc/[0-9]*; do cat "$p/comm" 2>/dev/null; done | sort | uniq -c | tr -s " " | tr "\n" ";"; echo; cut -d" " -f1 /proc/modules | sort | tr "\n" " "; echo')
   printf '%s\n' "$o" >"$w/dev-1.idle"
-  ! grep -qE '(^|;) ?[0-9]+ (oneauto-can|oneauto-mesh|oneauto-radio|oneauto-btaudio|oneauto-mediad|oneauto-maps|oneauto-speechd|rtl_433|rtl_sdr);' <<<"$o" || fail "a feature process runs at idle: $o"
+  ! grep -qE '(^|;) ?[0-9]+ (oneauto-can|oneauto-mesh|oneauto-radio|oneauto-btaudio|oneauto-mediad|oneauto-maps|oneauto-speechd|oneauto-navd|rtl_433|rtl_sdr);' <<<"$o" || fail "a feature process runs at idle: $o"
   echo "ok $t: $(grep -m 1 ' oneauto;' <<<"$o")"
   echo "idle modules: $(tail -n 1 <<<"$o")"
   t=mounts_are_read_only # R144: p4 read-only, nodev, nosuid, noexec, noatime, as root's; the raw node root's 600
