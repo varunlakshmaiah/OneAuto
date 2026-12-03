@@ -43,14 +43,14 @@ report() {
     sec == "dmesg" {
       t = ts($0); if (t < 0) next
       if (index($0, "Run /sbin/init")) init = t
-      if ($0 ~ /EXT4-fs \(mmcblk[0-9]p5\): mounted/) data = t
-      if ($0 ~ /EXT4-fs \(mmcblk[0-9]p5\): recovery complete/) replay = 1
+      if ($0 ~ /EXT4-fs \((mmcblk[0-9]p|sd[a-z]+)5\): mounted/) data = t
+      if ($0 ~ /EXT4-fs \((mmcblk[0-9]p|sd[a-z]+)5\): recovery complete/) replay = 1
       if (match($0, /boot-trace: st_clo 0x[0-9a-fA-F]+ uptime [0-9.]+/)) {
         split(substr($0, RSTART, RLENGTH), m, " "); h = tolower(substr(m[3], 3)); st = 0
         for (i = 1; i <= length(h); i++) st = st * 16 + index("0123456789abcdef", substr(h, i, 1)) - 1
         fw = st / 1e6 - m[5]; while (fw < 0) fw += 4294.967296   # ST_CLO is 32 bits of microseconds
       }
-      if ($0 ~ /mmc[0-9]: new |brcm-pcie.*link up|vc4-drm .*bound|\[drm\] Initialized|random: crng init done|deferred|Freeing unused kernel memory|Run \/sbin\/init|EXT4-fs \(mmcblk[0-9]p5\)|boot-trace:/)
+      if ($0 ~ /mmc[0-9]: new |brcm-pcie.*link up|vc4-drm .*bound|\[drm\] Initialized|random: crng init done|deferred|Freeing unused kernel memory|Run \/sbin\/init|EXT4-fs \((mmcblk[0-9]p|sd[a-z]+)5\)|boot-trace:/)
         mile[++nm] = $0
       if (init == "" && last != "" && t - last > 0.05) gap[++ng] = sprintf("%7.3f s  before: %s", t - last, $0)
       last = t

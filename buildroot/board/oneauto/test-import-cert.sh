@@ -51,6 +51,12 @@ untouched() {
 has_log() { grep -qxF -- "$1" "$tmp/log" || fail "no '$1' in: $(cat "$tmp/log")"; }
 mnt=$tmp/run/oneauto-boot
 
+t=usb_ssd_boot # docs/design/storage.md: the data partition is /dev/sda5, so p1 is /dev/sda1 (never a USB stick's)
+DATA=/dev/sda5 card headunit.crt headunit.key
+run
+logged "imported headunit.crt and headunit.key into $tmp/data and deleted them from /dev/sda1"
+has_log "mount -t vfat -o ro,nodev,nosuid,noexec,umask=077 /dev/sda1 $tmp/run/oneauto-boot"
+
 t=imports_and_deletes # copied as oneauto, 0600, synced and renamed, and only then deleted from p1
 card headunit.crt headunit.key
 run
@@ -110,7 +116,7 @@ echo "ok $t"
 
 t=no_data_no_delete # a zeroed data partition: /var/lib/oneauto is the read-only squashfs, and p1 is never mounted;
 # nor with something other than p5 there (the data partition before R116 was p3)
-for d in none /dev/mmcblk1p3 /dev/mmcblk0p6 /dev/sda5; do
+for d in none /dev/mmcblk1p3 /dev/mmcblk0p6 /dev/sda4 /dev/sda6; do
   if [ $d = none ]; then NOP3=1 card headunit.crt headunit.key; else DATA=$d card headunit.crt headunit.key; fi
   run
   logged "the data partition (p5) is not mounted at $tmp/data; nothing imported"

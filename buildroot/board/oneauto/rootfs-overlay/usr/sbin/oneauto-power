@@ -19,6 +19,20 @@
 kmsg=/dev/kmsg run=/run dev=/dev sys=/sys etc=/etc proc=/proc data=/var/lib/oneauto share=/usr/share/oneauto wait=0.5
 state=$run/oneauto-clock
 log() { echo "oneauto-power: $*" >>"$kmsg"; }
+# bootp N: the boot disk's partition N, found from the data partition's mount (p5): /dev/mmcblk0pN on the SD card, /dev/sdXN on a
+# USB SSD the unit boots from (docs/design/storage.md; never another USB drive's). Without that mount (the tests', an early
+# boot), the card's: mmcblk[0-9]pN.
+bootp() {
+  while read -r s at _; do
+    [ "$at" = /var/lib/oneauto ] || continue
+    case $s in
+      # The data partition names the boot disk: its pN or nothing, never another disk's.
+      "$dev"/mmcblk[0-9]p5 | "$dev"/sd[a-z]5 | "$dev"/sd[a-z][a-z]5) if [ -e "${s%5}$1" ]; then echo "${s%5}$1"; return 0; fi; return 1 ;;
+    esac
+  done <"${mounts:-/proc/mounts}" 2>/dev/null
+  for s in "$dev"/mmcblk[0-9]p"$1"; do [ -e "$s" ] && { echo "$s"; return 0; }; done
+  return 1
+}
 # clock_from WORD: what set the clock (rtc, network, gnss, rds, saved or none), for OneAuto: root's file in root's /run,
 # whole. M4 (security review 0.12.0): every word but rds also moves the base, the last trusted time (below).
 clock_from() {
@@ -164,8 +178,7 @@ support() {
   case $name in support-[0-9A-Za-z-]*.txt) ;; *) log "support: odd name; ignored"; return 0 ;; esac
   st=$run/oneauto-support.txt
   timeout -s KILL 10 setpriv --nnp chpst -u oneauto:oneauto head -c 4194304 "$n" >"$st" 2>/dev/null || { rm -f "$st"; return 0; }
-  p=''
-  for x in "$dev"/mmcblk[0-9]p1; do [ -e "$x" ] && p=$x && break; done
+  p=$(bootp 1) || p=''
   m=$run/oneauto-support.mnt
   [ -d "$m" ] || mkdir -m 0700 "$m"
   if [ -z "$p" ] || ! mount -t vfat -o rw,nodev,nosuid,noexec,umask=077 "$p" "$m" 2>/dev/null; then
@@ -281,8 +294,7 @@ settle() {
 # "p" does, after any update write.
 backstop_s=7200
 ignition_backstop() {
-  p1=''
-  for x in "$dev"/mmcblk[0-9]p1; do [ -e "$x" ] && p1=$x && break; done
+  p1=$(bootp 1) || p1=''
   [ -n "$p1" ] || return 0
   m=$run/oneauto-power.p1 w=''
   [ -d "$m" ] || mkdir -m 0700 "$m"

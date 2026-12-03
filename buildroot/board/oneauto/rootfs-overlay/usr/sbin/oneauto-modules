@@ -81,11 +81,24 @@ log "CAN modules loaded"
 # when oneauto-wifi steps aside. Both look at the same two files, so the radio has one owner, and brcmfmac is loaded for
 # it: radio is ap, client, or p1 (unreadable: neither; oneauto-wifi gives up on it too). The car's is the AP, and
 # with wireless off it is off.
+# bootp N: the boot disk's partition N, found from the data partition's mount (p5): /dev/mmcblk0pN on the SD card, /dev/sdXN on a
+# USB SSD the unit boots from (docs/design/storage.md; never another USB drive's). Without that mount (the tests', an early
+# boot), the card's: mmcblk[0-9]pN.
+bootp() {
+  while read -r s at _; do
+    [ "$at" = /var/lib/oneauto ] || continue
+    case $s in
+      # The data partition names the boot disk: its pN or nothing, never another disk's.
+      "$dev"/mmcblk[0-9]p5 | "$dev"/sd[a-z]5 | "$dev"/sd[a-z][a-z]5) if [ -e "${s%5}$1" ]; then echo "${s%5}$1"; return 0; fi; return 1 ;;
+    esac
+  done <"${mounts:-/proc/mounts}" 2>/dev/null
+  for s in "$dev"/mmcblk[0-9]p"$1"; do [ -e "$s" ] && { echo "$s"; return 0; }; done
+  return 1
+}
 radio=off
 [ "$wireless" != on ] || radio=ap
 if [ "$radio" = ap ] && [ "$img" = dev ]; then
-  p1=''
-  for d in "$dev"/mmcblk[0-9]p1; do [ -e "$d" ] && { p1=$d; break; }; done
+  p1=$(bootp 1) || p1=''
   mnt=$late/p1
   mkdir -m 0700 "$mnt"
   i=0

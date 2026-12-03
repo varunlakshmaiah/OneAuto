@@ -579,9 +579,10 @@ fn unreadable_area_is_never_formatted() {
 fn card_from_data_mount() {
     let m = "/dev/root / squashfs ro 0 0\n/dev/mmcblk1p5 /var/lib/oneauto ext4 rw,noatime 0 0\n";
     assert_eq!(card_of(m).as_deref(), Some("mmcblk1"));
+    assert_eq!(card_of("/dev/sda5 /var/lib/oneauto ext4 rw 0 0").as_deref(), Some("sda"), "a USB SSD boot");
     for bad in [
         "",
-        "/dev/sda5 /var/lib/oneauto ext4 rw 0 0",
+        "/dev/sda4 /var/lib/oneauto ext4 rw 0 0",
         "/dev/mmcblk0p3 /var/lib/oneauto ext4 rw 0 0",
         "/dev/mmcblk0p6 /var/lib/oneauto ext4 rw 0 0",
         "/dev/mmcblk0p5 /mnt ext4 rw 0 0",

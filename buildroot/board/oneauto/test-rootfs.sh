@@ -925,7 +925,7 @@ t=fstab_data_by_device_nofail # R72, R116: the data partition (p5) nodev,nosuid,
 # By device, not LABEL= (which probed every block device, root B's garbage too): the card is mmcblk0 on the Pi and
 # mmcblk1 in QEMU (tools/qemu-smoke.sh), and the line for the device that isn't there fails at once, quietly (nofail).
 data=$(lines "$fstab" | awk '$2 == "/var/lib/oneauto"')
-[ "$(awk '{ print $1 }' <<<"$data" | tr '\n' ' ')" = "/dev/mmcblk0p5 /dev/mmcblk1p5 " ] || fail "data lines: $data"
+[ "$(awk '{ print $1 }' <<<"$data" | tr '\n' ' ')" = "/dev/mmcblk0p5 /dev/mmcblk1p5 /dev/sda5 " ] || fail "data lines: $data"
 while read -r spec _ type opts dump pass; do
   [ "$type $dump $pass" = "ext4 0 0" ] || fail "$spec's line: $type $dump $pass"
   for o in rw noatime nodev nosuid noexec errors=remount-ro nofail; do
@@ -935,7 +935,7 @@ done <<<"$data"
 ! lines "$fstab" | grep -q 'LABEL=' || fail "fstab still mounts by label"
 # BusyBox mount -a goes on after a failure, and the data lines are last anyway. nofail is a BusyBox flag only with
 # DESKTOP: without it ext4 would get "nofail" and refuse the mount (busybox.fragment).
-[ "$(lines "$fstab" | tail -n 2)" = "$data" ] || fail "the data lines are not the last fstab lines"
+[ "$(lines "$fstab" | tail -n 3)" = "$data" ] || fail "the data lines are not the last fstab lines"
 for m in /sys /run /tmp; do lines "$fstab" | awk -v m=$m '$2 == m { f = 1 } END { exit !f }' || fail "no $m in fstab"; done
 ! lines "$fstab" | awk '$2 == "/proc" || $2 == "/" { f = 1 } END { exit !f }' || fail "fstab mounts / or /proc"
 echo "ok $t"

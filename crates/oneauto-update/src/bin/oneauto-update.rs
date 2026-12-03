@@ -156,21 +156,15 @@ mod linux {
 
     // ---- the card ------------------------------------------------------------------------------------------------
 
-    /// The card holding the data partition (p5), as /dev/mmcblkN: mmcblk0 on the Pi, mmcblk1 in QEMU.
+    /// The disk holding the data partition (p5), as /dev/mmcblkN (the SD card: mmcblk0 on the Pi, mmcblk1 in QEMU) or
+    /// /dev/sdX (a USB SSD the unit boots from, docs/design/storage.md).
     fn find_card() -> Result<String, String> {
         let mounts = std::fs::read_to_string("/proc/mounts").map_err(|e| e.to_string())?;
-        let dev = mounts.lines().find_map(|l| {
-            let f: Vec<&str> = l.split(' ').collect();
-            (f.get(1) == Some(&DATA)).then(|| f[0].to_string())
-        });
-        match dev.as_deref().and_then(|d| d.strip_suffix("p5")) {
-            Some(card) if card.starts_with("/dev/mmcblk") && card[11..].bytes().all(|b| b.is_ascii_digit()) => Ok(card.into()),
-            _ => Err("the data partition (p5) isn't mounted from the SD card".into()),
-        }
+        oneauto_update::disk::boot_disk(&mounts).ok_or_else(|| "the data partition (p5) isn't mounted from the SD card or a USB disk".into())
     }
 
     fn part(card: &str, slot: Slot) -> String {
-        format!("{card}p{}", if slot == Slot::A { 6 } else { 3 })
+        oneauto_update::disk::part_name(card, if slot == Slot::A { 6 } else { 3 })
     }
 
     #[derive(Clone, Copy, PartialEq)]
@@ -204,7 +198,7 @@ mod linux {
 
     impl RealCard {
         fn p1(&self) -> String {
-            format!("{}p1", self.card)
+            oneauto_update::disk::part_name(&self.card, 1)
         }
 
         fn ensure(&mut self, want: Mnt) -> io::Result<()> {
