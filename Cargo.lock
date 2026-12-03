@@ -3654,6 +3654,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oneauto-guidance"
+version = "0.18.0"
+dependencies = [
+ "oneauto-maps",
+ "oneauto-navtypes",
+ "oneauto-speech",
+]
+
+[[package]]
 name = "oneauto-mappack"
 version = "0.18.0"
 dependencies = [

@@ -1,0 +1,16 @@
+[package]
+name = "oneauto-guidance"
+description = "OneAuto's turn-by-turn guidance state machine: map matching, progress, off-route and reroute, ETA and prompt scheduling (pure logic)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oneauto-navtypes = { path = "../oneauto-navtypes" }
+
+# Tests only: the GPX writer the drive's breadcrumb uses, and the phrase layer the prompts must agree with.
+[dev-dependencies]
+oneauto-maps = { path = "../oneauto-maps" }
+oneauto-speech = { path = "../oneauto-speech" }
