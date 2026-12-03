@@ -3652,6 +3652,7 @@ name = "oneauto-maps"
 version = "0.18.0"
 dependencies = [
  "oneauto-data",
+ "oneauto-navtypes",
 ]
 
 [[package]]

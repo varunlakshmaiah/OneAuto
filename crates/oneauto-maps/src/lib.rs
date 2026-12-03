@@ -15,6 +15,7 @@
 
 pub mod layers;
 pub mod merc;
+pub mod packs;
 pub mod places;
 pub mod proto;
 pub mod synth;
