@@ -68,8 +68,8 @@ rtc_read() {
   fi
 }
 
-# devices: OneAuto's hw file (vehicle::hw_line), read as oneauto, 32 bytes at most, within 2 s: seven numbers, "rtc
-# uart5 ignition keep-power amplifier reverse lights" (a role's 0: none). Only additions: what is up stays up until
+# devices: OneAuto's hw file (vehicle::hw_line), read as oneauto, 32 bytes at most, within 2 s: eight numbers, "rtc
+# uart5 ignition keep-power amplifier reverse lights button" (a role's 0: none; seven, without the button, are taken too). Only additions: what is up stays up until
 # the next start. Each pin must be one of $pins, and an output no input's.
 hw() {
   f=$data/hw h=''
@@ -81,11 +81,11 @@ hw() {
   set -- $h
   set +f
   [ -n "$h" ] || return 0
-  [ $# = 7 ] || { log "devices: the hw file is not seven numbers; ignored"; return 0; }
+  [ $# = 7 ] || [ $# = 8 ] || { log "devices: the hw file is not eight numbers; ignored"; return 0; }
   for x in "$@"; do
     case $x in '' | *[!0-9]* | ???*) log "devices: the hw file has junk; ignored"; return 0 ;; esac
   done
-  rtc=$1 uart=$2 ign=$3 latch=$4 remote=$5 rev=$6 lights=$7
+  rtc=$1 uart=$2 ign=$3 latch=$4 remote=$5 rev=$6 lights=$7 button=${8:-0}
   [ "$uart" != 1 ] || uart5
   if [ "$rtc" = 1 ] && [ ! -e "$sys/bus/i2c/devices/1-0068" ]; then
     if echo ds3231 0x68 >"$sys/bus/i2c/devices/i2c-1/new_device" 2>/dev/null; then
@@ -102,6 +102,9 @@ hw() {
   gpio_in ignition "$ign"
   gpio_in reverse "$rev"
   gpio_in lights "$lights"
+  # The power button, a switch to GND: never on a pin another role has (an output would be driven into it).
+  case " $ign $latch $remote $rev $lights " in *" $button "*) [ "$button" = 0 ] || log "devices: GPIO $button is another role's; the power button refused"; button=0 ;; esac
+  [ "$button" = 0 ] || gpio_in button "$button"
   chmod 0644 "$d/gpio.tmp" && mv -f "$d/gpio.tmp" "$d/gpio"
   # The amplifier first, so it is released first. It starts low: OneAuto asks for it ("a") once its audio device is
   # open, and off ("m") before it closes (f-install: no pop either way).

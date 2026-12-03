@@ -422,6 +422,7 @@ mod linux {
                         let c = match role.as_str() {
                             "ignition" => Chan::Ignition,
                             "reverse" => Chan::Reverse,
+                            "button" => Chan::Button,
                             _ => Chan::Lights,
                         };
                         if tx.send(Line::Value(c, if *v { 1.0 } else { 0.0 })).is_err() {

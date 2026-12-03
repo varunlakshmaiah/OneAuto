@@ -8,6 +8,7 @@
 
 pub mod amp;
 pub mod backlight;
+pub mod button;
 pub mod ignition;
 
 use std::path::{Path, PathBuf};
@@ -358,6 +359,8 @@ pub struct PowerShared {
     /// The HDMI monitor: what it can do as the helper last said, and Detect asked for a new look (taken at the next tick).
     hdmi: Arc<Mutex<Option<oneauto_screen::hdmi::Caps>>>,
     hdmi_detect: Arc<std::sync::atomic::AtomicBool>,
+    /// The power button's short press blanked the screen (the backlight's floor); not saved, so every start is lit.
+    screen_off: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl PowerShared {
@@ -407,6 +410,15 @@ impl PowerShared {
     /// f-install: the banner's "Stay on" tapped: `STAY_MINUTES` from now, at the next tick.
     pub fn stay_on(&self) {
         self.stay.store(STAY_MINUTES, Relaxed);
+    }
+
+    /// The power button, pressed briefly: "Stay on" while the banner offers it, else the screen off or on again.
+    pub fn button_short(&self) {
+        if self.get().stay {
+            self.stay_on();
+        } else {
+            self.screen_off.fetch_xor(true, Relaxed);
+        }
     }
 
     /// The request asked and not yet taken, taken.
@@ -669,7 +681,7 @@ impl Power {
         if std::mem::discriminant(&before) != std::mem::discriminant(&phase) {
             log::info!("power: {before:?} -> {phase:?} (ignition {on:?}, under-voltage {low})");
         }
-        let monitor = backlight::level(s, self.machine.dimmed());
+        let monitor = if self.shared.screen_off.load(Relaxed) { backlight::MIN_LEVEL as u8 } else { backlight::level(s, self.machine.dimmed()) };
         // The monitor's own brightness, when it holds it: the software dim then draws nothing.
         let took = self.hdmi_tick(now, s, monitor, phase, &cfg);
         let level = if took { 100 } else { monitor };

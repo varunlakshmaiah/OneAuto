@@ -182,6 +182,8 @@ pub struct DriveSettings {
     pub pin_remote: u8,
     pub pin_reverse: u8,
     pub pin_lights: u8,
+    /// The power button's pin, one of `BUTTON_PINS` (0: no button, the default): docs/user/power-button-wiring.md.
+    pub pin_button: u8,
     /// The ignition (and reverse, lights) inputs are on when their pin reads high (a divider, or an optocoupler's
     /// output with a pull-down); off: on when low.
     pub inputs_high: bool,
@@ -231,6 +233,9 @@ pub const PINS: [u8; 10] = [5, 16, 17, 19, 20, 21, 22, 24, 26, 27];
 /// The plan's pins: ignition 17 (pin 11), keep-power 27 (pin 13), amplifier 22 (pin 15), reverse 16 (pin 36),
 /// lights 20 (pin 38).
 pub const DEFAULT_PINS: [u8; 5] = [17, 27, 22, 16, 20];
+/// The pins the power button may take: free in the plan, and not the fan's 24, the backlight's PWM 18 or the old power-off 26. 5
+/// is pulled up at reset (a switch to GND needs that); 19 and 21 need `gpio=<pin>=pu` in config.txt first.
+pub const BUTTON_PINS: [u8; 3] = [5, 19, 21];
 pub const TYRE_UNITS: [&str; 3] = ["kPa", "psi", "bar"];
 pub const ANALOG_NAMES: [&str; 7] = ["", "Oil pressure", "Fuel level", "Boost", "Oil temperature", "Voltage", "Analogue"];
 pub const ANALOG_UNITS: [&str; 6] = ["V", "bar", "psi", "kPa", "%", "°C"];
@@ -264,6 +269,7 @@ impl Default for DriveSettings {
             pin_remote,
             pin_reverse,
             pin_lights,
+            pin_button: 0,
             inputs_high: true,
             lights_night: false,
             probes: Default::default(),
@@ -291,7 +297,7 @@ pub enum DriveChange {
     ImuMount(Vec<f64>),
     /// devices: a device (an id of `DEVICE_IDS`) added or removed.
     Added(String, bool),
-    /// A GPIO role (0 ignition, 1 keep-power, 2 amplifier, 3 reverse, 4 lights) to the next or previous free pin.
+    /// A GPIO role (0 ignition, 1 keep-power, 2 amplifier, 3 reverse, 4 lights, 5 the power button) to the next or previous free pin.
     PinStep(usize, i32),
     InputsHigh(bool),
     LightsNight(bool),
@@ -353,6 +359,10 @@ impl DriveSettings {
         if self.pins_clash() {
             [self.pin_ignition, self.pin_latch, self.pin_remote, self.pin_reverse, self.pin_lights] = DEFAULT_PINS;
         }
+        let roles = [self.pin_ignition, self.pin_latch, self.pin_remote, self.pin_reverse, self.pin_lights];
+        if self.pin_button != 0 && (!BUTTON_PINS.contains(&self.pin_button) || roles.contains(&self.pin_button)) {
+            self.pin_button = 0;
+        }
         self.probes.retain(|id, n| oneauto_sensors::w1::is_probe(id) && ["outside", "cabin"].contains(&n.as_str()));
         self.analog.resize(4, Analog::default());
         for a in &mut self.analog {
@@ -369,6 +379,12 @@ impl DriveSettings {
         }
         self.serial.retain(|p, r| oneauto_mesh::link::port_ok(p) && SERIAL_ROLES[1..].contains(&r.as_str()));
         *self != old
+    }
+
+    /// What the power button's setting offers: off (0), then each of `BUTTON_PINS` no other role has.
+    pub fn button_choices(&self) -> Vec<u8> {
+        let roles = [self.pin_ignition, self.pin_latch, self.pin_remote, self.pin_reverse, self.pin_lights];
+        std::iter::once(0).chain(BUTTON_PINS.into_iter().filter(|p| !roles.contains(p))).collect()
     }
 
     /// Two roles on one pin (the amplifier's 0 is none).
@@ -412,6 +428,9 @@ impl DriveSettings {
                 }
             }
             DriveChange::Added(..) => {}
+            DriveChange::PinStep(5, by) => {
+                self.pin_button = cycle(&self.button_choices(), self.pin_button, by);
+            }
             DriveChange::PinStep(role, by) if role < 5 => {
                 // The next pin no other role has; the amplifier may also have none (0).
                 let mut list: Vec<u8> = PINS.to_vec();
@@ -419,7 +438,7 @@ impl DriveSettings {
                     list.insert(0, 0);
                 }
                 let mut pins = [self.pin_ignition, self.pin_latch, self.pin_remote, self.pin_reverse, self.pin_lights];
-                let taken: Vec<u8> = pins.iter().enumerate().filter(|(i, p)| *i != role && **p != 0).map(|(_, p)| *p).collect();
+                let taken: Vec<u8> = pins.iter().enumerate().filter(|(i, p)| *i != role && **p != 0).map(|(_, p)| *p).chain([self.pin_button]).collect();
                 list.retain(|p| !taken.contains(p) || *p == pins[role]);
                 pins[role] = cycle(&list, pins[role], by.signum());
                 [self.pin_ignition, self.pin_latch, self.pin_remote, self.pin_reverse, self.pin_lights] = pins;
