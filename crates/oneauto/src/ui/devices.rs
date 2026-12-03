@@ -16,7 +16,7 @@ use crate::settings::{Analog, DriveChange, SettingChange, Settings};
 use crate::vehicle::drive::DriveCmd;
 
 /// Each kind: its id (the settings' and the sensor process's), its name, and what the wizard says while it looks.
-pub const KINDS: [(&str, &str, &str); 18] = [
+pub const KINDS: [(&str, &str, &str); 19] = [
     ("obd", "OBD-II adapter", "an OBD-II adapter"),
     ("imu", "Motion sensor", "a motion sensor"),
     ("gnss", "GNSS receiver", "a GNSS receiver"),
@@ -40,6 +40,8 @@ pub const KINDS: [(&str, &str, &str); 18] = [
     ("mesh", "Mesh radio (Meshtastic)", "a mesh radio board"),
     // The monitor's own brightness (DDC/CI) and power (CEC) over its HDMI cable, through the display helper.
     ("hdmi", "HDMI display control", "an HDMI monitor that takes DDC/CI or CEC"),
+    // Vehicle parts (ui::parts): a fan on a GPIO and a WS2812 LED ring on SPI0; the knob's second one is on the knob's panel.
+    ("parts", "Fan and LED ring", "a fan or an LED ring"),
 ];
 
 /// How long the wizard waits for the sensor process's answers (GNSS listens at three speeds on each port).
@@ -95,6 +97,8 @@ pub struct Info {
     pub radio_noise: Vec<(u32, f32)>,
     pub radio_sim: bool,
     pub radio_link: String,
+    /// Vehicle parts: the Bluetooth OBD adapter, BLE tyre sensors, fan, second knob and ring.
+    pub parts: super::parts::Info,
 }
 
 impl Info {
@@ -150,6 +154,7 @@ pub fn added(s: &Settings, id: &str) -> bool {
     match id {
         "obd" => s.vehicle_connect_at_start,
         "sound" | "knob" | "screen" | "sensorbus" | "mesh" => true,
+        "parts" => s.parts.fan || s.parts.ring,
         "camera" => s.camera.added(),
         _ => s.drive.has(id),
     }
@@ -165,6 +170,7 @@ pub fn detected(i: &Info, id: &str) -> Option<(bool, String)> {
         "sound" => Some((false, "no sound card".into())),
         "mesh" => i.mesh.clone(),
         "hdmi" => i.hdmi.map(|c| (c.ddc || c.cec, if c.ddc || c.cec { c.words().to_string() } else { "Not supported: the monitor answers neither DDC/CI nor CEC (some monitors, docks and adapters hide them)".into() })),
+        "parts" => Some((i.parts.fan.is_some() || (!i.parts.ring.is_empty() && !i.parts.ring.contains("cannot")), "optional: turn the fan or the ring on in its panel; neither can be detected by looking".into())),
         "knob" if !i.knobs.is_empty() => Some((true, format!("Seen: {}", i.knobs.join(", ")))),
         "knob" => Some((false, "no key pressed on a knob or keypad yet: press one".into())),
         "screen" => Some((true, if i.display.is_empty() { "the display is starting".into() } else { format!("{}, the shell at its own size", i.display) })),
@@ -188,6 +194,7 @@ pub fn state(i: &Info, s: &Settings, id: &str) -> (State, String) {
     let fresh = |c| i.value(c).is_some();
     let (ok, why) = match id {
         "obd" => (i.obd_live, i.obd.clone()),
+        "parts" => (i.parts.fan.as_ref().is_some_and(|f| f.error.is_none()) || (s.parts.ring && !i.parts.ring.is_empty() && !i.parts.ring.contains("cannot")), if s.parts.fan { super::parts::fan_words_for(&i.parts, s) } else { i.parts.ring.clone() }),
         "sound" | "knob" | "screen" | "mesh" | "hdmi" => (found.as_ref().is_some_and(|f| f.0), found.map(|f| f.1).unwrap_or_default()),
         "camera" if s.camera.device == oneauto_camera::TEST => (true, "the test pattern (the simulator)".into()),
         "camera" => (i.cameras.iter().any(|c| c.0 == s.camera.device), format!("{}: {}", s.camera.device, if i.cameras.iter().any(|c| c.0 == s.camera.device) { "plugged in" } else { "not plugged in" })),
@@ -228,6 +235,8 @@ pub enum Go {
     Sniff(String),
     Can(oneauto_can::proto::Cmd),
     OpenMessages,
+    /// Vehicle parts: a Bluetooth scan, pair or forget, or a tyre sensor's wheel being learnt.
+    Parts(super::parts::PartsCmd),
     /// f-radio: the radio's own (the simulator, its tools).
     Ui(Box<super::UiAction>),
 }
@@ -299,7 +308,7 @@ fn step(i: &Info, k: usize, since: Instant, now: Instant) -> (Option<bool>, Stri
 /// Add all found adds these when found: not the GPIO roles (a pin always reads something: the maintainer checks the level
 /// changes with the key first), and not what is always there.
 fn auto_add(id: &str) -> bool {
-    !matches!(id, "power" | "body" | "sound" | "knob" | "camera" | "screen" | "sensorbus" | "mesh" | "hdmi")
+    !matches!(id, "power" | "body" | "sound" | "knob" | "camera" | "screen" | "sensorbus" | "mesh" | "hdmi" | "parts")
 }
 
 /// The changes Add all found makes: each device found and not yet added; nothing already added is touched.
@@ -389,6 +398,7 @@ fn panel(k: usize, i: &Info, s: &Settings) -> (Vec<Row>, String, &'static str) {
         "screen" => rows.extend(screen_rows(s, i)),
         "sensorbus" => {}
         "mesh" => rows.push(row("Open Messages: the radio's set-up, name and region", "", Go::OpenMessages)),
+        "parts" => {}
         _ if added(s, id) => rows.push(row(format!("Remove {name}"), if matches!(id, "rtc" | "power" | "body" | "gnss") { "Stops at the next start" } else { "" }, Go::Remove(k))),
         _ => rows.push(row(format!("Add {name}"), "", Go::Add(k))),
     }
@@ -408,6 +418,7 @@ fn panel(k: usize, i: &Info, s: &Settings) -> (Vec<Row>, String, &'static str) {
             rows.push(row("Fill-up: the tank is full now", "", Go::Set(SettingChange::Drive(DriveChange::FillUp(i.trip_fuel_l)))));
             rows.extend(super::vehnet::gear_rows(i, s)); // vehnet 7
             rows.extend(port_rows(i, s));
+            rows.extend(super::parts::obd_rows(&i.parts, s));
         }
         "mesh" => rows.extend(port_rows(i, s)),
         "hdmi" => {
@@ -482,6 +493,7 @@ fn panel(k: usize, i: &Info, s: &Settings) -> (Vec<Row>, String, &'static str) {
             rows.push(row("Radio spectrum and calibration", "Open", Go::Ui(Box::new(super::UiAction::OpenRadioTools(98_300_000)))));
             let next = crate::units::Press::KEYS[(crate::units::Press::KEYS.iter().position(|&k| k == u.press.key()).unwrap_or(0) + 1) % crate::units::Press::KEYS.len()];
             rows.push(row(format!("Units: {}", u.press_unit()), "Change (every pressure)", Go::Set(SettingChange::Unit("pressure", next.into()))));
+            rows.extend(super::parts::tyre_rows(&i.parts, s, &i.heard.iter().map(|h| (h.0.clone(), h.1)).collect::<Vec<_>>()));
             rows.push(row(format!("Band: {}", if d.tpms_315 { "315 MHz" } else { "433.92 MHz" }), "Change", Go::Set(SettingChange::Drive(DriveChange::Tpms315(!d.tpms_315)))));
             let up = if d.tyre_low_kpa >= crate::settings::TYRE_LOW_KPA.1 { -((crate::settings::TYRE_LOW_KPA.1 - crate::settings::TYRE_LOW_KPA.0) as i32) } else { 10 };
             rows.push(row(format!("Warn below: {}", u.fmt_press(f64::from(d.tyre_low_kpa))), "Puncture below 70 %", Go::Set(SettingChange::Drive(DriveChange::TyreStep(up)))));
@@ -517,7 +529,11 @@ fn panel(k: usize, i: &Info, s: &Settings) -> (Vec<Row>, String, &'static str) {
             rows.push(info(format!("Outputs: {}", if i.outputs.is_empty() { "none".into() } else { i.outputs.join(", ") }), ""));
             rows.push(info(format!("Microphones: {}", if i.mics.is_empty() { "none".into() } else { i.mics.join(", ") }), ""));
         }
-        "knob" => rows.push(info("A Raspberry Pi Pico knob: hardware/knob-pico in the source (untested)", "")),
+        "knob" => {
+            rows.push(info("A Raspberry Pi Pico knob: hardware/knob-pico in the source (untested)", ""));
+            rows.extend(super::parts::knob_rows(&i.parts, s));
+        }
+        "parts" => rows.extend(super::parts::parts_rows(&i.parts, s, u)),
         "camera" => rows.extend(camera_rows(s, d)),
         "adc" => {
             for (n, a) in d.analog.iter().enumerate().take(4) {
@@ -527,7 +543,7 @@ fn panel(k: usize, i: &Info, s: &Settings) -> (Vec<Row>, String, &'static str) {
         "can" | "sensorbus" | "canbox" => rows.extend(super::vehnet::panel(id, i, s)),
         _ => {}
     }
-    (rows, note, if matches!(id, "sound" | "knob" | "screen") { "" } else { "Detect" })
+    (rows, note, if matches!(id, "sound" | "knob" | "screen" | "parts") { "" } else { "Detect" })
 }
 
 /// g-batch 7: each USB serial port plugged in or with a role saved, and its role: a tap steps auto, mesh radio, OBD-II

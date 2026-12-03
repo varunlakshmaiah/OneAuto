@@ -3574,6 +3574,7 @@ dependencies = [
  "oneauto-btmusic",
  "oneauto-camera",
  "oneauto-can",
+ "oneauto-ctl",
  "oneauto-data",
  "oneauto-dsp",
  "oneauto-guidance",

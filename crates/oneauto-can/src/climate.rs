@@ -157,6 +157,68 @@ impl Profile {
     }
 }
 
+/// A loaded profile with the DBC messages its `send` lines write to: what the CAN process holds while one is selected.
+#[derive(Clone, Debug)]
+pub struct Unit {
+    pub stem: String,
+    pub profile: Profile,
+    pub messages: Vec<Message>,
+}
+
+/// The status the page reads: `<name>;<example 0|1>;<role>:<min>:<max>:<step>,...;<bus interface or ->`. The state word is
+/// `ready` (a profile and a sendable bus), `readonly` (a profile, no bus), `absent` (no such file) or `off`.
+pub fn status_text(p: &Profile, bus: Option<&str>) -> String {
+    let sends: Vec<String> = p.send.iter().map(|s| format!("{}:{}:{}:{}", s.role.word(), s.min, s.max, s.step)).collect();
+    format!("{};{};{};{}", p.name.replace(';', ","), u8::from(p.example), if sends.is_empty() { "-".into() } else { sends.join(",") }, bus.unwrap_or("-"))
+}
+
+impl Unit {
+    pub fn new(stem: &str, profile_text: &str, dbcs: &[&str]) -> (Unit, usize) {
+        let (profile, skipped) = Profile::parse(profile_text);
+        let messages = dbcs.iter().flat_map(|t| dbc::parse(t).0).collect();
+        (Unit { stem: stem.into(), profile, messages }, skipped)
+    }
+
+    /// (state, text) for `bus`, the interface frames may go to (the engine's: only one marked as the bus).
+    pub fn status(&self, bus: Option<&str>) -> (&'static str, String) {
+        let sendable = bus.is_some() && !self.profile.send.is_empty();
+        (if sendable { "ready" } else { "readonly" }, status_text(&self.profile, if sendable { bus } else { None }))
+    }
+
+    /// The frame for a change and the interface to send it on, or why not in plain words.
+    pub fn send(&self, role: Role, value: f64, bus: Option<&str>) -> Result<(String, Frame), String> {
+        let Some(bus) = bus else { return Err("read-only: no interface is set to the bus role".into()) };
+        if !self.profile.can_send(role) {
+            return Err(format!("the profile has no way to change the {}", role.word()));
+        }
+        self.profile.frame(role, value, &self.messages).map(|f| (bus.to_string(), f)).ok_or_else(|| "the DBC does not fit that value".to_string())
+    }
+}
+
+/// A made-up climate unit for the simulator: it answers a change the way a car's would, by showing it. Its state is what the
+/// `show` signals would carry.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Loopback(pub [f64; 6]);
+
+impl Default for Loopback {
+    fn default() -> Self {
+        Loopback([21.0, 3.0, 1.0, 1.0, 0.0, 0.0])
+    }
+}
+
+impl Loopback {
+    /// A change applied, held to the profile's range (a profile with no `send` for the role leaves it alone).
+    pub fn apply(&mut self, p: &Profile, role: Role, value: f64) {
+        if let (Some(v), Some(i)) = (p.snap(role, value), ROLES.iter().position(|r| r.0 == role)) {
+            self.0[i] = v;
+        }
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = (Chan, f64)> + '_ {
+        ROLES.iter().zip(self.0).map(|(r, v)| (r.2, v))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,5 +312,38 @@ mod tests {
         let mut data = [0u8; 8];
         assert!(!dbc::put(s, &mut data, 2048.0) && !dbc::put(s, &mut data, f64::NAN) && data == [0; 8]);
         assert!(!dbc::put(s, &mut [0u8; 2], 1.0), "the frame is too short");
+    }
+
+    #[test]
+    fn a_unit_says_ready_or_read_only_and_builds_the_frame() {
+        let (u, skipped) = Unit::new("example", EXAMPLE, &[crate::dbc::CLIMATE_DBC]);
+        assert_eq!(skipped, 0);
+        let (state, text) = u.status(None);
+        assert_eq!(state, "readonly");
+        assert!(text.ends_with(";-") && text.contains("temp:16:30:0.5"), "{text}");
+        let (state, text) = u.status(Some("can1"));
+        assert_eq!((state, text.rsplit(';').next()), ("ready", Some("can1")));
+        assert!(u.send(Role::Temp, 22.0, None).unwrap_err().contains("read-only"));
+        let (iface, f) = u.send(Role::Temp, 22.3, Some("can1")).unwrap();
+        assert_eq!((iface.as_str(), f.id), ("can1", 1056), "snapped to 22.5 and written to CLIMATE_CMD");
+        assert_eq!(f.data[0], 25, "(22.5 - 10) / 0.5");
+        // A profile with no send lines is read-only whatever the bus.
+        let (u, _) = Unit::new("x", "profile X\nshow temp CLIMATE_STATE.SetTemp\n", &[crate::dbc::CLIMATE_DBC]);
+        assert_eq!(u.status(Some("can1")).0, "readonly");
+        assert!(u.send(Role::Fan, 3.0, Some("can1")).is_err());
+    }
+
+    #[test]
+    fn the_simulated_unit_shows_what_it_was_told() {
+        let (u, _) = Unit::new("example", EXAMPLE, &[crate::dbc::CLIMATE_DBC]);
+        let mut l = Loopback::default();
+        l.apply(&u.profile, Role::Temp, 99.0);
+        l.apply(&u.profile, Role::Fan, 5.0);
+        l.apply(&u.profile, Role::Ac, 0.0);
+        let v: Vec<(Chan, f64)> = l.values().collect();
+        assert_eq!(v[0], (Chan::ClimTemp, 30.0), "held to the range");
+        assert_eq!(v[1], (Chan::ClimFan, 5.0));
+        assert_eq!(v[2], (Chan::ClimMode, 1.0));
+        assert_eq!(v[3], (Chan::ClimAc, 0.0));
     }
 }

@@ -33,6 +33,7 @@ import { AboutPage } from "about.slint";
 import { MapsPage } from "maps.slint";
 import { NavSearchPage } from "navsearch.slint";
 import { NavStopsPage } from "navstops.slint";
+import { ClimatePage } from "climate.slint";
 import { NavStrip } from "guide.slint";
 import { NetworkPage } from "network.slint";
 // f-radio: the Radio page and its data (ui/radio.rs).
@@ -286,6 +287,17 @@ export component App inherits Window {
     in property <string> nav-empty;
     in property <[string]> nav-stop-names;
     in property <bool> nav-can-add;
+    // The Climate page (ui/climate.rs).
+    in property <string> clim-title;
+    in property <string> clim-note;
+    in property <string> clim-temp;
+    in property <string> clim-fan;
+    in property <string> clim-mode;
+    in property <bool> clim-ac;
+    in property <bool> clim-recirc;
+    in property <bool> clim-defrost;
+    in property <bool> clim-sendable;
+    in property <bool> clim-available;
     in property <[bool]> nav-chips: [false, false, false, false, false, false];
     in property <length> side-x;
     in property <length> side-y;
@@ -383,7 +395,7 @@ export component App inherits Window {
             : root.screen == Screen.media ? "Media" : root.screen == Screen.browse ? "Browse" : root.screen == Screen.now-playing ? "Now Playing"
             : root.screen == Screen.queue ? "Queue" : root.screen == Screen.library ? "Library" : root.screen == Screen.phone ? "Phone" : root.screen == Screen.vehicle ? "Vehicle"
             : root.screen == Screen.apps ? "Apps" : root.screen == Screen.drive ? DriveData.title : root.connect-page ? "Android Auto"
-            : root.screen == Screen.equaliser ? "Equaliser" : root.screen == Screen.speakers ? "Speakers" : root.screen == Screen.about ? "About" : root.screen == Screen.maps ? "Maps" : root.screen == Screen.nav-search ? "Navigate" : root.screen == Screen.nav-stops ? "Stops"
+            : root.screen == Screen.equaliser ? "Equaliser" : root.screen == Screen.speakers ? "Speakers" : root.screen == Screen.about ? "About" : root.screen == Screen.maps ? "Maps" : root.screen == Screen.nav-search ? "Navigate" : root.screen == Screen.nav-stops ? "Stops" : root.screen == Screen.climate ? "Climate"
             : root.screen == Screen.network ? "Network" : root.screen == Screen.messages ? "Messages" : root.screen == Screen.radio ? "Radio" : root.screen == Screen.radio-tools ? "Radio tools" : root.screen == Screen.emergency ? "Emergency" : "";
         phone: root.phone-connected ? Live.phone-name + (Live.phone-battery != "" ? " · " + Live.phone-battery : "") : "";
         audio: Live.audio-out;
@@ -659,6 +671,23 @@ export component App inherits Window {
         row-clicked(i) => { root.row-clicked(i); }
         key-pressed(i) => { root.key-pressed(i); }
     }
+    if root.shell && root.screen == Screen.climate: ClimatePage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        title: root.clim-title;
+        note: root.clim-note;
+        temp: root.clim-temp;
+        fan: root.clim-fan;
+        mode: root.clim-mode;
+        ac: root.clim-ac;
+        recirc: root.clim-recirc;
+        defrost: root.clim-defrost;
+        sendable: root.clim-sendable;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
     if root.shell && root.screen == Screen.nav-stops: NavStopsPage {
         x: root.cx;
         y: root.cy;
@@ -849,6 +878,7 @@ export component App inherits Window {
         codes-open: root.codes-open;
         codes-text: root.codes-text;
         clear-armed: root.clear-armed;
+        climate: root.clim-available;
         focused: root.focused;
         clicked(b) => { root.clicked(b); }
     }

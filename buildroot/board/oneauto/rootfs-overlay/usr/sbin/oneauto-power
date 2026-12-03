@@ -145,6 +145,56 @@ gpio_out() {
   gpio_export "$2" || return 0
   echo "$3" >"$g/direction" && echo "$1 $2 $n" >>"$d/outputs" && log "devices: $1 on GPIO $2, $3"
 }
+# Vehicle parts (docs/user/knobs-and-rings.md): OneAuto's parts file (parts::PartsSettings::parts_line), read as oneauto, 64
+# bytes at most, within 2 s: six numbers, "knobA knobB knobSwitch fan ring unused" (a part off: 0). The knob's three pins become
+# inputs, and the fan's an output (low) whose value file is given to oneauto; each pin must be one of $pins and none another
+# role's. What is up is written to $d/parts for OneAuto ("knob A B SW", "fan N": sysfs numbers). The ring needs no pin here: its
+# SPI0 node is for oneauto (mdev) once spidev loads, which only a ring that is on asks for. Only additions: what is up stays
+# up until the next start.
+parts() {
+  f=$data/parts h=''
+  if [ -f "$f" ] && [ ! -L "$f" ]; then
+    h=$(timeout -s KILL 2 setpriv --nnp chpst -u oneauto:oneauto head -c 64 "$f" 2>/dev/null | head -n 1)
+  fi
+  set -f
+  # shellcheck disable=SC2086  # split on purpose, globbing off
+  set -- $h
+  set +f
+  [ -n "$h" ] || return 0
+  [ $# = 6 ] || { log "parts: the parts file is not six numbers; ignored"; return 0; }
+  for x in "$@"; do
+    case $x in '' | *[!0-9]* | ???*) log "parts: the parts file has junk; ignored"; return 0 ;; esac
+  done
+  ka=$1 kb=$2 ks=$3 fanp=$4 ring=$5
+  gpio_base || return 0
+  : >"$d/parts.tmp"
+  if [ "$ka" != 0 ] && [ "$kb" != 0 ] && [ "$ks" != 0 ]; then
+    if [ "$ka" = "$kb" ] || [ "$ka" = "$ks" ] || [ "$kb" = "$ks" ]; then
+      log "parts: the knob's pins are not three different ones; refused"
+    else
+      kn=''
+      for pin in "$ka" "$kb" "$ks"; do
+        if grep -qx "$pin" "$d/outputs" 2>/dev/null; then log "parts: GPIO $pin is an output this boot; the knob refused"; kn=''; break; fi
+        free_pin "$pin" && gpio_export "$pin" && echo in >"$g/direction" && echo "$pin" >>"$d/inputs" || { kn=''; break; }
+        kn="$kn $n"
+      done
+      [ -z "$kn" ] || { echo "knob$kn" >>"$d/parts.tmp"; log "parts: the second knob on GPIO $ka, $kb and $ks"; }
+    fi
+  fi
+  if [ "$fanp" != 0 ]; then
+    if grep -qx "$fanp" "$d/inputs" 2>/dev/null; then
+      log "parts: GPIO $fanp was an input this boot; the fan refused"
+    else
+      gpio_out fan "$fanp" low
+      fn=$((chip + fanp))
+      if chown oneauto:oneauto "$sys/class/gpio/gpio$fn/value" 2>/dev/null; then echo "fan $fn" >>"$d/parts.tmp"; else log "parts: the fan's pin is not set up"; fi
+    fi
+  fi
+  if [ "$ring" = 1 ]; then
+    modprobe spidev 2>/dev/null || log "parts: no spidev module: the ring cannot be driven"
+  fi
+  chmod 0644 "$d/parts.tmp" && mv -f "$d/parts.tmp" "$d/parts"
+}
 # f-install: OneAuto's newest support bundle (Settings › System › About; already redacted by OneAuto) copied to the
 # card's boot partition, ONEAUTO-SUPPORT/, the FAT one any computer reads (USB drives are mounted read-only, R147).
 # Read as oneauto (4 MiB at most), staged in root's /run, p1 read-write only for the copy, synced, unmounted.
@@ -349,6 +399,7 @@ ignition_backstop
   # devices: what the Devices page added (the clock module's driver among them; hw reads it if it starts one), then an
   # RTC the driver found from config.txt, in sysfs by now.
   hw
+  parts
   from=''
   { read -r from <"$state"; } 2>/dev/null
   [ "$from" = rtc ] || rtc_read
@@ -600,6 +651,7 @@ while :; do
     h) hdmi ;;
     g) gnss_clock ;;
     d) hw ;;
+    i) parts ;;
     a) amp 1 ;;
     b) support ;;
     m) amp 0 ;;

@@ -156,6 +156,8 @@ pub struct Settings {
     pub speech: SpeechSettings,
     /// The `[navigation]` table: offline guidance's options (crate::ui::navigate).
     pub navigation: NavigationSettings,
+    /// The `[parts]` table: the Bluetooth OBD adapter, BLE tyre sensors, fan, second knob, ring and Climate profile.
+    pub parts: crate::parts::PartsSettings,
 }
 
 /// The `[navigation]` table. `speed_alert`: say the posted limit (once) when the car goes over it (default off; the
@@ -587,6 +589,7 @@ impl Default for Settings {
             media: Default::default(),
             speech: Default::default(),
             navigation: Default::default(),
+            parts: Default::default(),
             performance: "off".into(),
         }
     }
@@ -784,6 +787,16 @@ pub fn load(path: &Path) -> Settings {
         Some(Ok(n)) => s.navigation = n,
         Some(Err(e)) => log::warn!("settings: navigation: {}; using its defaults", e.message().lines().next().unwrap_or_default()),
     }
+    match table.get("parts").cloned().map(toml::Value::try_into::<crate::parts::PartsSettings>) {
+        None => {}
+        Some(Ok(mut c)) => {
+            if c.sanitize() {
+                log::warn!("settings: parts has values out of range; held in range");
+            }
+            s.parts = c;
+        }
+        Some(Err(e)) => log::warn!("settings: parts: {}; using its defaults", e.message().lines().next().unwrap_or_default()),
+    }
     // vehnet: the [can] table, as drive's.
     match table.get("can").cloned().map(toml::Value::try_into::<crate::vehicle::can::CanSettings>) {
         None => {}
@@ -879,6 +892,8 @@ pub enum SettingChange {
     /// Spoken directions on or off, and their level in steps of percent.
     SpeechVoice(bool),
     SpeedAlert(bool),
+    /// The optional vehicle parts (crate::parts).
+    Parts(crate::parts::PartsChange),
     SpeechVolumeStep(i32),
     /// N-2: the Software update page's "Check when online".
     UpdateCheckOnline(bool),
@@ -1050,6 +1065,9 @@ impl SettingsHub {
             SettingChange::CallCleanup(on) => self.set(|s| s.call_cleanup = on),
             SettingChange::SpeechVoice(on) => self.set(|s| s.speech.voice = on),
             SettingChange::SpeedAlert(on) => self.set(|s| s.navigation.speed_alert = on),
+            SettingChange::Parts(c) => self.set(|s| {
+                s.parts.apply(c);
+            }),
             SettingChange::SpeechVolumeStep(by) => self.set(|s| s.speech.volume = step(s.speech.volume, by, SPEECH_VOLUME)),
             SettingChange::VehicleConnectAtStart(on) => self.set(|s| s.vehicle_connect_at_start = on),
             SettingChange::Country(c) if valid_country(&c) => self.set(|s| s.wifi_country = c),

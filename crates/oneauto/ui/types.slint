@@ -38,7 +38,9 @@ export enum Screen { splash, home, settings, diagnostics, projection, media, bro
     // Offline navigation: the search page (opened from the Map page).
     nav-search,
     // Offline navigation: the route's stops (the list with Remove, Add stop).
-    nav-stops }
+    nav-stops,
+    // Vehicle parts: the Climate page (hidden until a profile is loaded and its signals are seen).
+    climate }
 
 // R114: how a page sits in the shell (ui::page_kind). normal: the status bar above it and the bottom bar under it;
 // tall: no bottom bar (Apps, Settings); map: the rail collapses to its icons and the page takes the rest of the
@@ -140,7 +142,11 @@ export enum ButtonId { none, android-auto, settings, diagnostics, back, display-
     nav-go, nav-fuel, nav-charging, nav-parking, nav-food, nav-hospital, nav-atm, nav-start, nav-cancel, nav-stop, nav-done, nav-maps, nav-here,
     // Several stops: the preview's Add stop and Stops, a stop's Remove, guidance's Skip stop; Settings' speed limit alert.
     nav-add, nav-stops, nav-skip, nav-rm0, nav-rm1, nav-rm2, nav-rm3, nav-rm4, speed-alert,
-    unit-preset, unit-speed, unit-distance, unit-temperature, unit-pressure, unit-economy, unit-time, unit-date, unit-altitude, unit-coords, hdmi-off, performance, call-cleanup, power-button, speech-voice, speech-volume }
+    unit-preset, unit-speed, unit-distance, unit-temperature, unit-pressure, unit-economy, unit-time, unit-date, unit-altitude, unit-coords, hdmi-off, performance, call-cleanup, power-button, speech-voice, speech-volume,
+    // Vehicle parts (ui/parts.rs): Settings' rows for the Bluetooth OBD link, BLE tyre sensors, fan, second knob, ring and the
+    // Climate profile; and the Climate page's keys.
+    bt-obd, ble-tpms, fan-switch, fan-off, fan-full, knob2, knob-map, ring-switch, ring-bright, climate-profile,
+    open-climate, clim-temp-up, clim-temp-down, clim-fan-up, clim-fan-down, clim-ac, clim-recirc, clim-defrost, clim-mode }
 
 // w1-dsp: a slider of the DSP pages: its caption ("1k", "Level"), its value as shown ("+3.0 dB"), where the value
 // sits (0 at the bottom or left, 1 at the top or right), and whether the knob holds it (pushed: a turn changes it).
