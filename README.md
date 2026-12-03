@@ -206,6 +206,7 @@ Planned work, roughly in order. Nothing here is built yet unless marked; contrib
 (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 **Next**
+- [ ] Dashcam and CSI camera: recording, retention and incident protection are software complete and simulated, untested on hardware; its page and settings rows are not built (docs/user/dashcam.md)
 - [ ] Download updates to the large media partition instead of the 128 MB data partition
 - [ ] ADS-B and AIS decoders in the image, so aircraft and ships appear on the map (the radio modes and map layers exist)
 - [ ] Track Day: 0–100 km/h and quarter-mile timers, stored tracks and a results log (the lap timer exists)

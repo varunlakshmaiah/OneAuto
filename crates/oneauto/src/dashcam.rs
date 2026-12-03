@@ -38,7 +38,9 @@ impl Encoder for GstEncoder {
             inbox.lock().unwrap().push(Event::Opened(p.clone()));
             p.to_string_lossy().into_owned()
         };
-        self.opening = Some(Camera::open_async_with(desc, true, Box::new(move |c| drop(c.set_namer(name)))));
+        self.opening = Some(Camera::open_async_with(desc, true, Box::new(move |c| {
+            c.set_namer(name);
+        })));
         Ok(())
     }
 
