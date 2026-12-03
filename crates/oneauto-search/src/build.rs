@@ -303,7 +303,7 @@ pub fn build_from(src: &mut dyn Source, out: &Path, bbox: Bbox, progress: &mut d
             pend.push(Pending { node: mid, r });
         }
         count += 1;
-        if count % 2_000_000 == 0 {
+        if count.is_multiple_of(2_000_000) {
             progress(&format!("pass 2/3: {count} ways"));
         }
     })?;
@@ -320,13 +320,13 @@ pub fn build_from(src: &mut dyn Source, out: &Path, bbox: Bbox, progress: &mut d
         if want_nodes.binary_search(&id).map(|i| pos[i] = (to_fp(lat), to_fp(lon))).is_err() && tags.is_empty() {
             return;
         }
-        if !tags.is_empty() {
-            if let Some(r) = b.item(&tags, false) {
-                b.put(r, lat, lon);
-            }
+        if !tags.is_empty()
+            && let Some(r) = b.item(&tags, false)
+        {
+            b.put(r, lat, lon);
         }
         count += 1;
-        if count % 20_000_000 == 0 {
+        if count.is_multiple_of(20_000_000) {
             progress(&format!("pass 3/3: {count} nodes"));
         }
     })?;
@@ -567,7 +567,7 @@ pub fn synthetic(n: usize, bbox: Bbox, out: &Path) -> Result<usize, String> {
     for i in 0..n {
         let r = rnd();
         let name: String = (0..2 + (r % 3)).map(|k| SYL[((r >> (8 + k * 5)) % 24) as usize]).collect::<Vec<_>>().join("");
-        let name = format!("{}{} {}", &name[..1].to_uppercase(), &name[1..], SYL[((r >> 40) % 24) as usize]);
+        let name = format!("{}{} {}", name[..1].to_uppercase(), &name[1..], SYL[((r >> 40) % 24) as usize]);
         let lat = bbox.south + (bbox.north - bbox.south) * ((rnd() % 1_000_000) as f64 / 1e6);
         let lon = bbox.west + (bbox.east - bbox.west) * ((rnd() % 1_000_000) as f64 / 1e6);
         let mut tags: Tags = tagsets[(r >> 50) as usize % 8].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();

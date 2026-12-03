@@ -353,7 +353,7 @@ impl Index {
             i += 1;
         }
         // The most common tokens first, as many as the posting budget covers.
-        word.toks.sort_by(|a, b| b.0.count.cmp(&a.0.count));
+        word.toks.sort_by_key(|t| std::cmp::Reverse(t.0.count));
         let mut sum = 0usize;
         word.toks.retain(|(t, _)| {
             let keep = sum < POSTING_CAP;

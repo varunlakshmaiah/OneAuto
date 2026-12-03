@@ -78,6 +78,7 @@ pub enum Source {
     Mem(Vec<u8>),
 }
 
+#[allow(clippy::len_without_is_empty)]
 impl Source {
     pub fn len(&self) -> std::io::Result<u64> {
         Ok(match self {

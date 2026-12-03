@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.18.0 — unreleased
+
+Offline maps and navigation, in progress.
+
+- **Offline place search, library only (`oneauto-search`):** the `search.oas` index (documented, versioned, little-endian, read with bounded positioned reads, never loaded whole) and its query engine: multi-word AND with a prefix last word, ranking by match, kind and distance to the map's position, one typo in words of 5+ letters, category words (petrol, fuel, atm, hospital, ...) nearest first, typed coordinates, accents folded, Kannada/Hindi/Tamil/Telugu words as opaque tokens plus `name:en`, `alt_name` and transliterations. A host-side builder from OSM PBF is behind the cargo feature `build` (the `osmpbf` crate, MIT, never in the image). Tested on hand-built OSM fixtures and hostile files; not wired into any screen yet, and not run on a Pi. Real extracts have few mapped addresses in India, so most hits are places, roads and points of interest.
+
 ## v0.17.0 — 3 December 2026
 
 A restricted media-decoding helper (opt-in), a power button, and Bluetooth sensor groundwork (not usable yet).
