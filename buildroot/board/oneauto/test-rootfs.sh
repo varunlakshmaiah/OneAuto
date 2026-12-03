@@ -1070,4 +1070,4 @@ read_by() { grep -hoE "(wireless|country|hotspot|internet)=[*a-z]*\)" "$@" | sed
 [ "$(read_by $ov/usr/sbin/oneauto-modules)" = "internet=wireless=" ] || fail "oneauto-modules reads $(read_by $ov/usr/sbin/oneauto-modules)"
 [ "$(read_by $ov/usr/sbin/oneauto-wireless)" = "country=hotspot=wireless=" ] || fail "oneauto-wireless reads $(read_by $ov/usr/sbin/oneauto-wireless)"
 [ "$(read_by $ov/usr/sbin/oneauto-modules $ov/usr/sbin/oneauto-wireless)" = "$written" ] || fail "a ui-up word nobody reads, or read and never written"
-echo "ok $t: oneauto-power takes a b c d f g k m n o p r s t w x y, as OneAuto asks; ui-up says country hotspot internet wireless, each read by root"
+echo "ok $t: oneauto-power takes a b c d e f g h k m n o p q r s t u v w x y, as OneAuto asks; ui-up says country hotspot internet wireless, each read by root"
