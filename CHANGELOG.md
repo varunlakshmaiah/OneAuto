@@ -1,10 +1,12 @@
 # Changelog
 
-## v0.17.0 — unreleased
+## v0.17.0 — 3 December 2026
+
+A restricted media-decoding helper (opt-in), a power button, and Bluetooth sensor groundwork (not usable yet).
 
 - **Bluetooth tyre sensors and a Bluetooth LE OBD adapter, software only:** a decoder for the common "external cap" BLE tyre sensors (`oneauto_sensors::ble`, format in `docs/user/drive-sensors.md`), a simulator, and a BLE GATT transport (FFF0/FFE0) under the unchanged OBD engine with a loopback test. The BlueZ scan and the BlueZ GATT connection are marked seams and not written, so neither works on a car yet. Nothing has run against a real sensor or adapter, and the formats are from public third-party documentation.
 - **Power button:** an optional momentary switch to GND on GPIO 5 (or 19, 21), chosen in Settings › Power › **Power button** (off by default). A tap blanks the screen to the backlight's floor or wakes it (or is "Stay on" during the grace period); holding 2 s is the clean Power off, waiting for an update's write; a held-at-boot or stuck button is ignored, and contact bounce is filtered. Wiring and pin map in `docs/user/power-button-wiring.md`. The press logic is tested; the pin, the pull-up and the wake-up are not tried on a Pi.
-- **Local music decodes in a restricted helper:** audio files (AAC/M4A, MP3, FLAC, ALAC, Ogg, Opus, WMA, AC-3, DTS) are decoded by the new `oneauto-mediad` process (its own uid, no network, no files written, a watchdog) from a read-only descriptor OneAuto hands it, not by GStreamer inside OneAuto; `[media] isolate_decode = false` (default true) or an image without the helper decodes in process, and video still does. PCM is byte-identical to the in-process path on the CI fixtures; a crafted file ends its own track only. Its system-call filters are deny lists and have not run on the Pi image: see `docs/security/decoder-isolation.md`.
+- **Local music can decode in a restricted helper (opt-in):** audio files (AAC/M4A, MP3, FLAC, ALAC, Ogg, Opus, WMA, AC-3, DTS) are decoded by the new `oneauto-mediad` process (its own uid, no network, no files written, a watchdog) from a read-only descriptor OneAuto hands it, not by GStreamer inside OneAuto; Off by default until the Pi has run it: set `[media] isolate_decode = true` in settings.toml to use it; otherwise (and for video) files decode in process as before. PCM is byte-identical to the in-process path on the CI fixtures; a crafted file ends its own track only. Its system-call filters are deny lists and have not run on the Pi image: see `docs/security/decoder-isolation.md`.
 
 ## v0.16.0 — 2 December 2026
 

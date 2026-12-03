@@ -32,7 +32,7 @@ file read-only, checks it is a regular file (a FIFO or device planted as a track
 descriptor with an `Open` frame over a Unix socket (`SCM_RIGHTS`): the helper never gets a path, and needs no access to
 a drive (the drives' files are `fmask=0137`, owner `maps`, group `oneauto`: the helper's uid cannot open them, and does
 not have to). Nothing starts before the first frame: the helper is asked for at the first play, the engine is chosen at
-start from `[media] isolate_decode` (a change takes effect at the next boot).
+start from `[media] isolate_decode` (default false until the helper has run on the Pi image) (a change takes effect at the next boot).
 
 - **Decoder:** the in-process pipeline's audio half: a random-access `appsrc` reading the descriptor with `pread` (so
   parsebin pulls as from a `filesrc`: Ogg and Opus keep their length and end trimming, MP4 with the index at the end
