@@ -261,7 +261,9 @@ export component MapPage inherits Rectangle {
     }
     // Top right: the layers, each on or off.
     property <length> chip-w: root.t * 1.45;
+    // (Not while a route is made or followed: the page is for the route then.)
     for name[i] in ["Aircraft", "Vessels", "Mesh", "Track"]: Btn {
+        visible: !root.navigating;
         x: root.width - (root.chip-w + root.g) * (4 - i);
         y: root.g + root.btop;
         width: root.chip-w;
@@ -376,7 +378,7 @@ export component MapPage inherits Rectangle {
     }
 
     // The right column: zoom in, zoom out, follow, centred above the strip.
-    property <length> col-y: (root.strip-y - root.t * 3 - root.g * 2) / 2;
+    property <length> col-y: max((root.strip-y - root.t * 3 - root.g * 2) / 2, root.btop + root.g);
     Btn {
         x: root.width - root.g - root.t;
         y: root.col-y;
@@ -414,7 +416,8 @@ export component MapPage inherits Rectangle {
 
     // The attribution, as the licence asks, just above the strip at the right.
     Rectangle {
-        x: root.width - self.width - root.g;
+        // Left of the card when there is one: the right column's last key reaches down beside it.
+        x: MapData.nav-mode == 1 || MapData.nav-mode == 2 || MapData.nav-mode == 4 ? root.g : root.width - self.width - root.g;
         y: (MapData.nav-mode == 1 || MapData.nav-mode == 2 || MapData.nav-mode == 4 ? root.card-y : root.strip-y) - self.height - 4px;
         width: min(root.width - root.g * 2, att.preferred-width + 12px);
         height: 20px * Theme.u;

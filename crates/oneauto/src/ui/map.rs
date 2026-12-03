@@ -232,18 +232,24 @@ pub struct Map {
 }
 
 impl Map {
-    /// The page's own keys, for the knob's line: the turn, the right column, the detail panel's, then the strip's.
-    pub fn controls(&self) -> Vec<ButtonId> {
-        let panel: &[ButtonId] = match self.sel {
-            Some(Sel::Place(_)) => &[ButtonId::MapClose, ButtonId::MapHome, ButtonId::MapDelete],
-            Some(Sel::Target(_)) => &[ButtonId::MapClose],
-            None => &[],
+    /// The page's own keys, for the knob's line: the turn, the right column, the detail panel's, then the strip's. While
+    /// a route is made or followed (`nav`: the route card's or banner's keys) the layers and the strip are not drawn,
+    /// and its keys take their place; idle, the Navigate key leads the strip.
+    pub fn controls(&self, busy: bool, nav: &[ButtonId]) -> Vec<ButtonId> {
+        let panel: &[ButtonId] = match (&self.sel, busy) {
+            (Some(Sel::Place(_)), false) => &[ButtonId::MapClose, ButtonId::MapHome, ButtonId::MapDelete, ButtonId::NavHere],
+            (Some(Sel::Place(_)), true) => &[ButtonId::MapClose, ButtonId::MapHome, ButtonId::MapDelete],
+            (Some(Sel::Target(_)), _) => &[ButtonId::MapClose],
+            (None, _) => &[],
         };
+        let layers: &[ButtonId] = if busy { &[] } else { &LAYER_KEYS };
+        let strip: &[ButtonId] = if busy { &[] } else { &[ButtonId::MapMove, ButtonId::MapMark, ButtonId::MapPlaces, ButtonId::MapGpx] };
         [ButtonId::MapNorth].iter()
-            .chain(&LAYER_KEYS)
+            .chain(layers)
             .chain(&[ButtonId::MapZoomIn, ButtonId::MapZoomOut, ButtonId::MapFollow])
             .chain(panel)
-            .chain(&[ButtonId::MapMove, ButtonId::MapMark, ButtonId::MapPlaces, ButtonId::MapGpx])
+            .chain(nav)
+            .chain(strip)
             .copied()
             .collect()
     }
@@ -282,7 +288,7 @@ impl Map {
         }
     }
 
-    /// A view with `pts` all in the page's upper part (the card takes the foot), at the closest zoom that holds them.
+    /// A view with `pts` all between the page's top controls and the card at its foot, at the closest zoom that holds them.
     fn apply_fit(&mut self, pts: &[(f64, f64)]) {
         let (lo, hi) = self.zooms();
         let Some(v0) = self.view.filter(|_| !pts.is_empty()) else { return };
@@ -292,10 +298,10 @@ impl Map {
         let (w, h) = (f64::from(v0.w), f64::from(v0.h));
         for z in (lo..=hi).rev() {
             let mut v = View::new(clat, clon, z, v0.w, v0.h);
-            v.pan(0.0, -0.1 * h);
+            v.pan(0.0, -0.11 * h);
             let inside = |p: &(f64, f64)| {
                 let (x, y) = v.to_screen(p.0, p.1);
-                (0.1 * w..=0.9 * w).contains(&x) && (0.14 * h..=0.66 * h).contains(&y)
+                (0.1 * w..=0.9 * w).contains(&x) && (0.2 * h..=0.58 * h).contains(&y)
             };
             if z == lo || pts.iter().all(inside) {
                 self.view = Some(v);

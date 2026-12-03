@@ -747,6 +747,8 @@ pub struct UiLink {
     pub net: crate::net::Net,
     /// N-2: the Software update page's worker (tier 3: no thread until the page first opens).
     pub update: crate::update::UpdateLink,
+    /// Offline navigation's spoken directions (None: silent, tests).
+    pub speech: Option<Arc<crate::speech::Voice>>,
 }
 
 /// The media thread's end of the UI (R163): the player's commands go to `cmds` (none until the media
@@ -1035,6 +1037,9 @@ impl<D: VideoDecoder> Thread<D> {
             let mut ui = Ui::new(w, h);
             ui.set_controls(self.link.router.controls().clone()); // O-14: Settings › Vehicle › Controls' store
             ui.add_map_layer(Box::new(self.link.vehicle.radio().clone())); // f-radio + f-maps: aircraft and vessels on the map
+            if let Some(v) = &self.link.speech {
+                ui.set_speaker(v.clone()); // offline navigation's prompts
+            }
             ui.set_modes(&modes);
             ui.set_screen(screen);
             if shell {
@@ -1383,9 +1388,10 @@ impl<D: VideoDecoder> Thread<D> {
         // drive (tier 3): the Drive model once a Drive view, the demo or the sensors use it: 20 Hz on the Drive page,
         // 4 Hz elsewhere for the alerts. A finished IMU calibration is saved; the takeover leaves the projection.
         let on_drive = self.ctl.screen() == Screen::Drive;
-        // f-maps: the Map page uses the Drive model's position (the GNSS receiver or the demo), so it starts it too.
+        // f-maps: the Map page uses the Drive model's position (the GNSS receiver or the demo), so it starts it too, and a
+        // route being followed (offline navigation) keeps it going on every page.
         let on_map = self.ctl.screen() == Screen::Map;
-        if (on_drive || on_map || self.drive_cfg.demo || self.batt_cut || self.link.vehicle.drive_started() || u.messages_wanted()) && self.drive_shown.is_none_or(|at| at.elapsed() >= if on_drive { DRIVE_EVERY } else { VEHICLE_EVERY }) {
+        if (on_drive || on_map || self.drive_cfg.demo || self.batt_cut || self.link.vehicle.drive_started() || u.messages_wanted() || u.navigating()) && self.drive_shown.is_none_or(|at| at.elapsed() >= if on_drive { DRIVE_EVERY } else { VEHICLE_EVERY }) {
             let now = Instant::now();
             self.drive_shown = Some(now);
             let vehicle = &self.link.vehicle;
@@ -2039,7 +2045,7 @@ mod tests {
         let touch = Route::new(outbox.clone(), size, session.clone(), router.clone());
         let path = std::env::temp_dir().join(format!("oneauto-run-{}-{}.toml", std::process::id(), HUBS.fetch_add(1, SeqCst)));
         let hub = SettingsHub::new(Settings::default(), path);
-        Links { link: Some(UiLink { router: router.clone(), input, outbox, session, native_focus: true, hub, diag: DiagSources::new(Default::default(), Default::default(), std::env::temp_dir()), wireless: Default::default(), wireless_status: Default::default(), media: Default::default(), vehicle: crate::vehicle::Vehicle::new(Default::default()), net: Default::default(), update: Default::default() }), router, phone, touch }
+        Links { link: Some(UiLink { router: router.clone(), input, outbox, session, native_focus: true, hub, diag: DiagSources::new(Default::default(), Default::default(), std::env::temp_dir()), wireless: Default::default(), wireless_status: Default::default(), media: Default::default(), vehicle: crate::vehicle::Vehicle::new(Default::default()), net: Default::default(), update: Default::default(), speech: None }), router, phone, touch }
     }
 
     /// Each test's hub saves to its own file.

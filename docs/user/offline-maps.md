@@ -10,8 +10,9 @@ phone and no data.
 verified and installed), and its road-graph and place-index builders are in it (tested on a small synthetic city, not
 yet on a real region's OpenStreetMap file). The unit's side (the Map page reading packs, the route and search helper,
 Settings > Connections > Maps) is written and tested in Docker and under QEMU-free unit tests only: **nothing here has
-been run on a Pi or in a car**, and the tool has been run on Linux only. The search and route screens come next; this
-version has the Map page, the pack list and the file check.
+been run on a Pi or in a car**, and the tool has been run on Linux only. The search, route preview and guidance screens
+(Map page > **Navigate**) are in 0.18.0 too, again tested only on the desktop simulator: how to use them is in
+`docs/user/user-guide.md`, section "Navigate (offline, 0.18.0)".
 
 ## What a pack is
 

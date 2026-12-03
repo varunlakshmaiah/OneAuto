@@ -162,7 +162,8 @@ impl Search {
     /// distance and bearing from `here` in the user's units.
     pub fn rows(&self, here: Option<(f64, f64)>, u: Units) -> Vec<Row> {
         let dist = |p: LatLon| from_here(here, p, u);
-        let join = |a: &str, b: String| if b.is_empty() { a.to_string() } else { format!("{a} · {b}") };
+        // The distance first: a long line is cut at its end.
+        let join = |what: &str, d: String| if d.is_empty() { what.to_string() } else { format!("{d} · {what}") };
         if self.query.trim().is_empty() {
             let place = |p: &Place, what: &str| {
                 let pos = LatLon::new(p.lat, p.lon);
@@ -419,6 +420,7 @@ impl Guide {
     pub fn choose(&mut self, dest: Dest) {
         self.stop_all();
         self.search.remember(&dest);
+        (self.route, self.problem) = (None, None);
         self.dest = Some(dest.clone());
         match self.fix {
             None => {
@@ -724,11 +726,11 @@ mod tests {
         let here = Some((HERE.lat, HERE.lon));
         let (a, b) = (&g.search.rows(here, km)[0], &g.search.rows(here, mi)[0]);
         assert_eq!(a.text, "Demo Cafe");
-        assert!(a.note.starts_with("Cafe · Demo city · ") && a.note.ends_with(" m NE"), "{}", a.note);
-        assert!(b.note.ends_with(" mi NE"), "{}", b.note);
+        assert!(a.note.ends_with(" m NE · Cafe · Demo city"), "{}", a.note);
+        assert!(b.note.contains(" mi NE · "), "{}", b.note);
         // A typed coordinate needs no helper.
         g.query("12.97, 77.59");
-        assert_eq!(g.search.rows(here, km)[0].note.split(" · ").next(), Some("Coordinates"));
+        assert_eq!(g.search.rows(here, km)[0].note.split(" · ").last(), Some("Coordinates"));
         // A category chip runs the category search.
         g.chip(0);
         assert!(g.search.chip_on(0) && !g.search.chip_on(1));
@@ -745,7 +747,7 @@ mod tests {
         g.search.open(vec![Place { name: "Workshop".into(), lat: 12.97, lon: 77.60, home: false }, Place { name: "Home".into(), lat: 12.98, lon: 77.64, home: true }], dir.clone());
         let rows = g.search.rows(Some((HERE.lat, HERE.lon)), Units::default());
         assert_eq!(rows.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["Home", "Workshop"], "home first");
-        assert!(rows[0].note.starts_with("Home · ") && rows[1].note.starts_with("Saved · "));
+        assert!(rows[0].note.ends_with(" · Home") && rows[1].note.ends_with(" · Saved"), "{rows:?}");
         // Choosing a place remembers it, newest first, once.
         g.step(Some(HERE), false, Instant::now());
         g.choose(rows[1].dest.clone());
@@ -753,7 +755,7 @@ mod tests {
         let mut again = Search::default();
         again.open(Vec::new(), dir.clone());
         let r = again.rows(None, Units::default());
-        assert_eq!((r.len(), r[0].text.as_str(), r[0].note.as_str()), (1, "Workshop", "Recent"));
+        assert_eq!((r.len(), r[0].text.as_str(), r[0].note.as_str()), (1, "Workshop", "Recent"), "no position: no distance");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -2360,7 +2360,7 @@ fn controls(v: &View, phone: bool) -> Vec<ButtonId> {
         Screen::Vehicle if v.codes_open => vec![ButtonId::ReadCodes, ButtonId::ClearCodes, ButtonId::CodesBack],
         Screen::Vehicle => vec![ButtonId::Drive, ButtonId::Codes, ButtonId::Log, ButtonId::ResetTrip],
         Screen::Drive => drive::controls(v.drive_view),
-        Screen::Map => v.map.controls().into_iter().chain(v.guide.controls()).collect(),
+        Screen::Map => v.map.controls(v.guide.phase() != navigate::Phase::Idle, &v.guide.controls()),
         Screen::NavSearch => [ButtonId::Back, ButtonId::Entry].into_iter().chain(CHIP_IDS).collect(),
         // w1-calls: Connect and Pair phone, the tab's own (paired rows and recents are rows, after these), then the
         // tabs; or the call card's while a call is dialled, rings or runs.
@@ -3041,6 +3041,11 @@ impl Ui {
         }
         self.actions.borrow_mut().push(UiAction::OpenMap);
         self.nav_sync();
+    }
+
+    /// A route is being asked for, shown or followed: the position keeps coming whatever the page.
+    pub fn navigating(&self) -> bool {
+        self.view.borrow().guide.phase() != navigate::Phase::Idle
     }
 
     /// Offline navigation, for the tests: the guide (its phase, route and search).
@@ -6310,7 +6315,7 @@ mod nav_tests {
         pump(&mut ui, t0, 1, Some(FIX), |u| u.app.get_nav_rows().row_count() == 1);
         let row = ui.app.get_nav_rows().row_data(0).unwrap();
         assert_eq!(row.text, "Demo Fuel Station");
-        assert!(row.note.starts_with("Fuel · Demo city · "), "{}", row.note);
+        assert!(row.note.ends_with(" · Fuel · Demo city"), "{}", row.note);
         assert!(ui.app.get_nav_chips().row_data(0).unwrap() && !ui.app.get_nav_chips().row_data(1).unwrap());
         // The row opens the Map page, asking for its route; the preview shows it.
         ui.press_row(0);

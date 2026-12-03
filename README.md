@@ -213,8 +213,8 @@ Planned work, roughly in order. Nothing here is built yet unless marked; contrib
 - [ ] UI polish: draggable sliders; Editorial and Mosaic navigation beside Android Auto
 
 **Navigation and maps**
-- [ ] Offline turn-by-turn navigation: address and place search, routing, spoken directions, rerouting
-- [ ] Vector map tiles (today: raster PMTiles)
+- [x] Offline turn-by-turn navigation: place search, routing, spoken directions, rerouting (0.18.0: software-complete, tested on the simulator only, not yet on real roads)
+- [x] Vector map tiles (0.18.0: drawn from vector PMTiles, day and night; not yet seen on a Pi)
 
 **Radio**
 - [ ] DRM digital radio decoder (the mode tunes and measures today)
