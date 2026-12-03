@@ -295,6 +295,21 @@ grep -qF 'mkdir -m 0750 "$o" && chown mediad:oneauto "$o"' "$script" || fail "it
 grep -qF 'GST_REGISTRY=/usr/lib/gstreamer-1.0/registry.bin GST_REGISTRY_UPDATE=no' "$script" || fail "its GStreamer registry could be rebuilt"
 echo "ok $t"
 
+t=request_z_starts_usb_drive_mode_and_l_ends_it # USB drive mode: root's oneauto-storage-mode, one pid file, TERM to end it
+ask z
+await 'no USB drive mode in this image'
+grep -qF '/usr/sbin/oneauto-storage-mode </dev/null >/dev/null 2>>"$kmsg" &' "$script" || fail "USB drive mode is not started in the background"
+mkdir -p "$tmp/sbin" "$tmp/run/oneauto-late"
+printf '#!/bin/sh\necho "storage-mode started" >>%s/log\ntrap "echo storage-mode term >>%s/log; exit 0" TERM\nwhile :; do sleep 0.05; done\n' "$tmp" "$tmp" >"$tmp/sbin/oneauto-storage-mode"
+chmod +x "$tmp/sbin/oneauto-storage-mode"
+ask z
+i=0; until grep -q '^storage-mode started' "$tmp/log"; do [ $i -lt 100 ] || fail "not started"; /bin/sleep 0.05; i=$((i + 1)); done
+sp=$(pgrep -f "$tmp/sbin/oneauto-storage-mode" | head -n 1)
+echo "$sp" >"$tmp/run/oneauto-late/storage-mode.pid"
+ask l
+i=0; until grep -q '^storage-mode term' "$tmp/log"; do [ $i -lt 100 ] || fail "l did not end it"; /bin/sleep 0.05; i=$((i + 1)); done
+echo "ok $t"
+
 t=request_h_starts_the_hdmi_display_helper # root starts it only to open the DDC bus and /dev/cec0; it drops itself to hdmi
 ask h
 await 'no display helper in this image'

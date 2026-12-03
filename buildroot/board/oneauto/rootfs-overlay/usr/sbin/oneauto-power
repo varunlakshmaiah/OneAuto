@@ -12,7 +12,7 @@
 # file adds (the Devices page: a clock module's driver, the GNSS UART, the GPIO pins), "a" and "m" the amplifier's
 # remote-on output on and off (f-install: sequenced with OneAuto's audio device), "b" OneAuto's newest support bundle
 # onto the boot partition (f-install), "y" the map reader (g-mapproc) if none runs, "x" OneAuto's newest GPX track onto the
-# first USB drive (g-mapproc), anything else is ignored: oneauto
+# first USB drive (g-mapproc), "z" USB drive mode (p4 shown to a computer on the USB-C port) and "l" its end, anything else is ignored: oneauto
 # can ask, never say how or for what else. init's shutdown lines then stop OneAuto, release the keep-power output
 # after a power-off ("release", below) and unmount the data partition.
 # The dev image's ntpd runs this again with its event (step, stratum, periodic or unsync) as the only argument.
@@ -592,6 +592,19 @@ rds_clock() {
   bounded "$t" || { log "RDS time: $t is out of bounds (the build, a year ahead of the last trusted time, two days behind it); not used"; return 0; }
   date -u -s "@$t" >/dev/null && clock_from rds
 }
+# USB drive mode (docs/design/storage.md), as OneAuto asks (z, after it stopped its own use of the media; l ends it): root's
+# oneauto-storage-mode takes p4 away from OneAuto, shows it to a computer on the USB-C port and gives it back; its state
+# is /run/oneauto-late/storage-mode. One at a time (its own pid file).
+storage_mode() {
+  [ -x /usr/sbin/oneauto-storage-mode ] || { log "no USB drive mode in this image"; return 0; }
+  /usr/sbin/oneauto-storage-mode </dev/null >/dev/null 2>>"$kmsg" &
+}
+storage_mode_end() {
+  p=''
+  { read -r p <"$run/oneauto-late/storage-mode.pid"; } 2>/dev/null
+  case $p in '' | *[!0-9]*) return 0 ;; esac
+  kill -TERM "$p" 2>/dev/null || true
+}
 log ready
 while :; do
   # One byte a request; the open waits for a writer. A failed open or read waits a second, so it never spins.
@@ -619,6 +632,8 @@ while :; do
     v) speech ;;
     q) navd ;;
     x) track ;;
+    z) storage_mode ;;
+    l) storage_mode_end ;;
     # vehnet: the CAN interfaces from OneAuto's can file (a car's listen-only), then the CAN process if none runs.
     c) [ ! -x /usr/sbin/oneauto-canup ] || /usr/sbin/oneauto-canup ;;
   esac
