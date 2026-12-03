@@ -103,6 +103,18 @@ fn attempt(conn: &Connection, socket: &std::path::Path, tx: &Sender<(String, Bro
             Err(e) => log::debug!("vehicle: {device}: {e}"),
         }
     }
+    // A BLE clone (FFF0/FFE0 serial service): the broker's `L`, which says unsupported until its GATT seam is written.
+    for device in ble_adapters(conn)? {
+        let addr = address(&device);
+        match BrokerLink::open(socket, &format!("L {addr}")) {
+            Ok(link) => {
+                log::info!("vehicle: Bluetooth LE adapter {addr} connected by the OBD broker");
+                let _ = tx.send((addr, link));
+                return Ok(());
+            }
+            Err(e) => log::debug!("vehicle: {device}: {e}"),
+        }
+    }
     Ok(())
 }
 
@@ -120,6 +132,26 @@ pub fn adapters(conn: &Connection) -> zbus::Result<Vec<String>> {
             };
             let has = |u: &str| uuids.iter().any(|x| x == u);
             (paired && has(SPP_UUID) && !has(HFP_AG_UUID) && !has(AA_UUID)).then(|| path.to_string())
+        })
+        .collect();
+    found.sort();
+    Ok(found)
+}
+
+/// Known devices offering a BLE serial service (oneauto_obd::ble::SERVICES) and not a phone or an SPP adapter; no bonding.
+pub fn ble_adapters(conn: &Connection) -> zbus::Result<Vec<String>> {
+    let objects = zbus::blocking::fdo::ObjectManagerProxy::new(conn, BLUEZ, "/")?.get_managed_objects()?;
+    let want: Vec<String> = oneauto_obd::ble::SERVICES.iter().map(|s| oneauto_obd::ble::uuid(s.0)).collect();
+    let mut found: Vec<String> = objects
+        .iter()
+        .filter_map(|(path, ifaces)| {
+            let d = ifaces.iter().find(|(n, _)| n.as_str() == "org.bluez.Device1").map(|(_, p)| p)?;
+            let uuids: Vec<String> = match d.get("UUIDs").map(|v| &**v) {
+                Some(Value::Array(a)) => a.iter().filter_map(|v| if let Value::Str(s) = v { Some(s.as_str().to_ascii_lowercase()) } else { None }).collect(),
+                _ => Vec::new(),
+            };
+            let has = |u: &str| uuids.iter().any(|x| x == u);
+            (uuids.iter().any(|u| want.contains(u)) && !has(HFP_AG_UUID) && !has(AA_UUID) && !has(SPP_UUID)).then(|| path.to_string())
         })
         .collect();
     found.sort();

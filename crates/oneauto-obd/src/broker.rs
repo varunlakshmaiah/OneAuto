@@ -2,7 +2,7 @@
 //! S-H2: the OBD broker. The adapter (a USB serial port or a Bluetooth RFCOMM link) is held by `oneauto-obd`, a small
 //! process of its own uid (`obd`), which alone owns the ttyUSB and ttyACM nodes; OneAuto reaches the car only through
 //! it, over one Unix socket, with a closed set of requests:
-//! - `P`: the USB serial ports there; `U <port> <baud>` and `B <address>`: an adapter, for the rest of the connection;
+//! - `P`: the USB serial ports there; `U <port> <baud>`, `B <address>` and `L <address>` (Bluetooth Low Energy): an adapter, for the rest of the connection;
 //! - `C <command>`: an ELM327 command, forwarded only if it is one of the few the dialogue (elm.rs) sends: its setup
 //!   (ATZ, ATI, ATE0, ATL0, ATH1, ATAT1, ATST32, ATSP0, ATDPN, ATRV), mode 01 for the supported-PID maps and the PIDs
 //!   OneAuto reads (pid.rs), mode 03 and mode 07. Anything else (another AT command, a header (ATSH), a monitor (ATMA),
@@ -125,6 +125,10 @@ pub trait Opener {
     fn ports(&mut self) -> Vec<String>;
     fn usb(&mut self, port: &str, baud: u32) -> io::Result<Box<dyn Link>>;
     fn bluetooth(&mut self, address: &str) -> io::Result<Box<dyn Link>>;
+    /// A Bluetooth Low Energy adapter (FFF0/FFE0 GATT, crate::ble); a seam: not yet implemented by the real opener.
+    fn ble(&mut self, _address: &str) -> io::Result<Box<dyn Link>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
 }
 
 /// The token bucket.
@@ -208,10 +212,11 @@ impl<O: Opener> Server<O> {
         let (op, arg) = req.trim_end_matches('\r').split_once(' ').unwrap_or((req.trim_end_matches('\r'), ""));
         match op {
             "P" => format!("P {}\n", self.open.ports().into_iter().filter(|p| port_ok(p)).collect::<Vec<_>>().join(" ")).into_bytes(),
-            "U" | "B" => {
+            "U" | "B" | "L" => {
                 let link = match (op, arg.split_once(' ')) {
                     ("U", Some((port, baud))) if port_ok(port) && baud.parse().is_ok_and(|b: u32| BAUDS.contains(&b)) => self.open.usb(port, baud.parse().unwrap_or(BAUDS[0])),
                     ("B", None) if address_ok(arg) => self.open.bluetooth(arg),
+                    ("L", None) if address_ok(arg) => self.open.ble(arg),
                     _ => return b"E bad\n".to_vec(),
                 };
                 match link {

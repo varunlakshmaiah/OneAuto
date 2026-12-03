@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.17.0 — unreleased
+
+- **Bluetooth tyre sensors and a Bluetooth LE OBD adapter, software only:** a decoder for the common "external cap" BLE tyre sensors (`oneauto_sensors::ble`, format in `docs/user/drive-sensors.md`), a simulator, and a BLE GATT transport (FFF0/FFE0) under the unchanged OBD engine with a loopback test. The BlueZ scan and the BlueZ GATT connection are marked seams and not written, so neither works on a car yet. Nothing has run against a real sensor or adapter, and the formats are from public third-party documentation.
+
 ## v0.16.0 — 2 December 2026
 
 Cleaner phone calls, a longer shutdown delay choice, Drag runs and night-mode polish, and a decoder-isolation analysis.

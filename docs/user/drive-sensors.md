@@ -41,6 +41,26 @@ until a fresh one comes.
 
 Removing one of these takes effect at the next start. The pins are in `docs/user/pi4-pin-plan.md`.
 
+## Bluetooth tyre sensors and OBD adapters (0.17.0, UNVERIFIED)
+
+Nothing here has run against a real sensor or adapter, and the radio side is not connected yet: the decoder
+(`oneauto_sensors::ble`) and its simulator exist and are tested on byte vectors built from the format below, but the
+BlueZ scan that feeds them is a marked seam (`ble::Scanner`), so no BLE sensor is heard on a car in this build.
+
+- **Format decoded** (the generic "TPMS" cap sensor, as Theengs Decoder's `TPMS_json.h` documents it): the
+  advertisement's manufacturer data is 18 bytes with the company id first (`00 0N`), then the sensor's address (6),
+  the pressure (u32 little-endian, thousandths of a kPa), the temperature (i32 little-endian, hundredths of a degree
+  C), the battery percent and an alarm bit. The address must match the sender's. Values outside 0 to 700 kPa, -40 to
+  150 C or a battery above 100 are dropped. The sensor's own alarm and battery are decoded but not yet shown.
+- **Not decoded:** the shorter "BR" 7-byte sensors, and any other cap sensor: no reliable specification was found.
+  Which cheap parts send this format is not known to us: UNVERIFIED for every product.
+- A heard sensor appears as `BLE-<address>` on the same tyre pairing panel as the 433 MHz ones, gets a corner the same
+  way, and uses the same pressure unit and "Warn below" setting.
+- **Bluetooth OBD-II adapters:** a classic (Serial Port profile) adapter works through the broker as before. A BLE
+  clone is tried over GATT service FFF0 (notify FFF1, write FFF2) or FFE0 (FFE1 for both) by `oneauto_obd::ble`,
+  which carries the same ELM327 dialogue; its BlueZ connection is a seam, so such an adapter is found but not yet
+  connected. Tested only with the simulator behind a 20-byte GATT.
+
 ## The sensor process
 
 `oneauto-sensors` is the only process that opens the sensors' hardware. Root starts it (oneauto-power's `s`) when a

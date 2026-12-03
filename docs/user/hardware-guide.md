@@ -50,6 +50,11 @@ music's playback, which is software only).
 | Physical control knob | Raspberry Pi Pico + EC11 encoders + buttons ([firmware](../../hardware/knob-pico/)) | USB | Settings › Vehicle › Controls | software only |
 | Offline map | No hardware: a `.pmtiles` file in a `maps` folder on a USB drive or internal storage | — | Apps › Map ([offline-maps.md](offline-maps.md)) | software only |
 
+Bluetooth parts (0.17.0, none verified, not connected in this build): BLE "external cap" tyre sensors that advertise the
+18-byte format in `docs/user/drive-sensors.md`, and BLE ELM327 clones with an FFF0 or FFE0 serial service. Classic
+Bluetooth ELM327 adapters (Serial Port profile) are the ones that work today. Check a product's advertisement before
+buying: we do not know which cheap sensors use this format.
+
 ### Serial devices on USB
 
 OBD adapters, mesh boards and canbox adapters all appear as USB serial ports. OneAuto guesses each port's role from
