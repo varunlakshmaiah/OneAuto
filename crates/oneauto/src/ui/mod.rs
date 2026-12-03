@@ -2360,7 +2360,14 @@ fn controls(v: &View, phone: bool) -> Vec<ButtonId> {
         Screen::Vehicle if v.codes_open => vec![ButtonId::ReadCodes, ButtonId::ClearCodes, ButtonId::CodesBack],
         Screen::Vehicle => vec![ButtonId::Drive, ButtonId::Codes, ButtonId::Log, ButtonId::ResetTrip],
         Screen::Drive => drive::controls(v.drive_view),
-        Screen::Map => v.map.controls(v.guide.phase() != navigate::Phase::Idle, &v.guide.controls()),
+        Screen::Map => {
+            let mode = match v.guide.phase() {
+                navigate::Phase::Idle => 0,
+                navigate::Phase::Guiding => 2,
+                _ => 1,
+            };
+            v.map.controls(mode, &v.guide.controls())
+        }
         Screen::NavSearch => [ButtonId::Back, ButtonId::Entry].into_iter().chain(CHIP_IDS).collect(),
         // w1-calls: Connect and Pair phone, the tab's own (paired rows and recents are rows, after these), then the
         // tabs; or the call card's while a call is dialled, rings or runs.

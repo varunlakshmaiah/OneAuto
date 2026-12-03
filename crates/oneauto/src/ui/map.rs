@@ -233,9 +233,11 @@ pub struct Map {
 
 impl Map {
     /// The page's own keys, for the knob's line: the turn, the right column, the detail panel's, then the strip's. While
-    /// a route is made or followed (`nav`: the route card's or banner's keys) the layers and the strip are not drawn,
-    /// and its keys take their place; idle, the Navigate key leads the strip.
-    pub fn controls(&self, busy: bool, nav: &[ButtonId]) -> Vec<ButtonId> {
+    /// a route is made or followed (`mode` 1: the route card is up, 2: the banner; `nav`: their keys) the layers and the
+    /// strip are not drawn, and the card's keys take their place (the follow key is not drawn under the card); idle
+    /// (`mode` 0) the Navigate key leads the strip.
+    pub fn controls(&self, mode: u8, nav: &[ButtonId]) -> Vec<ButtonId> {
+        let busy = mode != 0;
         let panel: &[ButtonId] = match (&self.sel, busy) {
             (Some(Sel::Place(_)), false) => &[ButtonId::MapClose, ButtonId::MapHome, ButtonId::MapDelete, ButtonId::NavHere],
             (Some(Sel::Place(_)), true) => &[ButtonId::MapClose, ButtonId::MapHome, ButtonId::MapDelete],
@@ -243,10 +245,12 @@ impl Map {
             (None, _) => &[],
         };
         let layers: &[ButtonId] = if busy { &[] } else { &LAYER_KEYS };
+        let follow: &[ButtonId] = if mode == 1 { &[] } else { &[ButtonId::MapFollow] };
         let strip: &[ButtonId] = if busy { &[] } else { &[ButtonId::MapMove, ButtonId::MapMark, ButtonId::MapPlaces, ButtonId::MapGpx] };
         [ButtonId::MapNorth].iter()
             .chain(layers)
-            .chain(&[ButtonId::MapZoomIn, ButtonId::MapZoomOut, ButtonId::MapFollow])
+            .chain(&[ButtonId::MapZoomIn, ButtonId::MapZoomOut])
+            .chain(follow)
             .chain(panel)
             .chain(nav)
             .chain(strip)

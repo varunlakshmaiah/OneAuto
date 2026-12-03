@@ -24,7 +24,8 @@ export component GuideBanner inherits Panel {
     property <length> col-x: root.pad + root.tile + 14px * Theme.u;
     property <length> col-w: (root.width - root.col-x - root.stop-w - root.pad * 2) * 0.58;
     height: root.tile + root.pad * 2;
-    fill: Theme.core == 4 ? Theme.accent : Theme.core == 3 ? Theme.ground.transparentize(6%) : Theme.panel.transparentize(4%);
+    // Opaque: the route and its labels run under it.
+    fill: Theme.core == 4 ? Theme.accent : Theme.core == 3 ? Theme.ground : Theme.panel;
     border-width: Theme.core == 3 ? 1px : Theme.border;
     border-color: Theme.core == 3 ? Theme.dim : Theme.line;
 
@@ -148,9 +149,10 @@ export component RouteCard inherits Panel {
     callback clicked(ButtonId);
     property <length> g: Theme.gap;
     property <length> t: Theme.tap;
-    property <color> ink: Theme.core == 4 ? Theme.on-accent : Theme.text;
+    property <color> ink: Theme.text;
     height: root.t * 2.3 + root.g * 2;
-    fill: Theme.core == 4 ? Theme.accent : Theme.panel.transparentize(4%);
+    // Panel on every core: its Start key is the accent, which a Mosaic accent tile would hide.
+    fill: Theme.panel;
     Text {
         x: root.g * 2;
         y: root.g;
@@ -170,7 +172,7 @@ export component RouteCard inherits Panel {
         width: root.width - root.g * 4;
         height: root.t * 0.8;
         text: root.mode == 4 ? root.title : root.problem != "" ? root.problem : root.summary;
-        color: root.problem != "" ? (Theme.core == 4 ? Theme.on-accent : Theme.warn) : root.mode == 4 ? Theme.dim : root.ink;
+        color: root.problem != "" ? Theme.warn : root.mode == 4 ? Theme.dim : root.ink;
         font-family: root.problem != "" ? "" : Theme.data-font;
         font-weight: root.problem != "" ? 400 : 700;
         font-size: root.problem != "" ? Theme.t-m : Theme.t-l;

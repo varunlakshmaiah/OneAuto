@@ -378,7 +378,10 @@ export component MapPage inherits Rectangle {
     }
 
     // The right column: zoom in, zoom out, follow, centred above the strip.
-    property <length> col-y: max((root.strip-y - root.t * 3 - root.g * 2) / 2, root.btop + root.g);
+    // Under a route card the column is the two zoom keys above it (no follow key there).
+    property <bool> card-up: MapData.nav-mode == 1 || MapData.nav-mode == 2 || MapData.nav-mode == 4;
+    property <length> col-h: root.card-up ? root.t * 2 + root.g : root.t * 3 + root.g * 2;
+    property <length> col-y: max(((root.card-up ? root.card-y - root.g : root.strip-y) - root.col-h) / 2, root.btop + root.g);
     Btn {
         x: root.width - root.g - root.t;
         y: root.col-y;
@@ -401,7 +404,7 @@ export component MapPage inherits Rectangle {
             root.clicked(ButtonId.map-zoom-out);
         }
     }
-    Btn {
+    if !root.card-up: Btn {
         x: root.width - root.g - root.t;
         y: root.col-y + (root.t + root.g) * 2;
         width: root.t;
@@ -417,8 +420,8 @@ export component MapPage inherits Rectangle {
     // The attribution, as the licence asks, just above the strip at the right.
     Rectangle {
         // Left of the card when there is one: the right column's last key reaches down beside it.
-        x: MapData.nav-mode == 1 || MapData.nav-mode == 2 || MapData.nav-mode == 4 ? root.g : root.width - self.width - root.g;
-        y: (MapData.nav-mode == 1 || MapData.nav-mode == 2 || MapData.nav-mode == 4 ? root.card-y : root.strip-y) - self.height - 4px;
+        x: root.card-up ? root.g : root.width - self.width - root.g;
+        y: (root.card-up ? root.card-y : root.strip-y) - self.height - 4px;
         width: min(root.width - root.g * 2, att.preferred-width + 12px);
         height: 20px * Theme.u;
         background: #000000a0;
@@ -541,7 +544,7 @@ export component MapPage inherits Rectangle {
         x: root.g;
         y: root.card-y;
         width: root.width - root.g * 2;
-        visible: MapData.nav-mode == 1 || MapData.nav-mode == 2 || MapData.nav-mode == 4;
+        visible: root.card-up;
         mode: MapData.nav-mode;
         title: MapData.nav-title;
         summary: MapData.nav-summary;

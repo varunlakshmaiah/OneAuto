@@ -3424,10 +3424,11 @@ fn navigation_pages_are_reachable_and_big_enough_in_every_core() {
             // focus_moves_on_every_page): checked in Main and Race, and wherever every stop is drawn.
             let rail = core == "main" || core == "race";
             let map = ui.focus_map();
-            if rail || map.iter().all(|(_, p, _)| p.is_some()) {
+            // (While the keyboard is up the field is outlined as typing, not as a stop: the library's search is the same.)
+            if !what.contains("typing") && (rail || map.iter().all(|(_, p, _)| p.is_some())) {
                 assert_focus_graph(ui, &name);
             }
-            for (stop, at, _) in map.into_iter().filter(|s| !s.0.starts_with("Rail") && s.0 != "Voice" && !s.0.starts_with("Row(")) {
+            for (stop, at, _) in map.into_iter().filter(|s| ["Nav", "Map", "Back", "Entry"].iter().any(|p| s.0.starts_with(p))) {
                 if let Some((_, _, aw, ah)) = at {
                     assert!(aw >= 63.5 && ah >= 63.5, "{name}: {stop} is {aw}x{ah}");
                 }

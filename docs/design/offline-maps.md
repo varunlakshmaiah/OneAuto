@@ -180,3 +180,25 @@ is refused with a reason). Nothing here changes raster maps: PNG, JPEG and WebP 
   whose box covers every point and that has `route.oar`; a search asks every `search.oas`, those covering `near` first, same
   place in two packs once. Road graphs and indexes are opened at first use and kept until the file changes.
 - **Client:** `oneauto::nav::Nav` (API in the header of `crates/oneauto-navd/src/client.rs`), `Nav::demo()` simulated city.
+
+## 9. The navigation screens (wave 2b)
+
+- **State:** `ui/navigate.rs` is a state machine with no Slint (`Guide`): Idle, Planning (route asked), Preview, Guiding,
+  Arrived. It owns the Search page's model, one `oneauto_guidance::Navigator`, the pending helper answers and the voice.
+  `Ui::set_map_fix` feeds it the GNSS fix on every page (so a route keeps running under Media); in the demo drive the guide
+  makes its own fixes along the route (the demo car otherwise drives a circuit of its own).
+- **Screens:** Search is a page (`Screen::NavSearch`: field, six category chips, the results as a list). The route preview,
+  the guidance banner and the arrival are the Map page's own states (`MapData.nav-mode`): the card at its foot, the banner
+  over its top, the route line (accent over a dark casing), the destination's flag and the next manoeuvre's point ringed. The
+  preview fits the route between the top controls and the card; Start follows the car heading up at zoom 16.
+- **One banner for every core:** guidance fills the same `Live.nav-*` properties Android Auto's next-turn data fills (the same
+  `NavView`), so Home's turn card in all five cores, the Drive page's Touring view and the Map page's banner show it with no
+  new per-core layout; the Map banner and the strip (over the status bar's row on other pages, below the alert strip) take
+  their look from `Theme.core` (Race and Cockpit compact, Editorial type on hairlines, Mosaic a solid accent tile).
+- **Precedence:** while Android Auto's guidance is active (`nav_view().active`) OneAuto's banner, route and prompts are
+  hidden and silent (the phone's own prompts speak); a call also silences prompts. Ours resumes after, still on its route.
+- **Reroute:** `NeedReroute` asks `Nav::route` from the fix; the Navigator rate-limits (at once, 5 s, doubling to 60 s), the
+  banner says Recalculating, a failed request shows why (busy helper and so on) until the next try.
+- **Not done:** several stops, lane guidance, speed limits, traffic, road names on the map, a Home tile for Navigate, a
+  second language.
+
