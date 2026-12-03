@@ -32,7 +32,9 @@ export enum Screen { splash, home, settings, diagnostics, projection, media, bro
     // f-radio: Media › Radio (ui/radio.rs), and its tools (the spectrum, the calibration).
     radio, radio-tools,
     // f-radio: Apps › Emergency (ui/radio.rs).
-    emergency }
+    emergency,
+    // Settings › Connections › Maps: the installed map packs and their check.
+    maps }
 
 // R114: how a page sits in the shell (ui::page_kind). normal: the status bar above it and the bottom bar under it;
 // tall: no bottom bar (Apps, Settings); map: the rail collapses to its icons and the page takes the rest of the
@@ -112,6 +114,7 @@ export enum ButtonId { none, android-auto, settings, diagnostics, back, display-
     mode-keep, mode-revert, support-bundle,
     // f-maps: the Map app's tile; the Map page's keys: north-up or heading-up, zoom, follow, the knob's pan (Move), Mark
     // here, Places, GPX export, the four layers, and the detail panel's Close, Set as home and Delete.
+    maps-page, check-maps,
     map, map-north, map-zoom-in, map-zoom-out, map-follow, map-move, map-mark, map-places, map-gpx,
     map-aircraft, map-vessels, map-mesh, map-track, map-close, map-home, map-delete,
     // f-radio: the Radio page's band, scan, seek, play and save; its list's switch and edit mode, and the editing.
