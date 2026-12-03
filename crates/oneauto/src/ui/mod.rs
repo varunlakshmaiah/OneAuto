@@ -5158,6 +5158,7 @@ mod tests {
                     "Loudness: off | needs sound processing on | false".into(),
                 ],
                 vec!["Music sources | the card and USB drives | false | link".into()],
+                vec!["Call clean-up: on | echo and noise removed from your voice on calls | false".into()],
                 vec!["Pair phone | for wireless Android Auto | false | link".into()],
                 vec![format!("Wireless: on | {restart} | false"), "After unplugging: wait for Connect | the cable's phone, until you connect it | false".into()],
                 vec![format!("Video: auto | {reconnect} | false"), format!("DPI: 160 | {reconnect} | true"), "Android Auto layout: in the main UI | the phone fits it when it reconnects | false".into()],
