@@ -218,8 +218,7 @@ pub fn contract(n: usize, arcs: &[(u32, u32, u32)], progress: &mut dyn FnMut(&st
                 contracted += 1;
                 continue;
             }
-            prio[xi] = priority(&mut c, x, &level, &deleted, &mut found);
-            heap.push(Reverse((prio[xi], x)));
+            // lazy: the priority is recomputed when the node comes up (the deleted/level terms only grow)
         }
         if contracted >= next_report && active > 0 {
             progress(&format!("hierarchy: {} of {active} contracted ({}%)", contracted, contracted * 100 / active));
