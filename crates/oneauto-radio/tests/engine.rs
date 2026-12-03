@@ -13,6 +13,22 @@ use oneauto_sensors::chan::Line;
 
 fn no_wait(_: Duration) {}
 
+/// The engine reads its decoder's program from the environment when it starts: tests that set it take turns.
+static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// An engine whose DRM decoder is `dream` (a path that need not exist), in run directory `dir`.
+fn spawn_with(dream: &std::path::Path, dir: &std::path::Path) -> (std::sync::mpsc::SyncSender<In>, Receiver<Out>) {
+    let _g = ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // SAFETY: serialised by ENV; the engine reads these once, in its constructor, on its own thread's start.
+    unsafe {
+        std::env::set_var("ONEAUTO_DREAM", dream);
+        std::env::set_var("ONEAUTO_DREAM_DIR", dir);
+    }
+    let r = spawn(SimDongle::new(false), Some(no_wait));
+    std::thread::sleep(Duration::from_millis(100));
+    r
+}
+
 /// The lines out until `until` matches one (or 10 s pass).
 fn until(out: &Receiver<Out>, what: &str, f: impl Fn(&Event) -> bool) -> Vec<Event> {
     let end = Instant::now() + Duration::from_secs(10);
@@ -168,11 +184,11 @@ fn the_layers_bring_aircraft_and_vessels() {
     assert!(seen.iter().any(|e| matches!(e, Event::Mode { name, .. } if name == "aircraft")));
 }
 
-/// DRM's stub: the mode tunes (a medium-wave frequency, the narrow rate) and reports the signal, saying it is not
-/// decoded.
+/// DRM without the decoder installed: the mode tunes (a medium-wave frequency, the narrow rate) and reports the
+/// signal, saying it is not decoded.
 #[test]
-fn drm_is_a_stub_that_says_so() {
-    let (tx, out) = spawn(SimDongle::new(false), Some(no_wait));
+fn drm_without_dream_measures_and_says_so() {
+    let (tx, out) = spawn_with(std::path::Path::new("/nonexistent/dream"), std::path::Path::new("/nonexistent"));
     tx.send(In::Cmd(Cmd::Source(Some(Mode::Drm { hz: 1_035_000 })))).unwrap();
     tx.send(In::Cmd(Cmd::Audible(true))).unwrap();
     let seen = until(&out, "a signal report", |e| matches!(e, Event::Signal { hz: 1_035_000, .. }));
@@ -194,4 +210,34 @@ fn aprs_stations_and_a_radiosonde_are_decoded_from_simulated_iq() {
     let seen = until(&out, "a radiosonde", |e| matches!(e, Event::Sonde(f) if f.serial == "N1230001"));
     let Some(Event::Sonde(f)) = seen.last() else { panic!() };
     assert!((f.lat - 13.2).abs() < 0.01 && (f.alt_m - 9000.0).abs() < 100.0, "{f:?}");
+}
+
+/// DRM with a stand-in for Dream (a script): the engine starts it, feeds it I/Q, and turns its screen and its audio
+/// into protocol lines and PCM. (Decoding a DRM signal itself is not tested: no fixture exists.)
+#[cfg(unix)]
+#[test]
+fn drm_with_a_decoder_reports_its_status_and_plays_its_audio() {
+    let dir = std::env::temp_dir().join(format!("oneauto-drm-engine-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let fake = dir.join("dream");
+    std::fs::write(&fake, "#!/bin/sh\nprintf '\\033[H        IO:O  Time:O  Frame:O  FAC:O  SDC:O  MSC:O\\033[K\\n                        SNR: 15.0 dB\\033[K\\n       DRM Mode / Bandwidth: A / 10 kHz\\n\\nService:\\n>1 | 4001 | AIR TEST | EEP | Audio 20 kbps\\n\\nHello\\033[J'\n( head -c 44 /dev/zero; head -c 4000 /dev/zero ) > \"$6\" &\nhead -c 100000 \"$4\" > /dev/null\nsleep 30\n").unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let (tx, out) = spawn_with(&fake, &dir);
+    tx.send(In::Cmd(Cmd::Source(Some(Mode::Drm { hz: 1_035_000 })))).unwrap();
+    tx.send(In::Cmd(Cmd::Audible(true))).unwrap();
+    let seen = until(&out, "the decoder's status", |e| matches!(e, Event::Drm(s) if s.label == "AIR TEST" && s.snr == Some(15.0)));
+    assert!(seen.iter().any(|e| matches!(e, Event::Mode { name, note, .. } if name == "drm" && note.is_empty())), "{seen:?}");
+    let mut pcm = 0;
+    let end = Instant::now() + Duration::from_secs(5);
+    while pcm == 0 && Instant::now() < end {
+        if let Ok(Out::Pcm(p)) = out.recv_timeout(Duration::from_millis(100)) {
+            pcm += p.len();
+        }
+    }
+    assert!(pcm > 0, "the decoder's audio reaches the sink");
+    tx.send(In::Gone).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -21,6 +21,7 @@ pub mod aprs;
 pub mod arbiter;
 pub mod bands;
 pub mod dongle;
+pub mod drm;
 pub mod dsp;
 pub mod emergency;
 pub mod engine;

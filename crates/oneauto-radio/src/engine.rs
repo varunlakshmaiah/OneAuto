@@ -55,6 +55,9 @@ pub enum In {
     End(u64),
     /// OneAuto went away: everything it wanted stops (the settings stay).
     Gone,
+    /// Decoded audio and a status screen from the DRM decoder of this generation (crate::drm).
+    DrmAudio(u64, Vec<i16>),
+    DrmStatus(u64, String),
 }
 
 pub enum Out {
@@ -200,6 +203,11 @@ pub struct Engine<D: Dongle> {
     ais: crate::targets::Ais,
     adsb_at: Option<Instant>,
     pool: Arc<Mutex<Vec<Vec<u8>>>>,
+    /// The DRM decoder (Dream) while the DRM mode runs, and its generation.
+    drm: Option<crate::drm::Helper>,
+    drm_gen: u64,
+    /// The decoder's program (tests give a stand-in) and run directory.
+    pub dream: (String, std::path::PathBuf),
     pub rx: crate::rx::Rx,
     sweep: Option<Sweep>,
     cal: Option<Calibration>,
@@ -231,6 +239,10 @@ impl<D: Dongle> Engine<D> {
             ais: crate::targets::Ais::default(),
             adsb_at: None,
             pool: Arc::default(),
+            drm: None,
+            drm_gen: 0,
+            // The decoder's program and run directory; the environment's are test hooks (the radio's environment is root's).
+            dream: (std::env::var("ONEAUTO_DREAM").unwrap_or_else(|_| crate::drm::DREAM.into()), std::env::var("ONEAUTO_DREAM_DIR").map_or_else(|_| crate::drm::DIR.into(), Into::into)),
             rx: crate::rx::Rx::default(),
             sweep: None,
             cal: None,
@@ -318,6 +330,18 @@ impl<D: Dongle> Engine<D> {
                 }
             }
             In::Text(g, l) if g == cur => self.text(&l),
+            In::DrmAudio(g, pcm) if g == self.drm_gen && self.drm.is_some() => {
+                if self.wants.audible && self.wants.source == Some(self.mode) {
+                    let mut b = pcm_buf();
+                    b.extend(pcm);
+                    let _ = self.out.send(Out::Pcm(b));
+                }
+            }
+            In::DrmStatus(g, s) if g == self.drm_gen && self.drm.is_some() => {
+                if let Some(st) = crate::drm::parse_screen(&s) {
+                    self.event(Event::Drm(st));
+                }
+            }
             In::End(g) if g == cur => {
                 if let Some(r) = self.run.as_mut() {
                     r.ended = true;
@@ -582,6 +606,11 @@ impl<D: Dongle> Engine<D> {
 
     /// One pass: §5's choice, and a hand-over if it changed.
     pub fn tick(&mut self, now: Instant) {
+        // The DRM decoder's watchdog: gone (crashed, over its memory limit) means measuring only, said so.
+        if self.drm.as_mut().is_some_and(|h| !h.alive()) {
+            self.drm = None;
+            self.status("radio", "absent", "the DRM decoder stopped");
+        }
         // The aircraft decoder's file, each second while it runs.
         if self.mode == Mode::Aircraft && self.run.is_some() && self.adsb_at.is_none_or(|t| now.saturating_duration_since(t) >= Duration::from_secs(1)) {
             self.adsb_at = Some(now);
@@ -611,7 +640,7 @@ impl<D: Dongle> Engine<D> {
             (_, Some(s)) => (Mode::Spectrum { hz: s.centre() }, None),
             _ => self.policy.choose(&self.wants, now),
         };
-        let note = note.or(matches!(want, Mode::Drm { .. }).then_some(crate::arbiter::DRM_NOTE));
+        let mut note = note.or((matches!(want, Mode::Drm { .. }) && self.drm.is_none()).then_some(crate::arbiter::DRM_NOTE));
         if self.retry_at.is_some_and(|t| now < t) {
             want = self.mode;
         }
@@ -698,6 +727,17 @@ impl<D: Dongle> Engine<D> {
                 },
                 Step::Retune => {}
                 Step::Active => {
+                    self.drm = None;
+                    if matches!(want, Mode::Drm { .. }) {
+                        let g = self.epoch.load(SeqCst);
+                        match crate::drm::Helper::start(&self.dream.0, &self.dream.1, self.me.clone(), g) {
+                            Ok((h, tx)) => {
+                                (self.drm, self.drm_gen, self.rx.drm_tx) = (Some(h), g, Some(tx));
+                                note = None;
+                            }
+                            Err(_) => note = Some(crate::arbiter::DRM_NOTE),
+                        }
+                    }
                     (self.mode, self.profile, self.note) = (want, profile, note);
                     match profile.filter(|_| want.in_process()) {
                         Some(p) => self.rx.set(want, p),
@@ -709,6 +749,7 @@ impl<D: Dongle> Engine<D> {
                     self.event(e);
                 }
                 Step::Off => {
+                    self.drm = None;
                     (self.mode, self.profile, self.note) = (Mode::Off, None, None);
                     self.rx.clear();
                     self.status("radio", "off", "radio off");

@@ -1,0 +1,59 @@
+[?25l[2J[H[H        IO:O  Time:   Frame:   FAC:   SDC:   MSC: [K
+                   IF Level: -1.4 dB[K
+                        SNR: ---[K
+         MSC WMER / MSC MER: ---[K
+ DC Frequency of DRM Signal: ---[K
+    Sample Frequency Offset: ---[K
+            Doppler / Delay: ---[K
+       DRM Mode / Bandwidth: ---[K
+          Interleaver Depth: ---[K
+             SDC / MSC Mode: ---[K
+        Prot. Level (B / A): ---[K
+         Number of Services: ---[K
+       Received time - date: ---[K[J[H[H        IO:O  Time:O  Frame:   FAC:   SDC:   MSC: [K
+                   IF Level: 1.2 dB[K
+                        SNR: ---[K
+         MSC WMER / MSC MER: ---[K
+ DC Frequency of DRM Signal: ---[K
+    Sample Frequency Offset: ---[K
+            Doppler / Delay: ---[K
+       DRM Mode / Bandwidth: ---[K
+          Interleaver Depth: ---[K
+             SDC / MSC Mode: ---[K
+        Prot. Level (B / A): ---[K
+         Number of Services: ---[K
+       Received time - date: ---[K[J[H[H        IO:O  Time:O  Frame:X  FAC:   SDC:   MSC: [K
+                   IF Level: 1.2 dB[K
+                        SNR: ---[K
+         MSC WMER / MSC MER: ---[K
+ DC Frequency of DRM Signal: ---[K
+    Sample Frequency Offset: ---[K
+            Doppler / Delay: ---[K
+       DRM Mode / Bandwidth: ---[K
+          Interleaver Depth: ---[K
+             SDC / MSC Mode: ---[K
+        Prot. Level (B / A): ---[K
+         Number of Services: ---[K
+       Received time - date: ---[K[J[H[H        IO:O  Time:O  Frame:X  FAC:X  SDC:   MSC: [K
+                   IF Level: 1.2 dB[K
+                        SNR: ---[K
+         MSC WMER / MSC MER: ---[K
+ DC Frequency of DRM Signal: ---[K
+    Sample Frequency Offset: ---[K
+            Doppler / Delay: ---[K
+       DRM Mode / Bandwidth: ---[K
+          Interleaver Depth: ---[K
+             SDC / MSC Mode: ---[K
+        Prot. Level (B / A): ---[K
+         Number of Services: ---[K
+       Received time - date: ---[K[J[H[H        IO:O  Time:O  Frame:X  FAC:X  SDC:   MSC: [K
+                   IF Level: 1.2 dB[K
+                        SNR: ---[K
+         MSC WMER / MSC MER: ---[K
+ DC Frequency of DRM Signal: ---[K
+    Sample Frequency Offset: ---[K
+            Doppler / Delay: ---[K
+       DRM Mode / Bandwidth: ---[K
+          Interleaver Depth: ---[K
+             SDC / MSC Mode: ---[K
+        Prot. 

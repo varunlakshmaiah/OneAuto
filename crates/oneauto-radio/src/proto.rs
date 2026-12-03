@@ -184,6 +184,8 @@ pub enum Event {
     Sonde(crate::sonde::Fix),
     /// A hobby decoder's counters: frames whose start was heard, and those that decoded.
     Frames { heard: u32, ok: u32 },
+    /// The DRM decoder's status screen, read (crate::drm).
+    Drm(crate::drm::Status),
 }
 
 fn f(s: Option<&str>, lo: f32, hi: f32) -> Option<f32> {
@@ -223,6 +225,7 @@ impl Event {
             }
             Event::Sonde(f) => format!("sonde {} {:.5} {:.5} {:.0} {:.1} {} {}", f.serial, f.lat, f.lon, f.alt_m, f.climb, f.frame, f.sats),
             Event::Frames { heard, ok } => format!("frames {heard} {ok}"),
+            Event::Drm(s) => crate::drm::encode(s),
         }
     }
 
@@ -297,6 +300,7 @@ impl Event {
                 let (frame, sats) = (p.next()?.parse::<u16>().ok()?, p.next()?.parse::<u8>().ok()?);
                 Event::Sonde(crate::sonde::Fix { serial, frame, lat, lon, alt_m, climb, sats })
             }
+            "drm" => return crate::drm::decode(l).map(Event::Drm),
             "frames" => Event::Frames { heard: p.next()?.parse().ok()?, ok: p.next()?.parse().ok()? },
             "ac" | "ship" => return crate::targets::Target::decode(l).map(Event::Target),
             "cal" => Event::Cal { what: p.next().filter(|w| Kind::by_name(w).is_some() || *w == "ppm")?.into(), value: f(p.next(), -200.0, 200.0)?, score: f(p.next(), -1e6, 1e6)? },
@@ -372,6 +376,7 @@ mod tests {
             Event::Station(crate::aprs::Station { call: "VU2ABC-9".into(), lat: 13.0827, lon: 80.2707, symbol: ('/', '>'), course: Some(90.0), speed_kt: None, comment: "Test 73".into() }),
             Event::Sonde(crate::sonde::Fix { serial: "T1234567".into(), frame: 7, lat: 13.0827, lon: 80.2707, alt_m: 12345.0, climb: -4.5, sats: 9 }),
             Event::Frames { heard: 5, ok: 3 },
+            Event::Drm(crate::drm::Status { snr: Some(17.4), fac: true, sdc: true, msc: false, mode: "B / 10 kHz".into(), label: "AIR Delhi".into(), text: "News at nine".into() }),
             Event::Target(crate::targets::Target { kind: crate::targets::Kind::Vessel, id: "419000123".into(), name: "SAGAR DEEP".into(), lat: 9.96667, lon: 76.24167, alt_ft: None, speed_kt: Some(12.3), course: Some(87.5) }),
         ] {
             assert_eq!(Event::decode(&e.encode()), Some(e.clone()), "{}", e.encode());

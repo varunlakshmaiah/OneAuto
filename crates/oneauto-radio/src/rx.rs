@@ -24,6 +24,9 @@ pub struct Rx {
     /// The hobby decoders: APRS taps the general receiver's audio; the sonde's is its own receiver.
     aprs: Option<AprsRx>,
     sonde: Option<SondeRx>,
+    /// DRM: the decoder's input (crate::drm), made at `set` from `drm_tx` (the engine hands it the FIFO's writer).
+    drm: Option<crate::drm::Feed>,
+    pub drm_tx: Option<std::sync::mpsc::SyncSender<Vec<u8>>>,
     /// The general receiver's squelch, dB over the noise (0 open).
     squelch: f32,
     /// FM de-emphasis in µs.
@@ -35,7 +38,7 @@ pub struct Rx {
 
 impl Default for Rx {
     fn default() -> Self {
-        Rx { mode: None, profile: None, fm: None, am: None, general: None, aprs: None, sonde: None, squelch: 10.0, deemph: 50, power: 0.0, n: 0, aprs_frames: 0 }
+        Rx { mode: None, profile: None, fm: None, am: None, general: None, aprs: None, sonde: None, drm: None, drm_tx: None, squelch: 10.0, deemph: 50, power: 0.0, n: 0, aprs_frames: 0 }
     }
 }
 
@@ -77,6 +80,10 @@ impl Rx {
             Mode::Aprs { hz } => Some(GeneralRx::new(f64::from(hz) - f64::from(p.hz), crate::arbiter::Demod::Nfm, 0.0)),
             _ => None,
         };
+        self.drm = match (mode, self.drm_tx.take()) {
+            (Mode::Drm { hz }, Some(tx)) => Some(crate::drm::Feed::new(f64::from(hz) - f64::from(p.hz), tx)),
+            _ => None,
+        };
         self.aprs = matches!(mode, Mode::Aprs { .. }).then(AprsRx::default);
         self.sonde = match mode {
             Mode::Sonde { hz } => Some(SondeRx::new(f64::from(hz) - f64::from(p.hz))),
@@ -88,6 +95,7 @@ impl Rx {
     /// Nothing in process any more.
     pub fn clear(&mut self) {
         (self.mode, self.profile, self.fm, self.am, self.general, self.aprs, self.sonde) = (None, None, None, None, None, None, None);
+        (self.drm, self.drm_tx) = (None, None);
     }
 
     /// The FM carrier's offset from where it is tuned, in Hz (the calibration's frequency correction).
@@ -169,6 +177,9 @@ impl Rx {
             }
             if pcm.is_empty() { recycle(pcm) } else { out(Out::Pcm(pcm)) }
             return;
+        }
+        if let Some(d) = self.drm.as_mut() {
+            d.push(buf);
         }
         for s in buf.as_chunks::<2>().0 {
             let (i, q) = iq(s);
