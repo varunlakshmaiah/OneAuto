@@ -879,3 +879,40 @@ fn the_preview_fits_the_route_and_guidance_follows_the_car() {
     let m = ui.map();
     assert!(m.follow && m.heading_up && m.view().is_some_and(|v| v.z >= 16), "follow {} heading up {} zoom {:?}", m.follow, m.heading_up, m.view().map(|v| v.z));
 }
+
+/// L-1: user data in Devanagari, Kannada, Tamil, Telugu and Bengali on the Search page (saved places), drawn by the real
+/// renderer with the registered Noto faces: PNGs in $ONEAUTO_RENDER_DIR/languages, to be looked at (shaped clusters, not
+/// boxes). The assertion only catches an empty row: the page differs from the Latin-only one by a lot of ink.
+#[test]
+#[ignore = "writes PNGs to $ONEAUTO_RENDER_DIR"]
+fn render_indic_names() {
+    let Some(out) = std::env::var_os("ONEAUTO_RENDER_DIR").map(|d| PathBuf::from(d).join("languages")) else { return };
+    std::fs::create_dir_all(&out).unwrap();
+    let media = std::env::temp_dir().join(format!("oneauto-map-ui-{}-indic", std::process::id()));
+    let _ = std::fs::remove_dir_all(&media);
+    std::fs::create_dir_all(media.join("usb-1/maps")).unwrap();
+    std::fs::create_dir_all(media.join("data")).unwrap();
+    std::fs::write(media.join("usb-1/maps/city.pmtiles"), city_pmtiles()).unwrap();
+    let (w, h) = (800u32, 480u32);
+    let mut shots = Vec::new();
+    for (tag, names) in [
+        ("latin", ["Gym", "Cafe", "Fuel", "Home", "Work"]),
+        ("indic", ["ಬೆಂಗಳೂರು ವಿಧಾನಸೌಧ", "नई दिल्ली रेलवे स्टेशन", "சென்னை சென்ட்ரல்", "హైదరాబాద్ చార్మినార్", "কলকাতা হাওড়া"]),
+    ] {
+        let rows: String = names.iter().enumerate().map(|(i, n)| format!("fav 12.97{i}600 77.60{i}600 {n}\n")).collect();
+        std::fs::write(media.join("data/places.txt"), rows).unwrap();
+        let drive = oneauto::settings::DriveSettings { demo: true, ..Default::default() };
+        let mut ui = shell(w, h, &media);
+        ui.set_settings(&Settings { drive, ..Default::default() }, false);
+        ui.set_nav(Nav::with(Box::new(|| Box::new(Fake::new(DEMO_CENTRE)))));
+        ui.tick(1_795_893_840);
+        ui.set_offline_maps(true);
+        ui.set_screen(Screen::NavSearch);
+        let mut buf = vec![0u8; (w * h * 4) as usize];
+        settle(&mut ui, &mut buf);
+        save(&out, &format!("search-saved-{tag}-{w}x{h}"), w, h, &buf);
+        shots.push(buf);
+    }
+    let differ = shots[0].chunks_exact(4).zip(shots[1].chunks_exact(4)).filter(|(a, b)| a != b).count();
+    assert!(differ > 2000, "only {differ} pixels differ: the names were not drawn");
+}
