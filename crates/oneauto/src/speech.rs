@@ -35,8 +35,8 @@ impl Output for SpeechStream {
 
 pub struct Voice {
     speaker: Speaker,
-    lang: &'static dyn Language,
-    tag: &'static str,
+    /// The prompts' language, `[speech] language` (a tag of `phrases::for_lang`); changes with the setting.
+    tag: std::sync::Mutex<&'static str>,
 }
 
 /// The user's distance unit, as the phrases take it.
@@ -55,37 +55,47 @@ impl Voice {
 
     pub fn with(make: Box<dyn FnOnce() -> Box<dyn oneauto_speech::speaker::Renderer> + Send>, out: Arc<dyn Output>, s: &Settings) -> Voice {
         let speaker = Speaker::new(make, out, REAL_TIME, s.speech.voice, s.speech.volume);
-        // English only for now: the phrase layer has no other language (`phrases::for_lang`).
-        Voice { speaker, lang: phrases::for_lang("en").unwrap_or(&phrases::English), tag: "en" }
+        Voice { speaker, tag: std::sync::Mutex::new(phrases::for_lang(&s.speech.language).map_or("en", |l| l.tag())) }
+    }
+
+    /// The language now: its phrases and the voice's tag (English where the setting names none).
+    fn lang(&self) -> (&'static dyn Language, &'static str) {
+        let tag = *self.tag.lock().unwrap_or_else(|e| e.into_inner());
+        (phrases::for_lang(tag).unwrap_or(&phrases::English), tag)
     }
 
     /// The settings changed: voice on or off, and the level.
     pub fn apply(&self, s: &Settings) {
         self.speaker.configure(s.speech.voice, s.speech.volume);
+        *self.tag.lock().unwrap_or_else(|e| e.into_inner()) = phrases::for_lang(&s.speech.language).map_or("en", |l| l.tag());
     }
 
     /// Manoeuvre `m`, `to_m` metres ahead, at `speed_mps`: said when it is within its first stage, once per stage.
     pub fn maneuver(&self, m: &Maneuver, to_m: f64, speed_mps: f64) -> Option<Pushed> {
-        let said = phrases::for_maneuver(self.lang, m, to_m, speed_mps, units_of(crate::units::cur().dist))?;
-        Some(self.speaker.say(Prompt::of(said, self.tag)))
+        let (lang, tag) = self.lang();
+        let said = phrases::for_maneuver(lang, m, to_m, speed_mps, units_of(crate::units::cur().dist))?;
+        Some(self.speaker.say(Prompt::of(said, tag)))
     }
 
     /// "Recalculating", at once: it cuts guidance for the route that is gone.
     pub fn recalculating(&self) -> Pushed {
-        let mut p = Prompt::of(phrases::recalculating(self.lang), self.tag);
+        let (lang, tag) = self.lang();
+        let mut p = Prompt::of(phrases::recalculating(lang), tag);
         p.priority = Priority::Urgent;
         self.speaker.say(p)
     }
 
     /// "You have arrived" (the guidance's `Prompt::Arrived`), at once.
     pub fn arrived(&self) -> Pushed {
-        let text = self.lang.now(oneauto_speech::navtypes::Turn::Arrive, None);
-        self.speaker.say(Prompt::of(phrases::Spoken { key: "arrived".into(), text, stage: phrases::Stage::Now }, self.tag))
+        let (lang, tag) = self.lang();
+        let text = lang.now(oneauto_speech::navtypes::Turn::Arrive, None);
+        self.speaker.say(Prompt::of(phrases::Spoken { key: "arrived".into(), text, stage: phrases::Stage::Now }, tag))
     }
 
     /// An intermediate stop was reached, at once.
     pub fn stop_reached(&self) -> Pushed {
-        let mut p = Prompt::of(phrases::stop_reached(self.lang), self.tag);
+        let (lang, tag) = self.lang();
+        let mut p = Prompt::of(phrases::stop_reached(lang), tag);
         p.priority = Priority::Urgent;
         self.speaker.say(p)
     }
@@ -93,7 +103,8 @@ impl Voice {
     /// Over the posted limit (`limit_kmh`, said in the speed unit the user chose).
     pub fn speeding(&self, limit_kmh: u16) -> Pushed {
         let shown = crate::units::cur().speed(f64::from(limit_kmh)).round() as u16;
-        self.speaker.say(Prompt::of(phrases::speeding(self.lang, shown), self.tag))
+        let (lang, tag) = self.lang();
+        self.speaker.say(Prompt::of(phrases::speeding(lang, shown), tag))
     }
 
     /// The route ended or was cancelled: nothing more is said.

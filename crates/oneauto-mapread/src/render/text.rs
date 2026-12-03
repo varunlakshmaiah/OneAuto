@@ -4,10 +4,12 @@
 //! antialiased and can be rotated for free. A label is drawn into the coverage mask, grown into a halo
 //! (`Palette::halo`, painted first) and then painted in `Palette::text`.
 //!
-//! Scripts: the font covers Latin (with Latin Extended). A character it lacks (Devanagari, Kannada, Tamil, ...) is skipped,
-//! never drawn as a box, and a label that ends up with no glyph at all is dropped; `name:en` is used instead of `name`
-//! when the local name is not fully drawable. Those scripts need shaping (conjuncts, reordering) and a font per script,
-//! which is not in the image yet.
+//! Scripts: Latin (with Latin Extended) is drawn character by character from Barlow Condensed. Devanagari, Kannada, Tamil,
+//! Telugu and Bengali are shaped by harfrust (the HarfBuzz port Slint's text stack already carries: conjuncts, vowel
+//! signs, reordering) with Noto Sans of the script (SIL OFL, crates/oneauto/ui/fonts/indic, linked into this helper only,
+//! so its pages are read on the first such label). A character no face has is skipped, never drawn as a box, and a label
+//! that ends up with no glyph at all is dropped. Which name a label shows is `LabelLang`: `name`, the regional names
+//! (`name:kn`, `:hi`, `:ta`, `:te`, `:bn`) and `name:en`, in the order that preference wants.
 //!
 //! Tile edges: a label belongs to the one tile that holds its anchor and is drawn whole or not at all. A road label must lie
 //! entirely inside the tile (2 px margin), so a road gets its labels where a straight stretch long enough fits; a place
@@ -21,10 +23,19 @@ use crate::style::{Palette, Road};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::{FontRef, MetadataProvider};
+use oneauto_maps::proto::LabelLang;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 static FONT: &[u8] = include_bytes!("../../../oneauto/ui/fonts/race/BarlowCondensed-Bold.ttf");
+/// The scripts' faces: harfrust's script, the font. Index + 1 is the face number (0 is Barlow).
+static INDIC: [(harfrust::Script, &[u8]); 5] = [
+    (harfrust::script::DEVANAGARI, include_bytes!("../../../oneauto/ui/fonts/indic/NotoSansDevanagari.ttf")),
+    (harfrust::script::KANNADA, include_bytes!("../../../oneauto/ui/fonts/indic/NotoSansKannada.ttf")),
+    (harfrust::script::TAMIL, include_bytes!("../../../oneauto/ui/fonts/indic/NotoSansTamil.ttf")),
+    (harfrust::script::TELUGU, include_bytes!("../../../oneauto/ui/fonts/indic/NotoSansTelugu.ttf")),
+    (harfrust::script::BENGALI, include_bytes!("../../../oneauto/ui/fonts/indic/NotoSansBengali.ttf")),
+];
 const MARGIN: f32 = 2.0;
 /// Baseline sits this far (em) below the text's vertical centre.
 const BASE: f32 = 0.35;
@@ -36,7 +47,17 @@ pub(super) struct Glyph {
 }
 
 type Pts = Vec<(f32, f32)>;
-type Run = Vec<(Arc<Glyph>, f32)>;
+
+/// A glyph placed on the line: pen position (em), vertical offset (em, y up) and the advance it takes.
+#[derive(Clone)]
+pub(super) struct Pg {
+    g: Arc<Glyph>,
+    x: f32,
+    y: f32,
+    adv: f32,
+}
+
+type Run = Vec<Pg>;
 
 struct Pen {
     rings: Vec<Vec<(f32, f32)>>,
@@ -91,48 +112,119 @@ impl Pen {
     }
 }
 
-fn font() -> Option<&'static FontRef<'static>> {
-    static F: OnceLock<Option<FontRef<'static>>> = OnceLock::new();
-    F.get_or_init(|| FontRef::new(FONT).ok()).as_ref()
+/// One face: its font, its units per em and, for a script's, the shaper's tables (read once, on first use).
+struct Face {
+    font: FontRef<'static>,
+    upem: f32,
+    shaper: Option<(harfrust::ShaperData, harfrust::Script)>,
 }
 
-/// The glyph for `ch`, from the cache; None when the font lacks it (or it is a control character).
-fn glyph(ch: char) -> Option<Arc<Glyph>> {
-    static CACHE: OnceLock<Mutex<HashMap<char, Option<Arc<Glyph>>>>> = OnceLock::new();
-    let mut cache = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-    cache.entry(ch).or_insert_with(|| make(ch)).clone()
+fn face(n: usize) -> Option<&'static Face> {
+    static F: [OnceLock<Option<Face>>; 6] = [const { OnceLock::new() }; 6];
+    F.get(n)?
+        .get_or_init(|| {
+            let (data, script) = if n == 0 { (FONT, None) } else { (INDIC[n - 1].1, Some(INDIC[n - 1].0)) };
+            let font = FontRef::new(data).ok()?;
+            let upem = font.metrics(Size::unscaled(), LocationRef::default()).units_per_em as f32;
+            Some(Face { upem, shaper: script.map(|s| (harfrust::ShaperData::new(&font), s)), font })
+        })
+        .as_ref()
 }
 
-fn make(ch: char) -> Option<Arc<Glyph>> {
-    if ch.is_control() {
-        return None;
+/// Which face draws `c`: the script's by its Unicode block, else Barlow (digits, punctuation, Latin).
+fn face_of(c: char) -> usize {
+    match c as u32 {
+        0x0900..=0x097F | 0xA8E0..=0xA8FF => 1,
+        0x0C80..=0x0CFF => 2,
+        0x0B80..=0x0BFF => 3,
+        0x0C00..=0x0C7F => 4,
+        0x0980..=0x09FF => 5,
+        _ => 0,
     }
-    let f = font()?;
-    let gid = f.charmap().map(ch).filter(|g| g.to_u32() != 0)?;
-    let upem = f.metrics(Size::unscaled(), LocationRef::default()).units_per_em as f32;
-    let adv = f.glyph_metrics(Size::unscaled(), LocationRef::default()).advance_width(gid)? / upem;
-    let mut pen = Pen { rings: Vec::new(), s: 1.0 / upem };
-    if let Some(o) = f.outline_glyphs().get(gid) {
+}
+
+/// The glyph `gid` of face `n`, from the cache (outline in em units).
+fn glyph(n: usize, gid: u32) -> Option<Arc<Glyph>> {
+    static CACHE: OnceLock<Mutex<HashMap<(usize, u32), Option<Arc<Glyph>>>>> = OnceLock::new();
+    let mut cache = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    cache.entry((n, gid)).or_insert_with(|| make(n, gid)).clone()
+}
+
+fn make(n: usize, gid: u32) -> Option<Arc<Glyph>> {
+    let fc = face(n)?;
+    let gid = skrifa::GlyphId::new(gid);
+    let adv = fc.font.glyph_metrics(Size::unscaled(), LocationRef::default()).advance_width(gid)? / fc.upem;
+    let mut pen = Pen { rings: Vec::new(), s: 1.0 / fc.upem };
+    if let Some(o) = fc.font.outline_glyphs().get(gid) {
         o.draw(DrawSettings::unhinted(Size::unscaled(), LocationRef::default()), &mut pen).ok()?;
     }
     Some(Arc::new(Glyph { rings: pen.rings, adv }))
 }
 
-/// A text laid out on one line: (glyph, pen position in em), total width in em; None when nothing in it can be drawn.
-/// The bool says every character was drawable.
+/// Barlow's glyph for `ch`; None when the font lacks it (or it is a control character).
+fn latin(ch: char) -> Option<Arc<Glyph>> {
+    if ch.is_control() {
+        return None;
+    }
+    let gid = face(0)?.font.charmap().map(ch).filter(|g| g.to_u32() != 0)?;
+    glyph(0, gid.to_u32())
+}
+
+/// `text` (one script's run, with the spaces and joiners among it) shaped with face `n`, appended at `pen`. False if the
+/// font lacked a glyph for some of it (.notdef, which is dropped, not drawn).
+fn shape(n: usize, text: &str, pen: &mut f32, out: &mut Run) -> bool {
+    let Some((fc, (data, script))) = face(n).and_then(|f| f.shaper.as_ref().map(|s| (f, s))) else { return false };
+    let shaper = data.shaper(&fc.font).build();
+    let mut buf = harfrust::UnicodeBuffer::new();
+    buf.push_str(text);
+    buf.set_script(*script);
+    buf.set_direction(harfrust::Direction::LeftToRight);
+    buf.set_flags(harfrust::BufferFlags::DO_NOT_INSERT_DOTTED_CIRCLE);
+    let shaped = shaper.shape(buf, harfrust::ShapeOptions::default());
+    let mut whole = true;
+    for (i, p) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()) {
+        let adv = p.x_advance as f32 / fc.upem;
+        if i.glyph_id == 0 {
+            whole = false;
+        } else if let Some(g) = glyph(n, i.glyph_id) {
+            out.push(Pg { g, x: *pen + p.x_offset as f32 / fc.upem, y: p.y_offset as f32 / fc.upem, adv });
+        }
+        *pen += adv;
+    }
+    whole
+}
+
+/// A text laid out on one line: its glyphs, total width in em; None when nothing in it can be drawn. The bool says every
+/// character was drawable.
 fn lay(text: &str) -> Option<(Run, f32, bool)> {
     let (mut out, mut pen, mut whole) = (Vec::new(), 0.0, true);
-    for ch in text.chars().take(48) {
-        match glyph(ch) {
-            Some(g) => {
-                let a = g.adv;
-                out.push((g, pen));
-                pen += a;
-            }
-            None => whole = false,
+    let chars: Vec<char> = text.chars().take(48).collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let n = face_of(chars[i]);
+        // A run: this face's characters, with the spaces and joiners among them (a joiner is part of its cluster).
+        let mut j = i + 1;
+        while j < chars.len() && (face_of(chars[j]) == n || (n != 0 && matches!(chars[j], ' ' | '\u{200c}' | '\u{200d}'))) {
+            j += 1;
         }
+        if n == 0 {
+            for &ch in &chars[i..j] {
+                match latin(ch) {
+                    Some(g) => {
+                        let a = g.adv;
+                        out.push(Pg { g, x: pen, y: 0.0, adv: a });
+                        pen += a;
+                    }
+                    None => whole = false,
+                }
+            }
+        } else {
+            let run: String = chars[i..j].iter().collect();
+            whole &= shape(n, &run, &mut pen, &mut out);
+        }
+        i = j;
     }
-    out.iter().any(|(g, _)| !g.rings.is_empty()).then_some((out, pen, whole))
+    out.iter().any(|p| !p.g.rings.is_empty()).then_some((out, pen, whole))
 }
 
 /// Width in pixels of `text` at `px`, counting only the characters the font has (a test hook).
@@ -167,9 +259,9 @@ impl Placed {
     fn boxes(&self) -> Vec<[f32; 4]> {
         self.glyphs
             .iter()
-            .filter(|(g, _)| !g.rings.is_empty())
-            .map(|(g, pen)| {
-                let (lx, hw, hh) = ((pen + g.adv / 2.0 - self.width / 2.0) * self.px, g.adv * self.px / 2.0, self.px * 0.5);
+            .filter(|p| !p.g.rings.is_empty() && p.adv > 0.0)
+            .map(|Pg { x, adv, .. }| {
+                let (lx, hw, hh) = ((x + adv / 2.0 - self.width / 2.0) * self.px, adv * self.px / 2.0, self.px * 0.5);
                 let (mx, my) = (self.cx + lx * self.cos, self.cy + lx * self.sin);
                 let (ex, ey) = (hw * self.cos.abs() + hh * self.sin.abs() + 1.5, hw * self.sin.abs() + hh * self.cos.abs() + 1.5);
                 [mx - ex, my - ey, mx + ex, my + ey]
@@ -182,14 +274,14 @@ impl Placed {
     }
 
     fn paint(&self, c: &mut Canvas, pal: &Palette) {
-        for (g, pen) in &self.glyphs {
+        for Pg { g, x: pen, y: up, .. } in &self.glyphs {
             let rings: Vec<Vec<(f32, f32)>> = g
                 .rings
                 .iter()
                 .map(|r| {
                     r.iter()
                         .map(|&(gx, gy)| {
-                            let (lx, ly) = ((pen + gx - self.width / 2.0) * self.px, (BASE - gy) * self.px);
+                            let (lx, ly) = ((pen + gx - self.width / 2.0) * self.px, (BASE - gy - up) * self.px);
                             (self.cx + lx * self.cos - ly * self.sin, self.cy + lx * self.sin + ly * self.cos)
                         })
                         .collect()
@@ -238,22 +330,40 @@ impl Placed {
     }
 }
 
-/// The drawable name of feature `f`: `name`, or `name:en` when the local one has characters the font lacks.
-fn name_of(l: &crate::mvt::Layer, f: &crate::mvt::Feature, keys: (Option<u32>, Option<u32>)) -> Option<Named> {
-    let named = |n: &str, (glyphs, width, _): (Run, f32, bool)| Named { glyphs, width, text: n.to_string() };
-    let local = l.str(f, keys.0);
-    if let Some(n) = local
-        && let Some(r @ (_, _, true)) = lay(n)
-    {
-        return Some(named(n, r));
+/// The tile layer's keys of the names: `name`, `name:en` and the regional ones.
+struct Keys {
+    name: Option<u32>,
+    en: Option<u32>,
+    regional: [Option<u32>; 5],
+}
+
+fn keys(l: &crate::mvt::Layer) -> Keys {
+    Keys { name: l.key("name"), en: l.key("name:en"), regional: ["name:kn", "name:hi", "name:ta", "name:te", "name:bn"].map(|k| l.key(k)) }
+}
+
+/// The name feature `f` shows, by preference `lang`. The order tried: `English` has `name:en`, then `name` and the regional
+/// names; `Local` has `name`, the regional names, then `name:en`; `Auto` has `name`, `name:en`, the regional names (the local
+/// script where it is drawable, else English). The first whole one (every character drawn) wins; failing that the first
+/// with something drawable (the rest dropped), else no label.
+fn name_of(l: &crate::mvt::Layer, f: &crate::mvt::Feature, k: &Keys, lang: LabelLang) -> Option<Named> {
+    let (name, en) = (l.str(f, k.name), l.str(f, k.en));
+    let regional = k.regional.iter().map(|&r| l.str(f, r));
+    let order: Vec<Option<&str>> = match lang {
+        LabelLang::English => [en, name].into_iter().chain(regional).collect(),
+        LabelLang::Local => [name].into_iter().chain(regional).chain([en]).collect(),
+        LabelLang::Auto => [name, en].into_iter().chain(regional).collect(),
+    };
+    let mut partial = None;
+    for n in order.into_iter().flatten().filter(|n| !n.is_empty()) {
+        match lay(n) {
+            Some((glyphs, width, true)) => return Some(Named { glyphs, width, text: n.to_string() }),
+            Some((glyphs, width, false)) => {
+                partial.get_or_insert(Named { glyphs, width, text: n.to_string() });
+            }
+            None => {}
+        }
     }
-    if let Some(n) = l.str(f, keys.1)
-        && let Some(r) = lay(n)
-    {
-        return Some(named(n, r));
-    }
-    let n = local?;
-    lay(n).map(|r| named(n, r))
+    partial
 }
 
 #[derive(Clone)]
@@ -264,8 +374,8 @@ struct Named {
 }
 
 /// Draws the tile's labels onto the canvas (after every shape).
-pub(super) fn draw(c: &mut Canvas, tile: &Tile, pal: &Palette, z: u8, view: View) {
-    if font().is_none() {
+pub(super) fn draw(c: &mut Canvas, tile: &Tile, pal: &Palette, z: u8, view: View, lang: LabelLang) {
+    if face(0).is_none() {
         return;
     }
     let mut taken = Taken::default();
@@ -282,11 +392,11 @@ pub(super) fn draw(c: &mut Canvas, tile: &Tile, pal: &Palette, z: u8, view: View
     // Places, biggest first.
     let mut places: Vec<(u8, f32, (f32, f32), Named)> = Vec::new();
     for l in tile.layers.iter().filter(|l| l.name == "places") {
-        let (keys, kind, detail, xf) = ((l.key("name"), l.key("name:en")), l.key("kind"), l.key("kind_detail"), Xf::new(l.extent, view));
+        let (keys, kind, detail, xf) = (keys(l), l.key("kind"), l.key("kind_detail"), Xf::new(l.extent, view));
         for f in l.feats.iter().filter(|f| f.geom == Geom::Point) {
             let k = if kind_of(l, f, detail).is_empty() { kind_of(l, f, kind) } else { kind_of(l, f, detail) };
             let Some((rank, px, min_z)) = place_class(k) else { continue };
-            let (Some(n), Some(p)) = (name_of(l, f, keys), f.parts.first().and_then(|p| p.first())) else { continue };
+            let (Some(n), Some(p)) = (name_of(l, f, &keys, lang), f.parts.first().and_then(|p| p.first())) else { continue };
             let (x, y) = xf.pt(*p);
             if z >= min_z && (0.0..SIZE as f32).contains(&x) && (0.0..SIZE as f32).contains(&y) {
                 places.push((rank, px, (x, y), n));
@@ -307,10 +417,10 @@ pub(super) fn draw(c: &mut Canvas, tile: &Tile, pal: &Palette, z: u8, view: View
     // Roads: by class, longest first; each name at most twice.
     let mut roads: Vec<(Road, f32, Pts, Named)> = Vec::new();
     for l in tile.layers.iter().filter(|l| l.name == "roads") {
-        let (keys, kind, xf) = ((l.key("name"), l.key("name:en")), l.key("kind"), Xf::new(l.extent, view));
+        let (keys, kind, xf) = (keys(l), l.key("kind"), Xf::new(l.extent, view));
         for f in l.feats.iter().filter(|f| f.geom == Geom::Line) {
             let Some(class) = Road::of(kind_of(l, f, kind)).filter(|r| *r >= Road::Minor && r.width(z).is_some()) else { continue };
-            let Some(n) = name_of(l, f, keys) else { continue };
+            let Some(n) = name_of(l, f, &keys, lang) else { continue };
             for part in &f.parts {
                 let pts: Vec<(f32, f32)> = part.iter().map(|&q| xf.pt(q)).collect();
                 let len: f32 = pts.windows(2).map(|s| (s[1].0 - s[0].0).hypot(s[1].1 - s[0].1)).sum();
@@ -339,9 +449,9 @@ pub(super) fn draw(c: &mut Canvas, tile: &Tile, pal: &Palette, z: u8, view: View
     if z >= 16 {
         let mut drawn = 0;
         for l in tile.layers.iter().filter(|l| l.name == "pois") {
-            let (keys, xf) = ((l.key("name"), l.key("name:en")), Xf::new(l.extent, view));
+            let (keys, xf) = (keys(l), Xf::new(l.extent, view));
             for f in l.feats.iter().filter(|f| f.geom == Geom::Point) {
-                let (Some(Named { glyphs, width, .. }), Some(p)) = (name_of(l, f, keys), f.parts.first().and_then(|p| p.first())) else { continue };
+                let (Some(Named { glyphs, width, .. }), Some(p)) = (name_of(l, f, &keys, lang), f.parts.first().and_then(|p| p.first())) else { continue };
                 let (x, y) = xf.pt(*p);
                 if drawn < 16 && (0.0..SIZE as f32).contains(&x) && (0.0..SIZE as f32).contains(&y) {
                     let hw = width * 11.0 / 2.0 + MARGIN + 3.0;

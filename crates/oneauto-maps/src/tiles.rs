@@ -17,7 +17,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use crate::packs::Packs;
-use crate::proto::{self, Reply, Req, Style};
+use crate::proto::{self, LabelLang, Reply, Req, Style};
 
 /// A tile's side in pixels, as drawn.
 pub const SIZE: usize = 256;
@@ -36,7 +36,7 @@ const REPLY: Duration = Duration::from_secs(5);
 
 pub type Key = (u8, u32, u32);
 /// A tile as the cache holds it: its place and the style it was drawn in (a raster map has one look; both are cached).
-type Full = (Key, Style);
+type Full = (Key, Style, LabelLang);
 /// A decoded tile: `SIZE`×`SIZE` RGB, rows top to bottom.
 pub type Px = Arc<Vec<u8>>;
 /// How the tile thread reaches the map reader: OneAuto asks root to start it and connects to its socket (ui/map.rs);
@@ -78,7 +78,7 @@ fn pack_files(dirs: &[PathBuf]) -> Vec<(PathBuf, String)> {
 
 /// The page to the thread.
 enum Ask {
-    Tile(Key, Style),
+    Tile(Key, Style, LabelLang),
     /// The page shown again: the folders listed again (a drive plugged in since).
     Look,
 }
@@ -188,11 +188,11 @@ impl Worker {
 
     /// Tile `k`'s pixels, None where no map has it: asked again of a new reader after each stop, the grid's once the
     /// files are given up.
-    fn tile(&mut self, (k, style): Full) -> Option<Px> {
+    fn tile(&mut self, (k, style, lang): Full) -> Option<Px> {
         let (z, x, y) = k;
         loop {
             let Some(s) = self.reader() else { return Some(Arc::new(crate::synth::tile(z, x, y))) };
-            let why = match s.write_all(if style == Style::Day { Req::Tile(k) } else { Req::Styled(k, style) }.line().as_bytes()).and_then(|()| proto::read(s)) {
+            let why = match s.write_all(match (style, lang) { (Style::Day, LabelLang::Auto) => Req::Tile(k), (_, LabelLang::Auto) => Req::Styled(k, style), _ => Req::Labeled(k, style, lang) }.line().as_bytes()).and_then(|()| proto::read(s)) {
                 Ok(Reply::Tile(px)) => return Some(px),
                 Ok(Reply::Absent) => return None,
                 Ok(Reply::Broken(i, why)) => {
@@ -226,7 +226,7 @@ fn work(mut w: Worker, rx: Receiver<Ask>) {
         asks.extend(rx.try_iter());
         for a in asks {
             match a {
-                Ask::Tile(k, st) => todo.push((k, st)),
+                Ask::Tile(k, st, l) => todo.push((k, st, l)),
                 Ask::Look if !w.look(false) => return,
                 Ask::Look => {}
             }
@@ -258,6 +258,8 @@ pub struct Tiles {
     pending: HashSet<Full>,
     /// The style tiles are asked and drawn in (the app's night state); part of every cache key.
     style: Style,
+    /// The labels' names (`[map] label_language`); part of every cache key too.
+    labels: LabelLang,
     /// The manifest attribution of each tile file found.
     credits: Vec<(PathBuf, String)>,
     bytes: usize,
@@ -272,7 +274,7 @@ impl Tiles {
         let (tx, worker_rx) = channel();
         let (worker_tx, rx) = channel();
         let w = Worker { media, connect, tx: worker_tx, files: Vec::new(), live: Vec::new(), asked: Vec::new(), link: None, described: false, stops: 0, why: String::new() };
-        let mut t = Tiles { files: Vec::new(), refused: Vec::new(), ready: false, tx, rx, cache: HashMap::new(), pending: HashSet::new(), style: Style::Day, credits: Vec::new(), bytes: 0, budget, tick: 0 };
+        let mut t = Tiles { files: Vec::new(), refused: Vec::new(), ready: false, tx, rx, cache: HashMap::new(), pending: HashSet::new(), style: Style::Day, labels: LabelLang::Auto, credits: Vec::new(), bytes: 0, budget, tick: 0 };
         if let Err(e) = std::thread::Builder::new().name("map-tiles".into()).spawn(move || work(w, worker_rx)) {
             t.refused.push((PathBuf::new(), format!("the tile thread did not start: {e}")));
             t.ready = true;
@@ -312,6 +314,15 @@ impl Tiles {
         self.style
     }
 
+    /// Which names the labels show: tiles are asked in this language, and cached apart from the others'.
+    pub fn set_labels(&mut self, l: LabelLang) {
+        self.labels = l;
+    }
+
+    pub fn labels(&self) -> LabelLang {
+        self.labels
+    }
+
     /// The map's attribution line while its files are in use: each pack's manifest line, else the file's own, else
     /// OpenStreetMap's (most raster maps are made from its data).
     pub fn attribution(&self) -> String {
@@ -328,13 +339,13 @@ impl Tiles {
     /// Tile `k` if decoded; else asked for (with `ask`) and `None` until it comes. A tile the maps lack is `None` too.
     pub fn get(&mut self, k: Key, ask: bool) -> Option<Px> {
         self.tick += 1;
-        let full = (k, self.style);
+        let full = (k, self.style, self.labels);
         if let Some(e) = self.cache.get_mut(&full) {
             e.1 = self.tick;
             return e.0.clone();
         }
         if ask && self.pending.insert(full) {
-            let _ = self.tx.send(Ask::Tile(k, self.style));
+            let _ = self.tx.send(Ask::Tile(k, self.style, self.labels));
         }
         None
     }
