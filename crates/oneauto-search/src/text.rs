@@ -52,7 +52,7 @@ fn latin_base(c: char) -> char {
 }
 
 fn is_separator(c: char) -> bool {
-    if matches!(c, '\u{200C}' | '\u{200D}' | '\u{2019}' | '\u{2018}') {
+    if matches!(c, '\u{200C}' | '\u{200D}' | '\u{2019}' | '\u{2018}' | '\'' | '`') {
         return false; // dropped by `fold`, they do not split a word
     }
     c.is_whitespace()

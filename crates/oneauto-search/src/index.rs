@@ -383,11 +383,22 @@ impl Index {
 
     fn text_search(&self, words: &[String], near: Option<LatLon>, limit: usize) -> Vec<Hit> {
         let rs: Vec<Word> = words.iter().enumerate().map(|(i, w)| self.resolve(w, i + 1 == words.len())).collect();
-        // The rarest word that is in the dictionary drives; the others are checked on the entries it finds. A word
-        // that is not in the dictionary at all (a locality named only in the detail) can only be checked.
-        let Some(driver) = rs.iter().filter(|w| !w.toks.is_empty()).min_by_key(|w| w.toks.iter().map(|t| t.0.count as u64).sum::<u64>()) else {
-            return Vec::new();
-        };
+        // The rarest word that is in the dictionary drives; the others are checked on the entries it finds. A word that
+        // is not in the dictionary at all (a locality named only in the detail) can only be checked. When the rarest
+        // finds nothing (its entry is the locality, say) the next rarest is tried, at most three.
+        let mut drivers: Vec<&Word> = rs.iter().filter(|w| !w.toks.is_empty()).collect();
+        drivers.sort_by_key(|w| w.toks.iter().map(|t| t.0.count as u64).sum::<u64>());
+        for driver in drivers.into_iter().take(3) {
+            let out = self.drive(driver, &rs, near, limit);
+            if !out.is_empty() {
+                return out;
+            }
+        }
+        Vec::new()
+    }
+
+    fn drive(&self, driver: &Word, rs: &[Word], near: Option<LatLon>, limit: usize) -> Vec<Hit> {
+        let words = rs.len();
         let mut cand: Vec<(u32, f32)> = Vec::new();
         for (t, q) in &driver.toks {
             if cand.len() >= POSTING_CAP {
@@ -421,9 +432,9 @@ impl Index {
             let nt = text::tokens(&format!("{name} {}", alias.as_deref().unwrap_or("")));
             let dt = detail.as_deref().map(text::tokens).unwrap_or_default();
             let mut total = 0.0;
-            let mut full = nt.len() >= words.len();
+            let mut full = nt.len() >= words;
             let mut ok = true;
-            for w in &rs {
+            for w in rs {
                 let (qn, qd) = (best(w, &nt), best(w, &dt) * 0.5);
                 let q = qn.max(qd);
                 if q <= 0.0 {
@@ -436,8 +447,8 @@ impl Index {
             if !ok {
                 continue;
             }
-            let m = total / rs.len() as f32;
-            let bonus = if full && nt.len() == words.len() { 1.0 } else { 0.0 };
+            let m = total / words as f32;
+            let bonus = if full && nt.len() == words { 1.0 } else { 0.0 };
             let score = m * 3.0 + bonus + importance(e.kind) * 2.0 + near_term(near, e);
             out.push(self.hit(e, name, detail, score));
         }

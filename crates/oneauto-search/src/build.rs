@@ -205,7 +205,8 @@ impl Builder {
         );
         let mut r = Raw { kind: 0, name: NO, alias: NO, street: NO, loc: NO, post: NO, lat: 0, lon: 0 };
         let named = names(tags);
-        let kind = kinds::poi_kind(tags).and_then(kinds::code_of).or_else(|| {
+        let admin = (get("boundary") == Some("administrative")).then(|| get("admin_level").and_then(kinds::admin_kind)).flatten();
+        let kind = kinds::poi_kind(tags).or(admin).and_then(kinds::code_of).or_else(|| {
             (way && get("highway").is_some_and(kinds::is_named_road) && named.is_some()).then_some(ROAD)
         });
         match (kind, named) {
