@@ -13,8 +13,9 @@ pub const MAX_TEXT: usize = 200;
 pub const MAX_LANG: usize = 8;
 /// The most PCM a reply holds: 2 MiB is 47 s at 22 050 Hz, far past 200 bytes of text at any speaking rate.
 pub const MAX_PCM: usize = 2 << 20;
-/// The languages the image carries data for (espeak-ng voice names), and the only ones the helper loads.
-pub const LANGS: &[&str] = &["en", "en-gb", "en-us", "hi", "kn", "ta", "te"];
+/// The languages the image carries data for (espeak-ng voice names: `en` is British English, the nearest to India's), and
+/// the only ones the helper loads.
+pub const LANGS: &[&str] = &["en", "en-US", "hi", "kn", "ta", "te"];
 
 pub const OK: u8 = 0;
 /// The request was refused (a bound, a language, bad text): nothing was synthesised.

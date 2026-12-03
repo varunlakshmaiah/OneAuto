@@ -87,8 +87,10 @@ impl Renderer for HelperClient {
             let mut c = self.connect()?;
             match self.once(&mut c, &req) {
                 Ok(p) => return Ok(p),
-                Err(e) if e.kind() == ErrorKind::InvalidData => return Err(e.to_string()),
-                Err(e) => last = e.to_string(),
+                // Only a helper that was gone or died with the request is tried again: a refusal or a failed engine
+                // would fail the same way.
+                Err(e) if matches!(e.kind(), ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset | ErrorKind::BrokenPipe | ErrorKind::ConnectionRefused | ErrorKind::NotFound | ErrorKind::TimedOut | ErrorKind::WouldBlock) => last = e.to_string(),
+                Err(e) => return Err(e.to_string()),
             }
         }
         Err(format!("the speech helper died twice: {last}"))

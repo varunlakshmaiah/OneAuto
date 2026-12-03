@@ -41,10 +41,10 @@ pub trait Language: Sync {
     fn recalculating(&self) -> String;
 }
 
-/// The language for a tag ("en", "en-gb", "en-us"), if there is one.
+/// The language for a tag ("en", "en-US"), if there is one.
 pub fn for_lang(tag: &str) -> Option<&'static dyn Language> {
     match tag {
-        "en" | "en-gb" | "en-us" => Some(&English),
+        "en" | "en-US" => Some(&English),
         _ => None,
     }
 }
@@ -106,7 +106,7 @@ fn capital(mut s: String) -> String {
 
 impl Language for English {
     fn tag(&self) -> &'static str {
-        "en-gb"
+        "en"
     }
 
     fn prepare(&self, distance: f64, units: Units, turn: Turn, street: Option<&str>) -> String {
@@ -261,7 +261,7 @@ mod tests {
         assert_eq!(say(Turn::Left, Some("MG Road"), 90.0, 5.0, Units::Imperial).as_deref(), Some("In 300 feet, turn left onto MG Road"));
         assert_eq!(say(Turn::Right, None, 2000.0, 14.0, Units::Metric), None, "too far to say anything");
         assert_eq!(recalculating(e).text, "Recalculating");
-        assert_eq!(for_lang("en").unwrap().tag(), "en-gb");
+        assert_eq!(for_lang("en-US").unwrap().tag(), "en");
         assert!(for_lang("hi").is_none(), "no Hindi phrases yet");
     }
 
