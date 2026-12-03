@@ -145,7 +145,7 @@ impl Backend for Fake {
                 if !self.covers(*pos) {
                     return Err(NavError::new(ErrKind::NoPack, "no map pack covers the position"));
                 }
-                Reply::Snap(Some(SnapInfo { point: *pos, dist_m: 0.0, street: Some(STREET.into()) }))
+                Reply::Snap(Some(SnapInfo { point: *pos, dist_m: 0.0, street: Some(STREET.into()), speed_limit_kmh: None }))
             }
             Request::Check { pack } if pack == "demo" => {
                 for (file, total) in [("tiles.pmtiles", 10u64), ("route.oar", 4), ("search.oas", 2)] {

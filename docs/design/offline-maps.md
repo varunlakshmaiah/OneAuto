@@ -199,6 +199,28 @@ is refused with a reason). Nothing here changes raster maps: PNG, JPEG and WebP 
   hidden and silent (the phone's own prompts speak); a call also silences prompts. Ours resumes after, still on its route.
 - **Reroute:** `NeedReroute` asks `Nav::route` from the fix; the Navigator rate-limits (at once, 5 s, doubling to 60 s), the
   banner says Recalculating, a failed request shows why (busy helper and so on) until the next try.
-- **Not done:** several stops, lane guidance, speed limits, traffic, road names on the map, a Home tile for Navigate, a
+- **Not done:** lane guidance, traffic, road names on the map, a Home tile for Navigate, a
   second language.
 
+
+## 10. Speed limits and several stops (0.19.0, wave 3, simulator and unit tests only)
+
+- **Speed limits.** `route.oar` version 2 keeps the posted `maxspeed` in the last byte of each 24-byte segment record
+  (it was padding; 0 = none posted, so version 1 files open unchanged with no limits and file size does not grow). The
+  builder reads `maxspeed` in km/h, mph, knots and `walk`, takes the lowest of a `;` list, ignores country defaults
+  (`IN:urban`) and `none`; the router's own speed estimate (which still falls back to class defaults) is separate from the
+  posted limit. `maxspeed:forward/backward` is not read (one limit per segment, both ways). `Route::limits` is a list of
+  `LimitSpan{at, kmh}` (from route point `at` on; `None` = not posted; `Route::limit_at(i)`), `Snap::limit_kmh` the limit of
+  the snapped road, and navd's Route and Snap replies carry them (appended fields, same requests). Guidance reports
+  `OnRoute::speed_limit_kmh` and `OnRoute::speeding` (over max(limit + 3 km/h, limit + 5%); clears 2 km/h lower).
+  Voice: `Navigator::set_speed_alert(true)` (config `[navigation] speed_alert`, default `false`) adds `Prompt::Speeding`
+  once per excursion, spoken as "Speed limit 50" (`phrases::speeding`).
+- **Several stops.** `Navigator::set_stops(&[via.., destination])` (1 to 5 points). The client routes one leg at a time
+  with the unchanged `Route` request: first the leg from the position to `target()`, then each time `Output::reroute`
+  arrives with `target` set (a reroute off the route or the next leg). At an intermediate stop guidance says
+  `Guidance::AtStop{index, of}` and `Prompt::StopReached` ("Stop reached", `phrases::stop_reached`) once, and asks for the
+  next leg after 15 s or as soon as the car drives off (30 m at 3 m/s), repeating every 5 s until `set_route` answers.
+  `skip_stop()` drops the next stop. Reordering is not done.
+- **Lane hints: not done.** OSM `turn:lanes` is rare in India and mapping each junction's lanes onto the maneuvers
+  needs per-edge strings and a junction-to-way mapping that is not reliable at the shipped data quality; shipping a
+  guess would mislead, so no `Maneuver::lanes` exists.
