@@ -3451,6 +3451,10 @@ impl Ui {
         if changed && s == Screen::Home {
             self.scan_offline_maps();
         }
+        if changed && s == Screen::NavStops {
+            self.view.borrow_mut().nav_seen = None;
+            self.nav_sync();
+        }
         if changed && s == Screen::NavSearch {
             let mut v = self.view.borrow_mut();
             let (saved, dir) = (v.map.places().clone(), v.map.data());
@@ -6333,7 +6337,10 @@ mod nav_tests {
         s.drive.demo = demo;
         ui.set_settings(&s, false);
         ui.set_nav(Nav::demo());
-        let dir = std::env::temp_dir().join(format!("oneauto-navui-{}-{demo}", std::process::id()));
+        // One folder per Ui: places and recents are written there, so tests must not share it.
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!("oneauto-navui-{}-{demo}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
+        let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::create_dir_all(dir.join("data"));
         ui.set_map_dirs(dir.clone(), dir.join("data"));
         ui.set_map_reader(Arc::new(|| Err(std::io::Error::other("no map reader in this test"))));
@@ -6496,6 +6503,7 @@ mod nav_tests {
         assert!(ui.focus_map().iter().filter(|s| s.0.starts_with("NavRm")).count() == 2);
         ui.press(ButtonId::NavRm0);
         assert_eq!(ui.guide().stops().len(), 1);
+        ui.set_map_fix_at(Some(FIX), t0 + Duration::from_secs(s + 1));
         assert_eq!(ui.app.get_nav_stop_names().row_count(), 1);
         // Back to the map and add one more, then drive: Skip stop is offered, drops the stop, and is gone.
         ui.press(ButtonId::Back);

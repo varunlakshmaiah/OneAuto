@@ -318,7 +318,8 @@ export component LimitSign inherits Rectangle {
         width: parent.width;
         height: parent.height;
         text: root.limit;
-        color: #101010;
+        // Dark digits on white or a bright warning face; white on a dark one (Daylight's).
+        color: root.over && Theme.light ? #FFFFFF : #101010;
         font-family: Theme.data-font;
         font-weight: 700;
         font-size: root.width * (root.limit.character-count > 2 ? 0.33 : 0.42);

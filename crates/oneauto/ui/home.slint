@@ -496,16 +496,17 @@ export component EditorialHome inherits HomeBase {
             overflow: elide;
             vertical-alignment: center;
         }
-        if root.nav-go: Btn {
-        x: parent.width - self.width - Theme.gap;
-        y: parent.height * 0.8 + 3px * Theme.u;
+    }
+    // Offline maps installed: Navigate under the divider (after the Spot, which would take the touch).
+    if root.nav-go: Btn {
+        x: root.lw - self.width - Theme.gap;
+        y: root.body - self.height - 2px * Theme.u;
         width: Theme.tap * 2.4;
         height: Theme.tap;
         label: "Navigate";
         primary: true;
         focused: root.focused == ButtonId.nav-go;
         clicked => { root.clicked(ButtonId.nav-go); }
-    }
     }
     property <length> card-h: root.cards.length > 0 ? max(Theme.tap, 64px * Theme.u) : 0px;
     property <length> ctl-h: root.playing ? Theme.tap : 0px;
@@ -617,7 +618,7 @@ export component MosaicHome inherits HomeBase {
         x: 0;
         y: 0;
         width: root.tw * 2 + root.g;
-        height: root.th * 2 + root.g;
+        height: root.th * 2 + root.g - (root.nav-go ? Theme.tap + root.g : 0px);
         fill: touch.pressed ? Theme.pressed : root.phone || Live.nav-active ? Theme.accent : Theme.raised;
         focused: root.focused == root.drive-id;
         border-color: root.focused == root.drive-id ? Theme.text : Theme.line;
@@ -682,16 +683,17 @@ export component MosaicHome inherits HomeBase {
         touch := TouchArea {
             clicked => { root.clicked(root.drive-id); }
         }
-        if root.nav-go: Btn {
-        x: parent.width - self.width - Theme.gap * 2;
-        y: parent.height - self.height - Theme.gap;
-        width: Theme.tap * 2.4;
+    }
+    // Offline maps installed: Navigate under the tile, its own target.
+    if root.nav-go: Btn {
+        x: 0;
+        y: root.th * 2 + root.g - self.height;
+        width: root.tw * 2 + root.g;
         height: Theme.tap;
         label: "Navigate";
         primary: true;
         focused: root.focused == ButtonId.nav-go;
         clicked => { root.clicked(ButtonId.nav-go); }
-    }
     }
     // The speed and the volume.
     for t[i] in [

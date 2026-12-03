@@ -47,10 +47,14 @@ export component NavStopsPage inherits Rectangle {
         focused: root.focused == ButtonId.nav-add;
         clicked => { root.clicked(ButtonId.nav-add); }
     }
+    // One column of rows a touch target high; two (first half down the left) where five would not fit the page's height.
+    property <bool> two: (root.stops.length + 1) * (root.h + root.g) > root.height;
+    property <int> per: root.two ? Math.ceil(root.stops.length / 2) : root.stops.length;
+    property <length> cw: root.two ? (root.width - root.g) / 2 : root.width;
     for name[i] in root.stops: Panel {
-        x: 0;
-        y: root.h + root.g + i * (root.h + root.g);
-        width: root.width;
+        x: Math.floor(i / root.per) * (root.cw + root.g);
+        y: root.h + root.g + Math.mod(i, root.per) * (root.h + root.g);
+        width: root.cw;
         height: root.h;
         small: true;
         Text {

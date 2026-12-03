@@ -557,7 +557,7 @@ fn render_map_navigation() {
             frame(&mut ui, &mut buf, Some(CITY), 1);
             shot(&mut ui, &mut buf, "01-map-navigate");
             // A saved place (Home) tapped: its panel with Go to.
-            let (mx, my, _, _) = page_rect(PageKind::Map, w, h);
+            let (mx, my, _, _) = oneauto::ui::page_rect_nav(oneauto::ui::Nav::of(core), PageKind::Map, w, h);
             let (px, py) = ui.map().view().unwrap().to_screen(12.9766, 77.6006);
             tap(&mut ui, mx + px as i32, my + py as i32);
             frame(&mut ui, &mut buf, Some(CITY), 1);
@@ -685,7 +685,25 @@ fn render_map_navigation() {
                             break;
                         }
                     }
-                    let (x, y) = at(&mut ui, &format!("Row({})", $row));
+                    // A name in the list, or (a leading "?") a search typed on the keyboard.
+                    let row = if let Some(q) = $row.strip_prefix('?') {
+                        let (x, y) = at(&mut ui, "Entry");
+                        tap(&mut ui, x, y);
+                        type_text(&mut ui, q);
+                        let i = ui.key_labels().iter().position(|l| l == "Done").unwrap();
+                        ui.press_key_index(i);
+                        for _ in 0..200 {
+                            frame(&mut ui, &mut buf, Some(CITY), 0);
+                            if has_row(&mut ui) {
+                                break;
+                            }
+                            std::thread::sleep(Duration::from_millis(3));
+                        }
+                        0
+                    } else {
+                        ui.guide().search.rows(None, oneauto::units::cur()).iter().position(|r| r.text == $row).unwrap_or_else(|| panic!("no row {}", $row))
+                    };
+                    let (x, y) = at(&mut ui, &format!("Row({row})"));
                     assert_eq!(tap(&mut ui, x, y), [UiAction::OpenMap]);
                     ui.set_screen(Screen::Map);
                     for _ in 0..1500 {
@@ -701,8 +719,8 @@ fn render_map_navigation() {
             let (x, y) = at(&mut ui, "NavGo");
             tap(&mut ui, x, y);
             ui.set_screen(Screen::NavSearch);
-            pick!(0);
-            for row in [1, 2, 3, 4] {
+            pick!("Home");
+            for row in ["Workshop", "Gym", "?demo cafe", "?demo fuel"] {
                 let (x, y) = at(&mut ui, "NavAdd");
                 assert_eq!(tap(&mut ui, x, y), [UiAction::OpenNavSearch]);
                 ui.set_screen(Screen::NavSearch);
@@ -769,7 +787,8 @@ fn render_map_navigation() {
             ui.set_screen(Screen::NavSearch);
             let (x, y) = at(&mut ui, "NavFuel");
             tap(&mut ui, x, y);
-            for _ in 0..200 {
+            // (a reroute the helper is still working on may hold the search up)
+            for _ in 0..2000 {
                 frame(&mut ui, &mut buf, Some(CITY), 0);
                 std::thread::sleep(Duration::from_millis(3));
                 if ui.guide().search.rows(None, oneauto::units::cur()).len() == 1 {

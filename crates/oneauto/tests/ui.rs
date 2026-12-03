@@ -3449,7 +3449,7 @@ fn navigation_pages_are_reachable_and_big_enough_in_every_core() {
             check(&mut ui, "Home, Navigate");
             assert!(has(&mut ui, "NavGo"));
         }
-        assert_eq!(press(&mut ui, "NavGo"), [UiAction::OpenNavSearch]);
+        assert_eq!(press(&mut ui, "NavGo"), [UiAction::OpenNavSearch], "{core} {w}x{h}");
         ui.set_phone(false);
         ui.set_offline_maps(false);
         ui.set_screen(Screen::Map);

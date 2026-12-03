@@ -242,16 +242,6 @@ export component HomePage inherits Rectangle {
             overflow: elide;
             vertical-alignment: center;
         }
-        if !Live.nav-active && Live.nav-offline: Btn {
-        x: root.p;
-        y: parent.height - self.height - root.p;
-        width: Theme.tap * 2.4;
-        height: Theme.tap;
-        label: "Navigate";
-        primary: true;
-        focused: root.focused == ButtonId.nav-go;
-        clicked => { root.clicked(ButtonId.nav-go); }
-    }
         // The way on: a pill under the text (the whole card is the target).
         if !Live.nav-active && !Live.nav-offline: Rectangle {
             x: root.p;
@@ -298,6 +288,18 @@ export component HomePage inherits Rectangle {
             overflow: elide;
             vertical-alignment: top;
         }
+    }
+
+    // Offline maps installed: Navigate on the idle card (a sibling after the card, which would take the touch).
+    if !Live.nav-active && Live.nav-offline: Btn {
+        x: root.p;
+        y: root.height - self.height - root.p;
+        width: Theme.tap * 2.4;
+        height: Theme.tap;
+        label: "Navigate";
+        primary: true;
+        focused: root.focused == ButtonId.nav-go;
+        clicked => { root.clicked(ButtonId.nav-go); }
     }
 
     // What is playing: the local player first, then Android Auto's; the tile opens Now Playing or Media (R163).
