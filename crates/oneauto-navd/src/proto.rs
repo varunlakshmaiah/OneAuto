@@ -698,6 +698,7 @@ mod tests {
                 Maneuver { turn: Turn::Roundabout(3), at: 1, distance_m: 5.0, street: None },
                 Maneuver { turn: Turn::Arrive, at: 2, distance_m: 0.0, street: None },
             ],
+            limits: vec![LimitSpan { at: 0, kmh: Some(50) }, LimitSpan { at: 2, kmh: None }],
         };
         rt_reply(Reply::Route(route));
         rt_reply(Reply::Snap(Some(SnapInfo { point: A, dist_m: 3.5, street: None, speed_limit_kmh: Some(50) })));

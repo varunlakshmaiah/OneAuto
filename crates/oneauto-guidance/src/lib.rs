@@ -15,14 +15,23 @@
 //! - `OnRoute`: `matched` (segment's start index, fraction, snapped LatLon), `distance_along_m`, `remaining_m`,
 //!   `remaining_s` (route time scaled by observed vs. route speed, factor kept in 0.7..1.5, stable at a standstill),
 //!   `next` and `then` (`Upcoming`: index into `route.maneuvers`, turn, street, `distance_to_m`, `stage`),
-//!   `street` (entered at the last passed maneuver), `speed_limit_kmh` (always `None`: `Route` carries no limits and
-//!   none is invented), `dead_reckoned` (the position is an estimate).
+//!   `street` (entered at the last passed maneuver), `speed_limit_kmh` (`Option<u16>`, the posted limit from
+//!   `Route::limits`, `None` when the map has none), `speeding` (over max(limit + 3 km/h, +5%), clears 2 km/h lower),
+//!   `dead_reckoned` (the position is an estimate).
 //! - `Stage`: `Far` (nothing said yet), `Prepare` (about 40 s ahead, 300 m to 1.2 km), `Now` (about 4 s, at least 40 m),
 //!   `Passed` (the 10 m after the maneuver point). Same thresholds as `oneauto_speech::phrases::stage_for` (tested).
 //! - Prompts: `Prompt::Maneuver{index, stage, distance_m, speed_mps}`: speak with
 //!   `phrases::for_maneuver(lang, &route.maneuvers[index], distance_m, speed_mps, units)`; `Prompt::Recalculating` with
 //!   `phrases::recalculating(lang)`; `Prompt::Arrived` with `lang.now(Turn::Arrive, None)`. The Arrive maneuver gets
 //!   a Prepare prompt only; `Arrived` replaces its Now. The Depart maneuver is never announced.
+//! - Several stops: `nav.set_stops(&[via.., destination])` (1 to 5); the caller routes each leg: first from the position
+//!   to `nav.target()` then `set_route`. At an intermediate stop the output says `Guidance::AtStop{index, of}` and
+//!   `Prompt::StopReached{index}` once (`phrases::stop_reached`); after `STOP_DWELL_S` or when the car drives off,
+//!   `Output::reroute` asks for the next leg (`NeedReroute::target` = next stop; repeated every 5 s until `set_route`).
+//!   Reroutes keep the remaining stops. `nav.skip_stop()` drops the next stop and issues the reroute to the following
+//!   one. `nav.stops()` lists what is left. The arrival of the last stop is the normal `Arrived`.
+//! - Speeding: `nav.set_speed_alert(true)` (config `[navigation] speed_alert`, default false) adds
+//!   `Prompt::Speeding{limit_kmh}` (once per excursion; `phrases::speeding`). The `speeding` flag is always set.
 //! - Fixes not later than the previous one, or worse than 100 m accuracy, count as "no fix". Heading is trusted only
 //!   above 2 m/s. Units: metres, seconds, degrees, m/s.
 //!
@@ -47,6 +56,14 @@ pub const DEAD_RECKON_S: f64 = 30.0;
 pub const ARRIVE_M: f64 = 30.0;
 /// A maneuver counts as passed this far beyond its point.
 pub const PASS_M: f64 = 10.0;
+/// Most stops, the destination included.
+pub const MAX_STOPS: usize = 5;
+/// At an intermediate stop the next leg is requested after this long, or as soon as the car drives off.
+pub const STOP_DWELL_S: f64 = 15.0;
+const MOVE_ON_M: f64 = 30.0;
+/// Speeding: over the limit by more than max(`SPEED_TOL_KMH`, 5%); it clears `SPEED_HYST_KMH` below that.
+pub const SPEED_TOL_KMH: f64 = 3.0;
+const SPEED_HYST_KMH: f64 = 2.0;
 const BACK_M: f64 = 50.0;
 const FIRST_BACKOFF_S: f64 = 5.0;
 const MAX_BACKOFF_S: f64 = 60.0;
@@ -99,7 +116,10 @@ pub struct OnRoute {
     pub next: Option<Upcoming>,
     pub then: Option<Upcoming>,
     pub street: Option<String>,
-    pub speed_limit_kmh: Option<f32>,
+    /// The posted limit of the road at the matched position (km/h), from `Route::limits`; `None` when unknown.
+    pub speed_limit_kmh: Option<u16>,
+    /// Over the limit by more than max(3 km/h, 5%); clears 2 km/h below that (no flapping). Never true without a limit.
+    pub speeding: bool,
     pub dead_reckoned: bool,
 }
 
@@ -110,6 +130,9 @@ pub enum Guidance {
     OffRoute { since_s: f64, distance_off_m: f64 },
     Rerouting,
     Lost,
+    /// An intermediate stop is reached: `index` (0-based) of `of` stops. Guidance continues with the next leg when
+    /// the car moves on or after `STOP_DWELL_S` (a `reroute` request with `target` = the next stop).
+    AtStop { index: usize, of: usize },
     Arrived,
 }
 
@@ -118,12 +141,19 @@ pub enum Prompt {
     Maneuver { index: usize, stage: Stage, distance_m: f64, speed_mps: f64 },
     Recalculating,
     Arrived,
+    /// An intermediate stop was reached: `phrases::stop_reached(lang)`.
+    StopReached { index: usize },
+    /// Over the limit, only emitted after `set_speed_alert(true)`, once per excursion: `phrases::speeding(lang, limit_kmh)`.
+    Speeding { limit_kmh: u16 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NeedReroute {
     pub from: LatLon,
     pub heading_deg: Option<f64>,
+    /// Where the new route must go: the next stop (or the destination) when stops were set with `set_stops`; else `None`
+    /// and the caller uses the destination it keeps itself. Also the request for the next leg at a stop.
+    pub target: Option<LatLon>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -236,6 +266,20 @@ pub struct Navigator {
     next_req_t: f64,
     backoff: f64,
     route_t: f64,
+    /// Remaining stops, the front one is where the current leg ends, the last is the destination.
+    stops: Vec<LatLon>,
+    stops_total: usize,
+    at_stop: Option<AtStop>,
+    force_reroute: bool,
+    speeding: bool,
+    speed_alert: bool,
+}
+
+struct AtStop {
+    since: f64,
+    pos: LatLon,
+    index: usize,
+    next_req: f64,
 }
 
 impl Default for Navigator {
@@ -261,12 +305,59 @@ impl Navigator {
             next_req_t: f64::NEG_INFINITY,
             backoff: FIRST_BACKOFF_S,
             route_t: f64::NEG_INFINITY,
+            stops: Vec::new(),
+            stops_total: 0,
+            at_stop: None,
+            force_reroute: false,
+            speeding: false,
+            speed_alert: false,
         }
     }
 
     pub fn clear(&mut self) {
         self.rt = None;
+        self.stops.clear();
+        self.stops_total = 0;
         self.reset();
+    }
+
+    /// Voice alert when over the limit (`Prompt::Speeding`); off by default. Config key `[navigation] speed_alert`.
+    pub fn set_speed_alert(&mut self, on: bool) {
+        self.speed_alert = on;
+    }
+
+    /// The stops still ahead, in order, the last being the destination, as `set_stops` took them (the reached ones gone).
+    pub fn stops(&self) -> &[LatLon] {
+        &self.stops
+    }
+
+    /// Where the current leg ends: the next stop. The caller routes to it (`NeedReroute::target` says the same).
+    pub fn target(&self) -> Option<LatLon> {
+        self.stops.first().copied()
+    }
+
+    /// Sets the stops in order, the last one the destination (1 to `MAX_STOPS`, all valid points; else false and
+    /// nothing changes). The caller routes the first leg (current position to `target()`) and passes it to
+    /// `set_route`; later legs and reroutes come as `Output::reroute` with `target` set. Replaces earlier stops.
+    pub fn set_stops(&mut self, stops: &[LatLon]) -> bool {
+        if stops.is_empty() || stops.len() > MAX_STOPS || !stops.iter().all(|p| valid(*p)) {
+            return false;
+        }
+        self.stops = stops.to_vec();
+        self.stops_total = stops.len();
+        self.at_stop = None;
+        true
+    }
+
+    /// Drops the next stop (not the destination) and asks for a route to the one after it. False: only the
+    /// destination is left.
+    pub fn skip_stop(&mut self) -> bool {
+        if self.stops.len() < 2 {
+            return false;
+        }
+        self.stops.remove(0);
+        self.force_reroute = self.at_stop.is_none();
+        true
     }
 
     fn reset(&mut self) {
@@ -276,6 +367,8 @@ impl Navigator {
         self.off = None;
         self.outstanding = false;
         self.arrived = false;
+        self.at_stop = None;
+        self.speeding = false;
         self.fired.clear();
         self.recalc_said = false;
     }
@@ -296,6 +389,63 @@ impl Navigator {
 
     /// No fix this time (`t` is now): the position is carried on along the route for `DEAD_RECKON_S`, then `Lost`.
     pub fn tick(&mut self, t: f64) -> Output {
+        let mut o = self.tick_inner(t);
+        self.post(&mut o);
+        o
+    }
+
+    /// One GNSS fix.
+    pub fn fix(&mut self, f: &Fix) -> Output {
+        let mut o = self.fix_inner(f);
+        self.post(&mut o);
+        o
+    }
+
+    /// Speed limit and speeding of the position just reported, and a pending skip-stop reroute.
+    fn post(&mut self, out: &mut Output) {
+        if let (true, Some(l)) = (self.force_reroute, self.last) {
+            self.force_reroute = false;
+            self.outstanding = true;
+            out.guidance = Guidance::Rerouting;
+            out.reroute = Some(NeedReroute { from: l.pos, heading_deg: l.heading_deg.filter(|_| l.speed_mps >= 2.0), target: self.target() });
+        }
+        let (Some(l), Some(rt)) = (self.last, &self.rt) else { return };
+        let Guidance::OnRoute(r) = &mut out.guidance else {
+            self.speeding = false;
+            return;
+        };
+        let limit = rt.route.limit_at(r.matched.index);
+        r.speed_limit_kmh = limit;
+        let kmh = l.speed_mps.max(0.0) * 3.6;
+        let was = self.speeding;
+        self.speeding = limit.is_some_and(|lim| {
+            let thr = lim as f64 + SPEED_TOL_KMH.max(lim as f64 * 0.05);
+            kmh > thr || (was && kmh > thr - SPEED_HYST_KMH)
+        });
+        r.speeding = self.speeding;
+        if let (true, false, true, Some(limit_kmh)) = (self.speeding, was, self.speed_alert, limit) {
+            out.prompts.push(Prompt::Speeding { limit_kmh });
+        }
+    }
+
+    /// At an intermediate stop: wait, then ask for the next leg.
+    fn stop_step(&mut self, t: f64, f: Option<&Fix>) -> Output {
+        let mut out = Output { guidance: Guidance::Idle, prompts: vec![], reroute: None };
+        let (Some(s), Some(next)) = (&mut self.at_stop, self.stops.first().copied()) else { return out };
+        out.guidance = Guidance::AtStop { index: s.index, of: self.stops_total };
+        let moved = f.is_some_and(|f| f.speed_mps >= 3.0 && f.pos.distance_m(s.pos) >= MOVE_ON_M);
+        if (moved || t - s.since >= STOP_DWELL_S) && t >= s.next_req {
+            s.next_req = t + FIRST_BACKOFF_S;
+            let from = f.map_or(s.pos, |f| f.pos);
+            out.reroute = Some(NeedReroute { from, heading_deg: f.and_then(|f| f.heading_deg.filter(|_| f.speed_mps >= 2.0)), target: Some(next) });
+        }
+        out
+    }
+
+    fn tick_inner(&mut self, t: f64) -> Output {
+        if self.at_stop.is_some() {
+            return self.stop_step(t, None);
+        }
         let mut out = Output { guidance: Guidance::Idle, prompts: vec![], reroute: None };
         let (Some(rt), Some(last)) = (&self.rt, self.last) else { return out };
         if self.arrived {
@@ -315,10 +465,13 @@ impl Navigator {
         out
     }
 
-    /// One GNSS fix.
-    pub fn fix(&mut self, f: &Fix) -> Output {
+    fn fix_inner(&mut self, f: &Fix) -> Output {
+        if self.at_stop.is_some() && self.last.is_none_or(|l| f.t > l.t) {
+            self.last = Some(*f);
+            return self.stop_step(f.t, Some(f));
+        }
         if self.rt.is_none() || self.arrived || self.last.is_some_and(|l| f.t <= l.t) || f.accuracy_m.is_nan() || f.accuracy_m > MAX_ACCURACY_M || !valid(f.pos) {
-            return self.tick(f.t);
+            return self.tick_inner(f.t);
         }
         let rt = self.rt.as_ref().unwrap();
         let mut out = Output { guidance: Guidance::Idle, prompts: vec![], reroute: None };
@@ -373,6 +526,15 @@ impl Navigator {
         }
         let remaining = rt.total() - self.progress;
         if remaining <= 5.0 || (remaining <= 100.0 && f.pos.distance_m(*rt.route.points.last().unwrap()) <= ARRIVE_M) {
+            if self.stops.len() > 1 {
+                let index = self.stops_total - self.stops.len();
+                let pos = rt.route.points.last().copied().unwrap_or(f.pos);
+                self.stops.remove(0);
+                self.at_stop = Some(AtStop { since: f.t, pos, index, next_req: f.t });
+                out.prompts.push(Prompt::StopReached { index });
+                out.guidance = Guidance::AtStop { index, of: self.stops_total };
+                return out;
+            }
             self.arrived = true;
             out.guidance = Guidance::Arrived;
             out.prompts.push(Prompt::Arrived);
@@ -389,7 +551,7 @@ impl Navigator {
     /// A reroute request when due: at once, then 5 s, 10 s, 20 s ... up to 60 s apart.
     fn request(&mut self, f: &Fix, out: &mut Output) {
         if f.t >= self.next_req_t {
-            out.reroute = Some(NeedReroute { from: f.pos, heading_deg: f.heading_deg.filter(|_| f.speed_mps >= 2.0) });
+            out.reroute = Some(NeedReroute { from: f.pos, heading_deg: f.heading_deg.filter(|_| f.speed_mps >= 2.0), target: self.target() });
             self.next_req_t = f.t + self.backoff;
             self.backoff = (self.backoff * 2.0).min(MAX_BACKOFF_S);
             self.outstanding = true;
@@ -432,6 +594,6 @@ impl Navigator {
             }
         }
         let street = rt.mans.iter().rev().find(|&&(_, at)| at <= along).map(|&(i, _)| i).or_else(|| rt.route.maneuvers.iter().position(|m| m.turn == Turn::Depart)).and_then(|i| rt.route.maneuvers[i].street.clone());
-        OnRoute { matched: rt.locate(along), distance_along_m: along, remaining_m, remaining_s, next, then, street, speed_limit_kmh: None, dead_reckoned: dr }
+        OnRoute { matched: rt.locate(along), distance_along_m: along, remaining_m, remaining_s, next, then, street, speed_limit_kmh: None, speeding: false, dead_reckoned: dr }
     }
 }
