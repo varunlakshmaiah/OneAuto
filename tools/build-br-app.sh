@@ -5,7 +5,7 @@
 # points at staging. Checks that each binary needs only the target's libraries, then installs them, stripped, into
 # OUT/oneauto-overlay, the defconfig's second BR2_ROOTFS_OVERLAY: /usr/bin/oneauto, /usr/sbin/oneauto-storage and
 # /usr/sbin/oneauto-obd (S-H2), /usr/sbin/oneauto-net (N-1, the network helper), /usr/sbin/oneauto-update (N-2, the update
-# helper), /usr/sbin/oneauto-sensors (drive: the sensor process), /usr/sbin/oneauto-radio (f-radio: the radio process), /usr/sbin/oneauto-maps (g-mapproc: the map reader, package oneauto-mapread) /usr/sbin/oneauto-btaudio (M5: Bluetooth music's decoder), /usr/sbin/oneauto-mediad (local music's decoder) and /usr/sbin/oneauto-hdmi (the HDMI monitor's DDC/CI and CEC helper, package oneauto-screen). tools/br.sh build runs it in the Buildroot container, between two makes.
+# helper), /usr/sbin/oneauto-sensors (drive: the sensor process), /usr/sbin/oneauto-radio (f-radio: the radio process), /usr/sbin/oneauto-maps (g-mapproc: the map reader, package oneauto-mapread) /usr/sbin/oneauto-btaudio (M5: Bluetooth music's decoder), /usr/sbin/oneauto-mediad (local music's decoder) and /usr/sbin/oneauto-hdmi (the HDMI monitor's DDC/CI and CEC helper, package oneauto-screen) and /usr/sbin/oneauto-speechd (offline spoken directions, package oneauto-speech). tools/br.sh build runs it in the Buildroot container, between two makes.
 # Usage: build-br-app.sh OUT   (/build/out-car or /build/out-dev)
 set -euo pipefail
 out=${1:?usage: build-br-app.sh OUT}
@@ -30,7 +30,7 @@ ONEAUTO_DESCRIBE=$(git describe --tags --always --dirty 2>/dev/null || echo unkn
 ONEAUTO_BUILD_DATE=$(date -u -d "@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y-%m-%d)
 export ONEAUTO_DESCRIBE ONEAUTO_BUILD_DATE
 # --locked: build exactly what Cargo.lock pins (and never write it).
-cargo build --locked --release --target aarch64-unknown-linux-gnu -p oneauto -p oneauto-storage -p oneauto-obd -p oneauto-net -p oneauto-update -p oneauto-sensors -p oneauto-can -p oneauto-mesh -p oneauto-radio -p oneauto-btaudio -p oneauto-mediad -p oneauto-mapread -p oneauto-screen
+cargo build --locked --release --target aarch64-unknown-linux-gnu -p oneauto -p oneauto-storage -p oneauto-obd -p oneauto-net -p oneauto-update -p oneauto-sensors -p oneauto-can -p oneauto-mesh -p oneauto-radio -p oneauto-btaudio -p oneauto-mediad -p oneauto-mapread -p oneauto-screen -p oneauto-speech
 rel=$CARGO_TARGET_DIR/aarch64-unknown-linux-gnu/release
 
 # binary_needs_only_target_libs (plan review focus 4): no RPATH into the host or staging, every NEEDED library is in
@@ -64,9 +64,10 @@ gate "$rel/oneauto-maps"
 gate "$rel/oneauto-btaudio"
 gate "$rel/oneauto-mediad"
 gate "$rel/oneauto-hdmi"
+gate "$rel/oneauto-speechd"
 gate "$rel/oneauto"
 
-for d in usr/bin/oneauto usr/sbin/oneauto-storage usr/sbin/oneauto-obd usr/sbin/oneauto-net usr/sbin/oneauto-update usr/sbin/oneauto-sensors usr/sbin/oneauto-can usr/sbin/oneauto-mesh usr/sbin/oneauto-radio usr/sbin/oneauto-maps usr/sbin/oneauto-btaudio usr/sbin/oneauto-mediad usr/sbin/oneauto-hdmi; do
+for d in usr/bin/oneauto usr/sbin/oneauto-storage usr/sbin/oneauto-obd usr/sbin/oneauto-net usr/sbin/oneauto-update usr/sbin/oneauto-sensors usr/sbin/oneauto-can usr/sbin/oneauto-mesh usr/sbin/oneauto-radio usr/sbin/oneauto-maps usr/sbin/oneauto-btaudio usr/sbin/oneauto-mediad usr/sbin/oneauto-hdmi usr/sbin/oneauto-speechd; do
   install -D -m0755 -s --strip-program="${cross}strip" "$rel/${d##*/}" "$out/oneauto-overlay/$d"
 done
 echo "build-br-app.sh: $out/oneauto-overlay/usr/bin/oneauto ($(wc -c <"$out/oneauto-overlay/usr/bin/oneauto") bytes;" \

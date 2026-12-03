@@ -11,6 +11,7 @@
 # M6 (R153): gst1-v4l2codecs, the HEVC block's v4l2slh265dec.
 # Within these, post-build.sh keeps only the pipeline's GStreamer plugins and the libraries something still links (no
 # libstdc++), DejaVu Sans and Sans Bold, and none of glib's, pcre2's or alsa-lib's tools (spec 7.10).
+# 0.18.0 (docs/design/offline-maps.md): espeak-ng, the speech engine oneauto-speechd loads (library and five languages only).
 # N-1 (docs/design/network-design.md): wpa_supplicant (WPA2, its internal crypto: no OpenSSL), and ca-certificates for HTTPS.
 ais-catcher
 alsa-lib
@@ -20,6 +21,7 @@ busybox
 ca-certificates
 dbus
 dejavu
+espeak-ng
 exfatprogs
 expat
 ffmpeg

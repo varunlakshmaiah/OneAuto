@@ -1,0 +1,15 @@
+config BR2_PACKAGE_ESPEAK_NG
+	bool "espeak-ng"
+	depends on !BR2_STATIC_LIBS
+	help
+	  The speech engine behind the offline spoken directions:
+	  oneauto-speechd loads libespeak-ng.so at run time (dlopen)
+	  and renders a prompt to PCM. Only the library is installed
+	  (no espeak-ng program, no headers, no audio output, no
+	  sonic, mbrola or speech-player), with the data of English,
+	  Hindi, Kannada, Tamil and Telugu (about 1.4 MB).
+
+	  https://github.com/espeak-ng/espeak-ng
+
+comment "espeak-ng needs a toolchain with dynamic library support"
+	depends on BR2_STATIC_LIBS

@@ -29,3 +29,6 @@ mediad 1015 mediad 1015 * - - - OneAuto local music decoder
 # The HDMI display helper (oneauto-hdmi): root starts it to open the monitor's DDC bus and /dev/cec0, then it drops to this
 # uid; it only talks to the monitor and to OneAuto's socket. No shell, no other group.
 hdmi 1014 hdmi 1014 * - - - OneAuto HDMI display helper
+# Offline spoken directions (oneauto-speechd): runs the espeak-ng engine on the text OneAuto sends and writes PCM back;
+# reads its own data directory only; no device, no network, no shell, no other group.
+speech 1016 speech 1016 * - - - OneAuto speech helper
