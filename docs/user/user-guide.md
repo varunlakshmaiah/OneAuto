@@ -135,6 +135,11 @@ Settings › Sound.
 - **Phone calls › Call clean-up** (on by default): removes the speakers' echo and steady noise (road, fan) from your voice
   during a Bluetooth call, with a short extra delay of about 10 ms. Switch it off if your voice sounds thin or choppy. Its
   settings are a first guess made without a car; they need tuning with a real car and phone.
+- **Spoken directions › Voice prompts** (on by default) and **Voice volume**: the offline map's turn-by-turn prompts
+  ("In 500 metres, turn left onto MG Road"), spoken in English with distances in your units (Settings › Display & Home ›
+  Units) over the music, which quiets while they play. The volume is on top of the main volume. Off, nothing is loaded
+  or started. Nothing speaks until the map's route guidance exists (a later release); this is the setting for it. The
+  engine (espeak-ng) is a robotic voice; Hindi, Kannada, Tamil and Telugu data is in the image for later.
 - The sound follows the USB DAC: unplug it and the sound moves to the next output (HDMI) with a note at the top.
 
 Verified on hardware: DAC output, bit-perfect rates, DSP on and off yes; roles and the External DSP profile with the amplifier no.
@@ -328,7 +333,7 @@ Software update. Tap a tile for its group: its sections down the left, one secti
 | Group | Sections and their controls |
 |---|---|
 | Display & Home | **Brightness & night**: Night mode (Auto, Day, Night), brightness by day and by night · **Theme**: layout and colour scheme (see Themes) · **Screen**: pinned app, display mode (asks "Keep this display mode?" for 10 s), touch calibration · **Units** and **More units**: see Units below · **Advanced**: backlight (software dim or PWM on GPIO 18) |
-| Sound | **Volume**: volume, the External DSP's start-up and highest volume · **Output and microphone**: output card, microphone card, External DSP profile · **Sound processing**: on or off, Equaliser, Speakers, Loudness · **Music sources** · **Phone calls**: call clean-up on or off |
+| Sound | **Volume**: volume, the External DSP's start-up and highest volume · **Output and microphone**: output card, microphone card, External DSP profile · **Sound processing**: on or off, Equaliser, Speakers, Loudness · **Music sources** · **Phone calls**: call clean-up on or off · **Spoken directions**: voice prompts on or off, voice volume |
 | Phone & Android Auto | **Phones**: Pair phone, and a card for each paired phone (Connect or Open, Music on or off, Forget) · **Wireless**: wireless Android Auto, after unplugging · **Android Auto display**: video quality, text size (DPI), layout |
 | Connections | **Wi-Fi internet**: on or off, Network, Wi-Fi country · **Hotspot**: when its password changes · **Mesh radio**: share my position, Messages |
 | Vehicle | **Devices and sensors**: Devices, sensors and tyres · **Controls** · **Drive displays**: demo drive, test alert · **Drive alerts**: coolant, battery and tyre levels · **Reverse camera** |

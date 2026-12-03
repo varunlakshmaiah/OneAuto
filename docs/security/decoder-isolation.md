@@ -7,6 +7,7 @@ filter, bounded buffers, respawned on the next use) and which still run inside O
 |---|---|---|---|
 | USB drive file systems | kernel, `oneauto-storage` mounts `ro,nodev,nosuid,noexec` | `storage` helper | isolated |
 | PMTiles map files | `oneauto-mapread` | `maps` helper | isolated |
+| Spoken-direction text (OneAuto's own prompts, up to 200 bytes) | espeak-ng, a C library, loaded by `oneauto-speechd` with `dlopen` | `speech` helper (uid 1016, Unix sockets only, no exec, no thread, no file made or written, 256 MiB, 5 s watchdog, one request at a time); OneAuto reads only a reply of at most 2 MiB of whole S16 samples at 8 to 48 kHz | isolated (0.18.0, software only; the filters have run in Docker on the x86 and arm64 test image, not on the Pi image). The text is OneAuto's own (phrase layer plus a street name from a map pack, control and markup characters removed, 60 characters), not a phone's |
 | Bluetooth music: RTP, SBC, AAC (LATM, FFmpeg through GStreamer) | `oneauto-btaudio` | `btaudio` helper (uid 1013, Unix sockets only, 10 s watchdog); OneAuto reads only whole S16 stereo samples | isolated (M5, 0.12.0) |
 | Radio signals (RDS, ADS-B, AIS, DAB decoders) | C decoders | `radio` helper | isolated |
 | Reverse camera | explicit `v4l2jpegdec` or raw caps, no `decodebin` | in OneAuto | in-process by design: hardware decoder or raw frames only (M5 fix 2) |

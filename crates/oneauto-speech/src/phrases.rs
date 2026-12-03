@@ -238,6 +238,7 @@ mod tests {
     fn the_prompts_in_english() {
         let e = &English;
         let say = |turn, street: Option<&str>, to: f64, v: f64, u| for_maneuver(e, &man(turn, street), to, v, u).map(|s| s.text);
+        #[allow(clippy::type_complexity)]
         let t: &[(Turn, Option<&str>, f64, f64, Units, &str)] = &[
             (Turn::Left, Some("MG Road"), 500.0, 14.0, Units::Metric, "In 500 metres, turn left onto MG Road"),
             (Turn::Left, Some("MG Road"), 30.0, 14.0, Units::Metric, "Turn left onto MG Road"),

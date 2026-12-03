@@ -111,7 +111,7 @@ pub fn read_reply(r: &mut impl Read) -> io::Result<Pcm> {
     }
     let mut body = vec![0u8; len];
     r.read_exact(&mut body)?;
-    Ok(Pcm { rate, samples: body.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect() })
+    Ok(Pcm { rate, samples: body.as_chunks::<2>().0.iter().map(|&c| i16::from_le_bytes(c)).collect() })
 }
 
 #[cfg(test)]

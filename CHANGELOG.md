@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.18.0 — unreleased
+
+- **Offline spoken directions, software only (wave 1):** the new `oneauto-speech` crate. The image gets the espeak-ng speech engine (`package/espeak-ng`, 1.52.0, GPL-3.0+; the library and the data of English, Hindi, Kannada, Tamil and Telugu, about 2.8 MB installed; no audio output, sonic, mbrola or speech-player), which runs only in the new restricted helper `oneauto-speechd` (own uid `speech` 1016, no network, no files written, 256 MiB, 5 s watchdog, no exec or thread; root starts it on the first spoken prompt, request byte `v`). OneAuto sends it at most 200 bytes of text and gets mono 16-bit PCM back. A phrase layer turns a manoeuvre, its distance and the speed into "In 500 metres, turn left onto MG Road" and "Turn right" in the user's units (metric or miles and feet), each once per stage; a queue with priorities, a cache of rendered phrases and playback on the mixer's Speech stream, which ducks the music. **Settings › Sound › Spoken directions** has **Voice prompts** (on by default) and **Voice volume**. Nothing speaks yet: there is no route or guidance engine to ask (wave 2), and the Pi image with the engine has not been built or run. Tested in Docker with the real library: the helper's filters, limits, hostile requests, a killed helper started again, all five languages rendered.
+
 ## v0.17.0 — 3 December 2026
 
 A restricted media-decoding helper (opt-in), a power button, and Bluetooth sensor groundwork (not usable yet).
