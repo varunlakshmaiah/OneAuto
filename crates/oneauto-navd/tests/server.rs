@@ -217,7 +217,7 @@ fn check_streams_progress_and_names_the_damaged_file() {
     let p = progress_of(&v);
     assert!(p.len() >= 6 && p.iter().all(|x| x.1 <= x.2), "{p:?}");
     assert_eq!(p.iter().filter(|x| x.1 == x.2).map(|x| x.0.as_str()).collect::<Vec<_>>(), ["tiles.pmtiles", "route.oar", "search.oas"], "each file ends complete");
-    assert_eq!(ask(&mut s, Request::Check { pack: "hills".into() }).len() >= 2, true);
+    assert!(ask(&mut s, Request::Check { pack: "hills".into() }).len() >= 2);
     // A flipped byte inside the road graph: the checksum differs, the others are sound.
     flip(&m.join("internal/maps/blr/route.oar"), 5_000);
     let Some(Reply::Checked(rep)) = ask(&mut s, Request::Check { pack: "blr".into() }).pop() else { panic!() };

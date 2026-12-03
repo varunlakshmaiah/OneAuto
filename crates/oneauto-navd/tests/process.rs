@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use common::*;
 use oneauto_navd::client::{ErrKind, Nav};
-use oneauto_navd::proto::{self, Reply, Request};
+use oneauto_navd::proto::{self, Request};
 
 const T: Duration = Duration::from_secs(20);
 

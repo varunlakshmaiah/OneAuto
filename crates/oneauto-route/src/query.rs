@@ -108,11 +108,10 @@ impl Graph {
             if bwd.len() > MAX_SETTLED {
                 return Err(Bad);
             }
-            if let Some(f) = fwd.get(&n) {
-                if best.is_none_or(|b| f.0 + d < b.0) {
+            if let Some(f) = fwd.get(&n)
+                && best.is_none_or(|b| f.0 + d < b.0) {
                     best = Some((f.0 + d, n));
                 }
-            }
             for (from, w, _) in self.arcs(false, n)? {
                 let nd = d + w as u64;
                 if bwd.get(&from).is_none_or(|x| nd < x.0) {
@@ -166,14 +165,12 @@ impl Graph {
                 dst.push((p, c));
             }
         }
-        if !src.is_empty() && !dst.is_empty() {
-            if let Some((c, mut path)) = self.ch_query(&src, &dst)? {
-                if best.as_ref().is_none_or(|b| c < b.0) {
+        if !src.is_empty() && !dst.is_empty()
+            && let Some((c, mut path)) = self.ch_query(&src, &dst)?
+                && best.as_ref().is_none_or(|b| c < b.0) {
                     path.push(f);
                     best = Some((c, path));
                 }
-            }
-        }
         Ok(best)
     }
 
@@ -217,11 +214,10 @@ impl Graph {
                         (cost, v)
                     })
                 };
-                if let Some(c) = cand {
-                    if best.as_ref().is_none_or(|b| c.0 < b.0) {
+                if let Some(c) = cand
+                    && best.as_ref().is_none_or(|b| c.0 < b.0) {
                         best = Some(c);
                     }
-                }
             }
         }
         Ok(best)
@@ -244,12 +240,11 @@ impl Graph {
             let (c, mut t) = r.ok_or(RouteError::NoRoute)?;
             cost += c;
             only = t.last().map(|x| x.edge);
-            if let (Some(l), Some(f)) = (travs.last_mut(), t.first()) {
-                if l.edge == f.edge && (l.b - f.a).abs() < 1e-9 {
+            if let (Some(l), Some(f)) = (travs.last_mut(), t.first())
+                && l.edge == f.edge && (l.b - f.a).abs() < 1e-9 {
                     l.b = f.b;
                     t.remove(0);
                 }
-            }
             travs.extend(t);
         }
         self.assemble(&travs, cost, from, to).map_err(damaged)
@@ -304,11 +299,10 @@ impl Graph {
             let exits_here = |node: u32| -> R<u32> {
                 let mut n = 0;
                 for o in self.adj(node)? {
-                    if let Some((so, _, _)) = self.edge(o)? {
-                        if so.flags & F_ROUNDABOUT == 0 {
+                    if let Some((so, _, _)) = self.edge(o)?
+                        && so.flags & F_ROUNDABOUT == 0 {
                             n += 1;
                         }
-                    }
                 }
                 Ok(n)
             };
@@ -354,7 +348,7 @@ impl Graph {
             }
         }
         let last_street = match used.last() {
-            Some(l) => self.edge(l.edge)?.and_then(|(s, _, _)| Some(s.name)).map(|n| self.name(n)).transpose()?.flatten(),
+            Some(l) => self.edge(l.edge)?.map(|(s, _, _)| s.name).map(|n| self.name(n)).transpose()?.flatten(),
             None => None,
         };
         mans.push(Maneuver { turn: Turn::Arrive, at: points.len() - 1, distance_m: 0.0, street: last_street });

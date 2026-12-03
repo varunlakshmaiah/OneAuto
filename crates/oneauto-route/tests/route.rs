@@ -276,7 +276,8 @@ fn turn_restrictions_force_detours() {
     };
     let free = build(None).route(at(2.0, 0.5), at(2.0, 3.5), &[]).unwrap();
     assert_eq!(turns(&free), vec![Turn::Depart, Turn::Arrive], "straight merges into one leg");
-    for kind in ["no_straight_on"] {
+    {
+        let kind = "no_straight_on";
         let r = build(Some(kind)).route(at(2.0, 0.5), at(2.0, 3.5), &[]).unwrap();
         assert!(r.length_m > free.length_m + 150.0, "{kind}: {} vs {}", r.length_m, free.length_m);
         assert!(!r.points.iter().any(|p| p.distance_m(at(2.0, 2.0)) < 5.0) || r.length_m > free.length_m + 150.0);

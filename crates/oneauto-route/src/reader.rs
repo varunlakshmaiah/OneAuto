@@ -16,6 +16,9 @@ pub(crate) struct Bad;
 pub(crate) type R<T> = Result<T, Bad>;
 
 /// Where the bytes come from: a memory slice (also a memory-mapped one: any `AsRef<[u8]>`) or a file read with pread.
+type Slot = Option<(u64, Box<[u8]>)>;
+
+#[allow(clippy::len_without_is_empty)] // a source is never asked whether it is empty
 pub trait ByteSource: Send + Sync {
     fn len(&self) -> u64;
     fn read_at(&self, off: u64, buf: &mut [u8]) -> io::Result<()>;
@@ -27,7 +30,7 @@ impl<T: AsRef<[u8]> + Send + Sync> ByteSource for T {
     }
     fn read_at(&self, off: u64, buf: &mut [u8]) -> io::Result<()> {
         let s = self.as_ref();
-        let end = off.checked_add(buf.len() as u64).filter(|&e| e <= s.len() as u64);
+        let end = off.checked_add(buf.len()).filter(|&e| e <= s.len() as u64);
         let end = end.ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?;
         buf.copy_from_slice(&s[off as usize..end as usize]);
         Ok(())
@@ -40,7 +43,7 @@ const PAGE: u64 = 4096;
 pub struct FileSource {
     file: File,
     len: u64,
-    cache: Mutex<Vec<Option<(u64, Box<[u8]>)>>>,
+    cache: Mutex<Vec<Slot>>,
 }
 
 impl FileSource {
@@ -57,7 +60,7 @@ impl ByteSource for FileSource {
     }
     fn read_at(&self, off: u64, buf: &mut [u8]) -> io::Result<()> {
         use std::os::unix::fs::FileExt;
-        let end = off.checked_add(buf.len() as u64).filter(|&e| e <= self.len);
+        let end = off.checked_add(buf.len()).filter(|&e| e <= self.len);
         let end = end.ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?;
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         let slots = cache.len() as u64;
@@ -373,7 +376,7 @@ impl Graph {
         let mut v = Vec::with_capacity((end - start) as usize + 2);
         v.push(self.node_pt(s.a)?);
         let raw = self.read_vec(S_GEOM, start * 8, (end - start) * 8)?;
-        for c in raw.chunks_exact(8) {
+        for c in raw.as_chunks::<8>().0 {
             v.push((le32(c, 0) as i32, le32(c, 4) as i32));
         }
         v.push(self.node_pt(s.b)?);
@@ -429,7 +432,7 @@ impl Graph {
             return Err(Bad);
         }
         let raw = self.read_vec(S_ADJ, a * 4, (b - a) * 4)?;
-        let v: Vec<u32> = raw.chunks_exact(4).map(|c| le32(c, 0)).collect();
+        let v: Vec<u32> = raw.as_chunks::<4>().0.iter().map(|c| le32(c, 0)).collect();
         if v.iter().any(|&e| e >= self.edge_count()) {
             return Err(Bad);
         }
@@ -529,8 +532,8 @@ impl Graph {
             return Ok(None);
         }
         let cell = self.cell_e7 as f64 * 1e-7;
-        let cx = (((p.lon - bb.west) / cell).floor().max(-1e9).min(1e9)) as i64;
-        let cy = (((p.lat - bb.south) / cell).floor().max(-1e9).min(1e9)) as i64;
+        let cx = (((p.lon - bb.west) / cell).floor().clamp(-1e9, 1e9)) as i64;
+        let cy = (((p.lat - bb.south) / cell).floor().clamp(-1e9, 1e9)) as i64;
         let ring_m = (cell * 111_000.0 * p.lat.to_radians().cos().abs().max(0.2)).max(1.0);
         let max_r = ((MAX_SNAP_M / ring_m).ceil() as i64 + 1).min(self.grid_cols.max(self.grid_rows) as i64 + 1);
         let (kx, ky) = (6_371_000.0 * p.lat.to_radians().cos() * std::f64::consts::PI / 180.0, 6_371_000.0 * std::f64::consts::PI / 180.0);
@@ -556,19 +559,17 @@ impl Graph {
                         if !seen.insert(si) {
                             continue;
                         }
-                        if let Some((score, snap)) = self.eval_seg(si, p, heading, kx, ky)? {
-                            if best.as_ref().is_none_or(|(s, _)| score < *s) {
+                        if let Some((score, snap)) = self.eval_seg(si, p, heading, kx, ky)?
+                            && best.as_ref().is_none_or(|(s, _)| score < *s) {
                                 best = Some((score, snap));
                             }
-                        }
                     }
                 }
             }
-            if let Some((s, _)) = &best {
-                if *s <= r as f64 * ring_m {
+            if let Some((s, _)) = &best
+                && *s <= r as f64 * ring_m {
                     break;
                 }
-            }
         }
         Ok(best.filter(|(_, s)| s.dist_m <= MAX_SNAP_M).map(|(_, s)| s))
     }
@@ -656,7 +657,7 @@ impl Graph {
         while i < n {
             let c = (n - i).min(16384);
             let raw = self.read_vec(id, i * 4, c * 4)?;
-            for (k, w) in raw.chunks_exact(4).enumerate() {
+            for (k, w) in raw.as_chunks::<4>().0.iter().enumerate() {
                 if !f(i + k as u64, le32(w, 0)) {
                     return Err(Bad);
                 }

@@ -376,11 +376,10 @@ pub fn build_bytes(src: &mut dyn Source, bbox: Bbox, opts: &BuildOptions, progre
                 return;
             }
             let Some(r) = tag(&tags, "restriction").or_else(|| tag(&tags, "restriction:motorcar")) else { return };
-            if let Some(ex) = tag(&tags, "except") {
-                if ex.split(';').any(|x| matches!(x.trim(), "motorcar" | "motor_vehicle" | "vehicle")) {
+            if let Some(ex) = tag(&tags, "except")
+                && ex.split(';').any(|x| matches!(x.trim(), "motorcar" | "motor_vehicle" | "vehicle")) {
                     return;
                 }
-            }
             let only = r.starts_with("only_");
             if !only && !r.starts_with("no_") {
                 return;
@@ -427,16 +426,14 @@ pub fn build_bytes(src: &mut dyn Source, bbox: Bbox, opts: &BuildOptions, progre
     progress(&format!("pass 2: positions of {} nodes", uniq.len()));
     let mut pos: Vec<(i32, i32)> = vec![(i32::MIN, 0); uniq.len()];
     src.scan(&mut |el| {
-        if let Element::Node { id, lat, lon, signal } = el {
-            if let Ok(i) = uniq.binary_search(&id) {
-                if bbox.contains(LatLon::new(lat, lon)) {
+        if let Element::Node { id, lat, lon, signal } = el
+            && let Ok(i) = uniq.binary_search(&id)
+                && bbox.contains(LatLon::new(lat, lon)) {
                     pos[i] = (e7(lat), e7(lon));
                     if signal {
                         nfl[i] |= 1;
                     }
                 }
-            }
-        }
     })?;
     // ---- segments: ways cut at junctions, signals, ends and where the data leaves the box ----
     progress("cutting ways into segments");
