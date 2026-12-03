@@ -461,6 +461,8 @@ pub enum Request {
     StartBtAudio,
     /// g-mapproc: the map reader (oneauto-maps), started as its own uid if none runs.
     StartMaps,
+    /// Decoder isolation (0.17.0): local music's decoder (oneauto-mediad), started as its own uid if none runs.
+    StartMedia,
     /// g-mapproc: OneAuto's newest GPX track (the data partition's tracks/) copied to the first USB drive.
     CopyTrack,
     /// The HDMI display helper (oneauto-hdmi: the monitor's DDC/CI and CEC), started as root and dropping itself to its
@@ -496,6 +498,7 @@ fn byte(r: Request) -> u8 {
         Request::SupportCopy => b'b',
         Request::StartCan => b'c',
         Request::StartMaps => b'y',
+        Request::StartMedia => b'e',
         Request::CopyTrack => b'x',
         Request::StartHdmi => b'h',
     }
@@ -1138,7 +1141,7 @@ mod tests {
         let e = request(&p.request, Request::PowerOff).unwrap_err();
         assert_eq!(e.raw_os_error(), Some(rustix::io::Errno::NXIO.raw_os_error()), "no reader: ENXIO at once, no wait");
         // Every request root accepts, each its own byte (the features merged in 0.12 each added one: keep them distinct).
-        let all = [(Request::PowerOff, b'p'), (Request::Reboot, b'r'), (Request::NewPassphrase, b'k'), (Request::StartObd, b'o'), (Request::StartNet, b'w'), (Request::StartSensors, b's'), (Request::GnssClock, b'g'), (Request::Devices, b'd'), (Request::AmpOn, b'a'), (Request::AmpOff, b'm'), (Request::SupportCopy, b'b'), (Request::StartCan, b'c'), (Request::StartMesh, b'n'), (Request::StartRadio, b'f'), (Request::RdsClock, b't'), (Request::StartBtAudio, b'u'), (Request::StartMaps, b'y'), (Request::CopyTrack, b'x')];
+        let all = [(Request::PowerOff, b'p'), (Request::Reboot, b'r'), (Request::NewPassphrase, b'k'), (Request::StartObd, b'o'), (Request::StartNet, b'w'), (Request::StartSensors, b's'), (Request::GnssClock, b'g'), (Request::Devices, b'd'), (Request::AmpOn, b'a'), (Request::AmpOff, b'm'), (Request::SupportCopy, b'b'), (Request::StartCan, b'c'), (Request::StartMesh, b'n'), (Request::StartRadio, b'f'), (Request::RdsClock, b't'), (Request::StartBtAudio, b'u'), (Request::StartMaps, b'y'), (Request::StartMedia, b'e'), (Request::CopyTrack, b'x')];
         let mut bytes: Vec<u8> = all.iter().map(|a| a.1).collect();
         bytes.sort_unstable();
         bytes.dedup();

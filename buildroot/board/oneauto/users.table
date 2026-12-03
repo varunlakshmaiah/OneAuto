@@ -23,6 +23,9 @@ maps 1012 maps 1012 * - - - OneAuto map reader
 # M5 (security review 0.12.0): Bluetooth music's decoder (oneauto-btaudio): reads the A2DP transport socket OneAuto
 # hands it and writes PCM back; no device, no network, no shell, no other group.
 btaudio 1013 btaudio 1013 * - - - OneAuto Bluetooth music decoder
+# Decoder isolation (0.17.0): local music's decoder (oneauto-mediad): decodes the audio files OneAuto hands it as open
+# read-only descriptors and writes PCM back; no drive access of its own, no device, no network, no shell, no other group.
+mediad 1015 mediad 1015 * - - - OneAuto local music decoder
 # The HDMI display helper (oneauto-hdmi): root starts it to open the monitor's DDC bus and /dev/cec0, then it drops to this
 # uid; it only talks to the monitor and to OneAuto's socket. No shell, no other group.
 hdmi 1014 hdmi 1014 * - - - OneAuto HDMI display helper

@@ -183,6 +183,7 @@ fn main() {
     let mut loaded = settings::load(Path::new(SETTINGS_PATH));
     settings::at_start(&mut loaded); // pre2: the External DSP profile's start-up level (a min, nothing loaded)
     log::info!("settings loaded in {} ms", t.elapsed().as_millis());
+    let isolate_decode = loaded.media.isolate_decode;
     let hub = SettingsHub::new(loaded, PathBuf::from(SETTINGS_PATH)); // the display, input, audio, mic and session threads share it
     // The display thread first, so the splash is drawn as early as it can be; the phone search
     // below runs alongside it, not after it.
@@ -272,7 +273,16 @@ fn main() {
         radio: Some(vehicle.radio().clone()), // g-batch: the assistant pauses it
     };
     let gate = first_commit.clone();
-    let start_media = move || oneauto::media::run::run(gate, media_io, oneauto::media::run::gstreamer());
+    // Decoder isolation: local audio files decode in oneauto-mediad (the image has it; `[media] isolate_decode = false`
+    // or a build without it decodes in process). Read once, here: a change takes effect at the next boot.
+    #[cfg(target_os = "linux")]
+    let engine = if isolate_decode { oneauto::media::remote::isolating(oneauto::media::run::gstreamer(), oneauto::media::remote::Helper::image()) } else { oneauto::media::run::gstreamer() };
+    #[cfg(not(target_os = "linux"))]
+    let engine = {
+        let _ = isolate_decode;
+        oneauto::media::run::gstreamer()
+    };
+    let start_media = move || oneauto::media::run::run(gate, media_io, engine);
     std::thread::Builder::new().name("media".into()).spawn(start_media).expect("start the media thread");
     // Waits for the splash like audio; the mic setting or ONEAUTO_MIC names the device, else the first capture card.
     let mic = Mic::spawn(outbox.clone(), std::env::var("ONEAUTO_MIC").ok(), first_commit.clone(), Some(hub.clone()));

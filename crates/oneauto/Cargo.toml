@@ -16,6 +16,7 @@ aa-wireless = { path = "../aa-wireless" }
 # O-3: Bluetooth music's feed, which the mixer plays (tier 3: nothing of it runs until a phone streams).
 oneauto-btmusic = { path = "../oneauto-btmusic" }
 oneauto-btaudio = { path = "../oneauto-btaudio" }
+oneauto-mediad = { path = "../oneauto-mediad" }
 oneauto-data = { path = "../oneauto-data" }
 oneauto-obd = { path = "../oneauto-obd" }
 # drive: the normalised channels, the synthetic drive and the IMU maths (tier 3); the sensor process is its binary.
