@@ -1,0 +1,34 @@
+# A recorded-style conversation with a cheap ELM327 v1.5 clone (echo on until ATE0, NULs after the reset, a "?" for a
+# command it lacks, SEARCHING..., UNABLE TO CONNECT and BUS INIT: ERROR with the ignition off, then a car).
+# ">" a command the engine must send (without its CR), "<" what the adapter says (\r \n \0 and \xHH are escapes);
+# a reply ends in the prompt >. Written by hand from the behaviour of these clones; not captured from a device.
+>ATZ
+<\0\0ATZ\r\r\rELM327 v1.5\r\r>
+>ATE0
+<ATE0\rOK\r\r>
+>ATL0
+<OK\r\r>
+>ATH1
+<OK\r\r>
+>ATAT1
+<OK\r\r>
+>ATST32
+<?\r\r>
+>ATSP0
+<OK\r\r>
+# ignition off
+>0100
+<SEARCHING...\rUNABLE TO CONNECT\r\r>
+>0100
+<SEARCHING...\rBUS INIT: ...ERROR\r\r>
+# ignition on: a CAN car, the bitmap with no next range
+>0100
+<SEARCHING...\r7E8 06 41 00 BE 3F A8 10 \r\r>
+>ATDPN
+<A6\r\r>
+>010D
+<7E8 03 41 0D 3C \r\r>
+>0105
+<NO DATA\r\r>
+>010C
+<7E8 04 41 0C 1A F8 \r\r>
