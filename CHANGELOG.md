@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.18.0 — unreleased
+
+- **Offline routing library (`oneauto-route`), software only:** the road graph file `route.oar` (documented, versioned, bounded random reads; layout in the crate docs), a host-only builder from OSM PBF (cargo feature `build`, which pulls in `osmpbf`; the image never enables it) for the car profile (access, one-ways, roundabouts, `maxspeed` with India class defaults, signals, turn restrictions with a via node), a contraction hierarchy over directed edges (turn costs and restrictions exact), and the reader: validated open, heading-aware snap, via-point routing, geometry, time and manoeuvres (turns, roundabout exits, merges, street names). Tested against plain Dijkstra on synthetic cities and with hostile files; not tried on a Pi, not wired into any app yet. Limits: via-way restrictions and conditional restrictions are ignored; the builder holds the whole input's drivable-way node references in RAM (use a regional extract, not a country).
+
 ## v0.17.0 — 3 December 2026
 
 A restricted media-decoding helper (opt-in), a power button, and Bluetooth sensor groundwork (not usable yet).
