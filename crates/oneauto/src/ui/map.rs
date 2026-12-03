@@ -22,6 +22,7 @@ use oneauto_sensors::chan::{Chan, State, Store};
 use slint::{ComponentHandle, Image, ModelRc, Rgb8Pixel, SharedPixelBuffer, SharedString, VecModel};
 
 use super::UiKey;
+use super::navigate::Overlay;
 use super::app::{App, ButtonId, MapData, MapMark, Theme};
 
 /// Where oneauto-storage mounts the volumes: each one's `maps` folder is looked in.
@@ -35,6 +36,8 @@ const OVERZOOM: u8 = 3;
 const MAX_ZOOM: u8 = 19;
 /// The zoom the page opens at on a position.
 const START_ZOOM: u8 = 15;
+/// The zoom guidance follows the car at: a street's name and the next turn can be read off the map.
+const GUIDE_ZOOM: u8 = 16;
 /// A press that moves less than this, in pixels, is a tap.
 const TAP_PX: f32 = 12.0;
 /// The arrow keys pan by this share of the page.
@@ -222,27 +225,93 @@ pub struct Map {
     sims: Vec<Sim>,
     targets: Vec<Target>,
     targets_at: Option<Instant>,
+    /// Offline navigation (ui::navigate): the route, the destination and the next manoeuvre to draw; a route to fit
+    /// on the page when its view exists.
+    nav: Overlay,
+    fit: Option<Vec<(f64, f64)>>,
 }
 
 impl Map {
-    /// The page's own keys, for the knob's line: the turn, the right column, the detail panel's, then the strip's.
-    pub fn controls(&self) -> Vec<ButtonId> {
-        let panel: &[ButtonId] = match self.sel {
-            Some(Sel::Place(_)) => &[ButtonId::MapClose, ButtonId::MapHome, ButtonId::MapDelete],
-            Some(Sel::Target(_)) => &[ButtonId::MapClose],
-            None => &[],
+    /// The page's own keys, for the knob's line: the turn, the right column, the detail panel's, then the strip's. While
+    /// a route is made or followed (`mode` 1: the route card is up, 2: the banner; `nav`: their keys) the layers and the
+    /// strip are not drawn, and the card's keys take their place (the follow key is not drawn under the card); idle
+    /// (`mode` 0) the Navigate key leads the strip.
+    pub fn controls(&self, mode: u8, nav: &[ButtonId]) -> Vec<ButtonId> {
+        let busy = mode != 0;
+        let panel: &[ButtonId] = match (&self.sel, busy) {
+            (Some(Sel::Place(_)), false) => &[ButtonId::MapClose, ButtonId::MapHome, ButtonId::MapDelete, ButtonId::NavHere],
+            (Some(Sel::Place(_)), true) => &[ButtonId::MapClose, ButtonId::MapHome, ButtonId::MapDelete],
+            (Some(Sel::Target(_)), _) => &[ButtonId::MapClose],
+            (None, _) => &[],
         };
+        let layers: &[ButtonId] = if busy { &[] } else { &LAYER_KEYS };
+        let follow: &[ButtonId] = if mode == 1 { &[] } else { &[ButtonId::MapFollow] };
+        let strip: &[ButtonId] = if busy { &[] } else { &[ButtonId::MapMove, ButtonId::MapMark, ButtonId::MapPlaces, ButtonId::MapGpx] };
         [ButtonId::MapNorth].iter()
-            .chain(&LAYER_KEYS)
-            .chain(&[ButtonId::MapZoomIn, ButtonId::MapZoomOut, ButtonId::MapFollow])
+            .chain(layers)
+            .chain(&[ButtonId::MapZoomIn, ButtonId::MapZoomOut])
+            .chain(follow)
             .chain(panel)
-            .chain(&[ButtonId::MapMove, ButtonId::MapMark, ButtonId::MapPlaces, ButtonId::MapGpx])
+            .chain(nav)
+            .chain(strip)
             .copied()
             .collect()
     }
 
-    fn data(&self) -> PathBuf {
+    pub fn data(&self) -> PathBuf {
         self.data.clone().unwrap_or_else(|| PathBuf::from(DATA))
+    }
+
+    /// The route and marks navigation draws (ui::navigate), changed only when they are.
+    pub fn set_overlay(&mut self, o: Overlay) {
+        if self.nav != o {
+            self.nav = o;
+            self.dirty = true;
+        }
+    }
+
+    /// The route preview: the whole route shown above the card at the page's foot, north up (done once the view exists).
+    pub fn fit_route(&mut self) {
+        (self.fit, self.follow, self.heading_up, self.dirty) = (Some(self.nav.route.clone()), false, false, true);
+    }
+
+    /// Guidance began: the map follows the car, heading up, at a zoom where streets read.
+    pub fn follow_car(&mut self) {
+        (self.fit, self.follow, self.heading_up, self.dirty) = (None, true, true, true);
+        let z = GUIDE_ZOOM.min(self.zooms().1);
+        if let Some(v) = self.view.as_mut() {
+            v.set_zoom(z);
+        }
+    }
+
+    /// The saved place the detail panel shows, if one is picked.
+    pub fn picked_place(&mut self) -> Option<Place> {
+        match self.sel {
+            Some(Sel::Place(i)) => self.places().get(i).cloned(),
+            _ => None,
+        }
+    }
+
+    /// A view with `pts` all between the page's top controls and the card at its foot, at the closest zoom that holds them.
+    fn apply_fit(&mut self, pts: &[(f64, f64)]) {
+        let (lo, hi) = self.zooms();
+        let Some(v0) = self.view.filter(|_| !pts.is_empty()) else { return };
+        let min = |f: fn(&(f64, f64)) -> f64| pts.iter().map(f).fold(f64::INFINITY, f64::min);
+        let max = |f: fn(&(f64, f64)) -> f64| pts.iter().map(f).fold(f64::NEG_INFINITY, f64::max);
+        let (clat, clon) = ((min(|p| p.0) + max(|p| p.0)) / 2.0, (min(|p| p.1) + max(|p| p.1)) / 2.0);
+        let (w, h) = (f64::from(v0.w), f64::from(v0.h));
+        for z in (lo..=hi).rev() {
+            let mut v = View::new(clat, clon, z, v0.w, v0.h);
+            v.pan(0.0, -0.11 * h);
+            let inside = |p: &(f64, f64)| {
+                let (x, y) = v.to_screen(p.0, p.1);
+                (0.1 * w..=0.9 * w).contains(&x) && (0.2 * h..=0.58 * h).contains(&y)
+            };
+            if z == lo || pts.iter().all(inside) {
+                self.view = Some(v);
+                return;
+            }
+        }
     }
 
     fn say(&mut self, text: impl Into<String>) {
@@ -580,6 +649,10 @@ impl Map {
         if let Some(v) = self.view.as_mut().filter(|v| v.z > hi) {
             v.set_zoom(hi);
         }
+        if self.fit.is_some() && self.view_mut().is_some() {
+            let pts = self.fit.take().unwrap_or_default();
+            self.apply_fit(&pts);
+        }
         let (follow, heading_up, fix) = (self.follow, self.heading_up, self.fix);
         if let Some(h) = fix.and_then(|f| f.heading) {
             self.turn = h;
@@ -686,9 +759,16 @@ impl Map {
             marks.push(MapMark { x: x as f32, y: y as f32, kind: k as i32 + 2, label: t.label().into(), glyph: glyph.into(), faded: t.stale(now), selected: picked });
             at.push((Sel::Target(t.id.clone()), x as f32, y as f32));
         }
+        // Navigation: the destination's flag, and the next manoeuvre's point ringed.
+        let guiding = !self.nav.route.is_empty();
+        for (kind, (lat, lon), label, ring) in self.nav.dest.iter().map(|d| (5, (d.0, d.1), d.2.clone(), false)).chain(self.nav.next.iter().map(|n| (6, *n, String::new(), true))) {
+            let (x, y) = view.to_screen(lat, lon);
+            marks.push(MapMark { x: x as f32, y: y as f32, kind, label: label.into(), glyph: glyph(kind, None).into(), faded: false, selected: ring });
+        }
+        d.set_route(line(view, &self.nav.route.iter().map(|p| (p.0, p.1, 0)).collect::<Vec<_>>()).into());
         self.marks = at;
         d.set_marks(ModelRc::new(VecModel::from(marks)));
-        d.set_track(self.track.as_ref().filter(|_| !self.hidden[3]).map_or(String::new(), |t| line(view, &t.points)).into());
+        d.set_track(self.track.as_ref().filter(|_| !self.hidden[3] && !guiding).map_or(String::new(), |t| line(view, &t.points)).into());
         d.set_layers(ModelRc::new(VecModel::from(self.hidden.iter().map(|h| !h).collect::<Vec<bool>>())));
         let (title, text, place) = match &sel {
             Some(Sel::Place(i)) => match self.places().get(*i) {
@@ -776,6 +856,9 @@ fn glyph(kind: i32, dir: Option<f64>) -> String {
         1 => &[(14.0, 3.0), (26.0, 13.0), (22.0, 13.0), (22.0, 25.0), (6.0, 25.0), (6.0, 13.0), (2.0, 13.0)],
         2 => &[(14.0, 1.5), (16.0, 9.0), (26.0, 15.0), (26.0, 17.5), (16.0, 14.5), (15.5, 21.0), (19.0, 24.0), (19.0, 26.0), (14.0, 24.5), (9.0, 26.0), (9.0, 24.0), (12.5, 21.0), (12.0, 14.5), (2.0, 17.5), (2.0, 15.0), (12.0, 9.0)],
         3 => &[(14.0, 2.0), (20.0, 9.0), (20.0, 25.0), (8.0, 25.0), (8.0, 9.0)],
+        // The destination's flag; the next manoeuvre's point (a round dot, ringed by the page).
+        5 => &[(5.0, 2.0), (23.0, 8.0), (8.0, 14.0), (8.0, 26.0), (5.0, 26.0)],
+        6 => &[(14.0, 6.0), (19.0, 8.0), (22.0, 14.0), (19.0, 20.0), (14.0, 22.0), (9.0, 20.0), (6.0, 14.0), (9.0, 8.0)],
         _ => &[(14.0, 3.0), (25.0, 14.0), (14.0, 25.0), (3.0, 14.0)],
     };
     let (s, c) = dir.unwrap_or(0.0).to_radians().sin_cos();

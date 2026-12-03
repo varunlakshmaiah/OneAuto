@@ -216,11 +216,11 @@ Verified on hardware: no.
 
 ## Map
 
-Apps › Map. An offline moving map, not navigation (turn-by-turn stays Android Auto's).
+Apps › Map. An offline moving map. Turn-by-turn navigation from the installed map packs is in the next section (0.18.0); Android Auto's own navigation stays the phone's.
 
-- **Map files:** a raster `.pmtiles` file in a folder named `maps` at the top of a USB drive or Internal storage;
-  `docs/user/offline-maps.md` says how to make one. Vector maps are refused with a reason. With no file the page shows a
-  grid and "No map file".
+- **Map files:** map packs (vector or raster) in a folder named `maps` at the top of a USB drive or Internal storage;
+  `docs/user/offline-maps.md` says how to make one, and Settings > Connections > Maps lists what the unit found. With
+  no file the page shows a grid and "No map file".
 - It follows your position (needs a GNSS receiver) and can turn heading-up (the **N** key toggles north-up), with
   pan, pinch, **+**, **-**, **Follow**, an accuracy circle, a scale bar and the file's attribution.
 - **Places:** save the current spot; one can be **Home**; the Places key walks them; tap a mark for its distance and
@@ -230,6 +230,44 @@ Apps › Map. An offline moving map, not navigation (turn-by-turn stays Android 
 - **Layers:** Aircraft, Vessels, Mesh, Track. Aircraft and Vessels need the radio's `readsb` and `AIS-catcher`,
   which the image has since 0.15.0 (not yet tried on hardware), and an RTL-SDR with a suitable antenna. Mesh shows other nodes once the Messages page has
   been opened.
+
+Verified on hardware: no.
+
+## Navigate (offline, 0.18.0)
+
+Turn-by-turn directions from the map packs on the unit, with no phone and no data. **Software-complete, not yet
+tried on a real road: it has run only on the desktop simulator and in tests.** It needs a map pack with road data
+(`route.oar`) and, to search by name, a place index (`search.oas`); `docs/user/offline-maps.md` shows how to make
+them. A pack with only a map still shows the map, and you can still navigate to typed coordinates or a saved place
+once a pack with roads covers both ends.
+
+**Find a place.** On the Map page press **Navigate**. Type on the on-screen keyboard (a place, a street, or
+coordinates such as `12.9716, 77.5946`) or press a category: Fuel, Charging, Parking, Food, Hospital, ATM. Each result
+shows how far it is and in which direction, in your units. With nothing typed the page lists your saved places (Home
+first) and the places you went to recently. A saved place also has **Go to** in its panel on the map.
+
+**Preview.** Choosing a place shows the route on the map with its distance, time and arrival time, then **Start** or
+**Cancel**. If no route can be made the card says why in plain words: no position yet (wait for the GNSS fix), no
+installed map covers the area, the map has no road data, no road near you or the place, no route between them, or the
+route helper is busy. Where a map pack is the cure a **Maps settings** button opens Settings > Maps.
+
+**Guidance.** The map follows you, heading up, with the route over it, the next turn marked and a banner across the top:
+the turn, its distance, the street, "then ..." the step after, what remains and when you arrive, and **End**. Home's
+card shows the same turn in every look (Main, Race, Cockpit, Editorial and Mosaic each lay it out their own way);
+on other pages a strip over the status bar shows it, and touching the strip opens the map. If you leave the route the
+banner says Recalculating and a new route is made from where you are (the helper may take a few seconds). **Arrived**
+ends the route; **End** stops it at any time. Guidance keeps running while you use Media or any other page.
+
+**Voice.** Directions are spoken offline ("In 500 metres, turn left onto MG Road") in your distance units, over the
+music (which ducks), once for each step. Settings > Sound > Spoken directions turns them off or sets the volume.
+Nothing is spoken during a call, and nothing while Android Auto is guiding: **when Android Auto shows its own
+navigation, OneAuto's banner and prompts step aside and come back after it ends.**
+
+**Limits.** English prompts only. No speed limits, lane guidance or live traffic. Place and street names are not drawn
+on the map yet. A route is one start and one destination (no stops). Roads are as good as the OpenStreetMap extract
+and the car profile; one-ways and turn restrictions are used, but check the road in front of you. A pack that covers
+only part of a trip cannot route across its edge. In the demo drive (Settings > Vehicle > Drive displays) the car
+drives the route by itself, so the whole flow can be seen without a GNSS receiver.
 
 Verified on hardware: no.
 

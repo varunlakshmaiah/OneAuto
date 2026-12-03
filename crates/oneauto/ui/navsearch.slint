@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Offline navigation: the search page. Back and the text field (a tap brings the on-screen keyboard), the category
+// chips, then the results: the places found (name, what it is and where from the car), or, with nothing typed, the
+// saved places and the recent ones. A row chosen opens the route preview on the map. A tall page: the keyboard takes
+// the bottom bar's height while it is up.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId } from "types.slint";
+import { Btn } from "parts.slint";
+import { MediaRow, RowList } from "media.slint";
+import { EntryField, KeyCap, Keyboard } from "keyboard.slint";
+
+export component NavSearchPage inherits Rectangle {
+    in property <[MediaRow]> rows;
+    in property <string> empty;
+    // Which of the six chips is the search shown.
+    in property <[bool]> chips: [false, false, false, false, false, false];
+    in property <bool> typing;
+    in property <string> entry-text;
+    in property <string> entry-placeholder;
+    in property <[KeyCap]> kb-keys;
+    in property <int> kb-focus: -1;
+    in property <ButtonId> focused;
+    in property <int> focused-row: -1;
+    callback clicked(ButtonId);
+    callback row-clicked(int);
+    callback key-pressed(int);
+    property <length> g: Theme.gap;
+    property <length> h: Theme.tap;
+    property <length> back-w: max(root.h * 1.5, root.width * 15%);
+    property <length> kb-top: root.height - root.h * 4;
+    property <length> list-top: root.h * 2 + root.g * 2;
+    Btn {
+        x: 0;
+        y: 0;
+        width: root.back-w;
+        height: root.h;
+        label: "Back";
+        icon: Icons.back;
+        focused: root.focused == ButtonId.back;
+        clicked => { root.clicked(ButtonId.back); }
+    }
+    EntryField {
+        x: root.back-w + root.g;
+        y: 0;
+        width: root.width - self.x;
+        height: root.h;
+        text: root.entry-text;
+        placeholder: root.entry-placeholder;
+        typing: root.typing;
+        focused: root.focused == ButtonId.entry;
+        clicked => { root.clicked(ButtonId.entry); }
+    }
+    // The categories.
+    property <length> chip-w: (root.width - root.g * 5) / 6;
+    for name[i] in ["Fuel", "Charging", "Parking", "Food", "Hospital", "ATM"]: Btn {
+        x: i * (root.chip-w + root.g);
+        y: root.h + root.g;
+        width: root.chip-w;
+        height: root.h;
+        label: name;
+        on: root.chips[i];
+        property <ButtonId> id: i == 0 ? ButtonId.nav-fuel : i == 1 ? ButtonId.nav-charging : i == 2 ? ButtonId.nav-parking : i == 3 ? ButtonId.nav-food : i == 4 ? ButtonId.nav-hospital : ButtonId.nav-atm;
+        focused: root.focused == self.id;
+        clicked => { root.clicked(self.id); }
+    }
+    // Whole rows only, as the library's list.
+    RowList {
+        y: root.list-top;
+        width: root.width;
+        height: max(0, Math.floor(((root.typing ? root.kb-top - root.g : root.height) - root.list-top) / root.h)) * root.h;
+        rows: root.rows;
+        row-height: root.h;
+        focused-row: root.focused == ButtonId.row ? root.focused-row : -1;
+        empty: root.empty;
+        clicked(i) => { root.row-clicked(i); }
+    }
+    if root.typing: Keyboard {
+        y: root.kb-top;
+        width: root.width;
+        height: root.h * 4;
+        key-height: root.h;
+        keys: root.kb-keys;
+        focused-key: root.kb-focus;
+        pressed(i) => { root.key-pressed(i); }
+    }
+}
