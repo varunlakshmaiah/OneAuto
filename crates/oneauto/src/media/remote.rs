@@ -249,3 +249,88 @@ pub fn isolating(mut inner: Engine, helper: Helper) -> Engine {
         Ok(Box::new(RemoteTrack::open(&helper.socket, &*helper.start, path, opts)?) as Box<dyn Track>)
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::os::unix::net::UnixListener;
+
+    use oneauto_mediad::{Kind, MAX_PAYLOAD};
+
+    use super::*;
+
+    fn opts() -> Opts {
+        Opts { out_rate_for: Box::new(|r| r), audio_track: None, video: false, subtitle: None, start_ms: 0 }
+    }
+
+    /// A stand-in helper: takes the open, says `Opened`, sends `then` and hangs up.
+    fn track_after(then: Vec<u8>) -> Result<RemoteTrack, MediaError> {
+        let dir = std::env::temp_dir().join(format!("oneauto-remote-{}-{}", std::process::id(), then.len()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (sock, file) = (dir.join("sock"), dir.join("a.mp3"));
+        std::fs::write(&file, b"x").unwrap();
+        let l = UnixListener::bind(&sock).unwrap();
+        let h = std::thread::spawn(move || {
+            let (c, _) = l.accept().unwrap();
+            oneauto_mediad::fd::recv_open(&c).unwrap();
+            (&c).write_all(&Msg::Opened.encode()).unwrap();
+            (&c).write_all(&then).unwrap();
+        });
+        let t = RemoteTrack::open(&sock, &|| {}, &file, opts());
+        h.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        t
+    }
+
+    fn error_of(t: &RemoteTrack) -> String {
+        for _ in 0..200 {
+            while t.audio(Duration::from_millis(5)).is_some() {}
+            if let Some(PipeEvent::Error(e)) = t.events().into_iter().find(|e| matches!(e, PipeEvent::Error(_))) {
+                return e;
+            }
+        }
+        panic!("no error");
+    }
+
+    /// A helper that sends a malformed, oversized or unexpected frame, or just dies, ends its track with an error: no
+    /// panic, no hang, and the samples sent before it are still played.
+    #[test]
+    fn a_misbehaving_helper_ends_its_track_with_an_error() {
+        let pcm = Msg::Pcm { epoch: 0, pts_us: 7, pcm: vec![1, 2, 3, 4] }.encode();
+        let oversized = [&[Kind::Pcm as u8][..], &(MAX_PAYLOAD as u32 + 1).to_le_bytes()].concat();
+        let torn_pcm = [&[Kind::Pcm as u8][..], &13u32.to_le_bytes(), &[0u8; 13]].concat();
+        let cases = [(pcm.clone(), true), ([pcm.clone(), oversized].concat(), true), (torn_pcm, false), (vec![0x55, 0, 0, 0, 0], false), (Msg::Opened.encode(), false), (Msg::Play.encode(), false)];
+        for (bytes, expect_pcm) in cases {
+            let t = track_after(bytes.clone()).unwrap();
+            let first = t.audio(Duration::from_secs(2));
+            assert_eq!(first.map(|(pts, s)| (pts, s.len())), expect_pcm.then_some((7, 4)), "{bytes:?}");
+            assert!(error_of(&t).contains("decoder process"), "{bytes:?}");
+        }
+    }
+
+    /// A refused open (the helper sent an error) is an error at the open, as the pipeline's; so is no helper at all
+    /// (after one request for it) and a file that is not a regular one (before any request).
+    #[test]
+    fn an_open_the_helper_refuses_is_an_error() {
+        let dir = std::env::temp_dir().join(format!("oneauto-remote-refuse-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (sock, file) = (dir.join("sock"), dir.join("a.mp3"));
+        std::fs::write(&file, b"x").unwrap();
+        let l = UnixListener::bind(&sock).unwrap();
+        let h = std::thread::spawn(move || {
+            let (c, _) = l.accept().unwrap();
+            oneauto_mediad::fd::recv_open(&c).unwrap();
+            (&c).write_all(&Msg::Error("no decoder".into()).encode()).unwrap();
+        });
+        let e = RemoteTrack::open(&sock, &|| {}, &file, opts()).err().expect("an error");
+        assert_eq!(e.0, "no decoder");
+        h.join().unwrap();
+        let asked = AtomicBool::new(false);
+        let e = RemoteTrack::open(&dir.join("none"), &|| asked.store(true, Relaxed), &file, opts()).err().expect("an error");
+        assert!(asked.load(Relaxed) && e.0.contains("no decoder process"), "{}", e.0);
+        assert!(RemoteTrack::open(&sock, &|| panic!("asked"), &dir, opts()).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
