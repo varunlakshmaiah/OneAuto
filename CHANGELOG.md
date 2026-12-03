@@ -3,6 +3,7 @@
 ## v0.19.0 — unreleased
 
 - **Speed limits, several stops (navigation, wave 3; unit tests and simulator only, no UI wiring yet):** `route.oar` version 2 stores OSM `maxspeed` per road in a spare byte (no size change; old packs open with no limits); routes and the position snap carry the limit, guidance reports it with a `speeding` flag (limit + 3 km/h or 5%, with hysteresis), and an optional spoken "Speed limit N" warning (`[navigation] speed_alert`, default off). The navigator takes up to five stops, announces "Stop reached" and requests the next leg when you drive off or after 15 s; stops survive reroutes and can be skipped. Lane hints were not done (data too rare and unreliable).
+- **Map labels in the vector renderer:** place names, road names along the road and (from zoom 16) POI names, with a halo so they read over any fill in day and night, no overlaps (places before roads before POIs) and no word cut at a tile edge. Latin letters only for now (Barlow Condensed, already shipped): Kannada, Hindi or Tamil names are skipped, and the English `name:en` is shown instead where the map has one. Unit tests and PNG renders on the dev machine only; not run on a Pi (a dense tile costs about 2 ms more than without labels on the dev machine).
 
 ## v0.18.0 — 3 December 2026
 

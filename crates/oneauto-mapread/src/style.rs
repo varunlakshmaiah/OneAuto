@@ -23,6 +23,9 @@ pub struct Palette {
     pub building: Rgb,
     pub boundary: Rgb,
     pub rail: Rgb,
+    /// Label text and its halo (the halo is what makes the text readable over any fill).
+    pub text: Rgb,
+    pub halo: Rgb,
     /// By `Road` class: path, other, minor, medium, major, highway.
     pub road: [RoadColors; 6],
 }
@@ -34,6 +37,8 @@ pub const DAY: Palette = Palette {
     building: [0xdd, 0xd6, 0xcc],
     boundary: [0xa0, 0x8f, 0xb0],
     rail: [0x90, 0x90, 0x98],
+    text: [0x22, 0x24, 0x2e],
+    halo: [0xfc, 0xfa, 0xf6],
     road: [
         RoadColors { fill: [0xf8, 0xf8, 0xf4], casing: [0xc8, 0xc4, 0xbc] },
         RoadColors { fill: [0xff, 0xff, 0xff], casing: [0xc0, 0xbc, 0xb4] },
@@ -51,6 +56,8 @@ pub const NIGHT: Palette = Palette {
     building: [0x2a, 0x2e, 0x38],
     boundary: [0x6a, 0x5a, 0x80],
     rail: [0x55, 0x58, 0x62],
+    text: [0xee, 0xf0, 0xf6],
+    halo: [0x0e, 0x10, 0x16],
     road: [
         RoadColors { fill: [0x4a, 0x4e, 0x5a], casing: [0x16, 0x18, 0x1e] },
         RoadColors { fill: [0x58, 0x5d, 0x6a], casing: [0x16, 0x18, 0x1e] },
@@ -69,7 +76,7 @@ pub fn palette(s: Style) -> &'static Palette {
 }
 
 /// A road class, lowest first (the draw order; the index into `Palette::road`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Road {
     Path,
     Other,

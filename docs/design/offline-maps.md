@@ -128,8 +128,19 @@ is refused with a reason). Nothing here changes raster maps: PNG, JPEG and WebP 
   so holes work); lines are distance fields with round joins and round or butt caps; one coverage mask a colour class,
   composited once; roads drawn lowest class first, each with its casing. Overzoom: a tile up to 6 levels deeper than the
   archive's deepest is drawn from the ancestor's data (`View::child`) with the requested zoom's widths.
-- **Labels are not drawn yet** (no font in the helper). `render::labels` returns the place names and their pixel
-  positions so the UI or a later pass can draw them; road names, a built-in bitmap font and collision are the TODO.
+- **Labels** (`render/text.rs`): names come from the schema's `name` (or `name:en` when the local name has characters the
+  font lacks). Font: Barlow Condensed Bold (SIL OFL, `crates/oneauto/ui/fonts/race`), read with skrifa (already in the
+  lock), outlines flattened once per character and cached, filled with the same rasteriser (antialiased, rotatable), a
+  halo (`Palette::halo`) grown from the text and painted before it in `Palette::text`, both per palette (day, night).
+  Latin and Latin Extended only: Devanagari, Kannada and Tamil need shaping and their own fonts, so those characters are
+  skipped (never boxes) and a name with nothing drawable is dropped (`name:en` is the fallback). Order and collision:
+  places (city, town, village, hamlet and neighbourhoods by zoom), then roads (minor and up, class then length; straight
+  stretches only, text rotated upright along the road, at most 2 labels per name per tile), then POI names from z16
+  (at most 16); a label touching an earlier one's glyph boxes is dropped. Tile edges: a label belongs to the tile
+  holding its anchor and is drawn whole or not at all (a place is slid inward; a road label must fit inside with 2 px
+  to spare), so nothing is cut and no neighbour repeats it, at the price of fewer labels near edges. `render::labels`
+  still returns the place names and positions. Cost on a dense tile (41 named roads, 40 places), dev machine, release:
+  about 2 ms on top of 4.7 ms.
 - Protocol: `tile z x y` is unchanged (day); `tile z x y day|night` (`Req::Styled`) picks the style. The style is
   ignored for raster maps. `Info` is unchanged: the client sends the style it wants and never needs the file's kind.
 - Looking at it: `tools/render-tile.sh FILE.pmtiles Z X Y [day|night] out.png`, or `--fixture out.png`; the tests write

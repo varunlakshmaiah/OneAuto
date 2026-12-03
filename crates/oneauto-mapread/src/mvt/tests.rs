@@ -21,7 +21,7 @@ fn layer_of(body: &[u8]) -> Vec<u8> {
 fn the_fixture_decodes_with_its_kinds_and_shapes() {
     let t = decode(&vector_tile()).unwrap();
     let names: Vec<&str> = t.layers.iter().map(|l| l.name.as_str()).collect();
-    assert_eq!(names, ["earth", "landuse", "water", "buildings", "roads", "boundaries", "places"]);
+    assert_eq!(names, ["earth", "landuse", "water", "buildings", "roads", "boundaries", "places", "pois"]);
     let roads = &t.layers[4];
     let k = roads.key("kind");
     let kinds: Vec<_> = roads.feats.iter().map(|f| roads.str(f, k).unwrap()).collect();
