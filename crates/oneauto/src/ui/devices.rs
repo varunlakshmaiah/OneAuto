@@ -242,11 +242,11 @@ pub struct Row {
     pub go: Go,
 }
 
-fn row(text: impl Into<String>, note: impl Into<String>, go: Go) -> Row {
+pub(super) fn row(text: impl Into<String>, note: impl Into<String>, go: Go) -> Row {
     Row { text: text.into(), note: note.into(), info: false, bad: false, go }
 }
 
-fn info(text: impl Into<String>, note: impl Into<String>) -> Row {
+pub(super) fn info(text: impl Into<String>, note: impl Into<String>) -> Row {
     Row { text: text.into(), note: note.into(), info: true, bad: false, go: Go::Nothing }
 }
 

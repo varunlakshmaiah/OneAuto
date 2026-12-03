@@ -16,6 +16,7 @@
 use std::time::{Duration, Instant};
 
 pub mod hdmi;
+pub mod second;
 
 use serde::{Deserialize, Serialize};
 
@@ -35,11 +36,13 @@ pub struct Settings {
     /// An HDMI monitor with DDC/CI or CEC (hdmi.rs): turn the screen off when the ignition has been off for the grace
     /// period, and back on with it. Off by default; the brightness over DDC/CI needs only the device added (Devices).
     pub hdmi_off_with_ignition: bool,
+    /// The second screen on the other HDMI port (second.rs): off by default.
+    pub second: second::Second,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { touch_cal: Vec::new(), night_by: NightBy::Off, night_by_clock: None, night_from_h: 19, night_to_h: 6, hdmi_off_with_ignition: false }
+        Settings { touch_cal: Vec::new(), night_by: NightBy::Off, night_by_clock: None, night_from_h: 19, night_to_h: 6, hdmi_off_with_ignition: false, second: second::Second::default() }
     }
 }
 
@@ -85,6 +88,7 @@ pub enum Change {
     NightFromStep(i32),
     NightToStep(i32),
     HdmiOffWithIgnition(bool),
+    Second(second::SecondChange),
 }
 
 impl Settings {
@@ -97,6 +101,7 @@ impl Settings {
             Change::NightFromStep(by) => self.night_from_h = hour(self.night_from_h, by),
             Change::NightToStep(by) => self.night_to_h = hour(self.night_to_h, by),
             Change::HdmiOffWithIgnition(on) => self.hdmi_off_with_ignition = on,
+            Change::Second(c) => self.second.apply(c),
         }
     }
 
@@ -107,6 +112,7 @@ impl Settings {
             self.touch_cal.clear();
         }
         (self.night_from_h, self.night_to_h) = (self.night_from_h % 24, self.night_to_h % 24);
+        self.second.sanitize();
         if self.night_by_clock.take() == Some(true) && self.night_by == NightBy::Off {
             self.night_by = NightBy::Hours;
         }
