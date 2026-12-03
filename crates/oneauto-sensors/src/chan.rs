@@ -74,11 +74,19 @@ pub enum Chan {
     OilC,
     OilBar,
     EgtC,
+    // climate (oneauto-can's climate profile): the set temperature, the fan step, the air distribution mode, and the
+    // air conditioning, recirculation and rear defrost switches (1 on).
+    ClimTemp,
+    ClimFan,
+    ClimMode,
+    ClimAc,
+    ClimRecirc,
+    ClimDefrost,
 }
 
 /// Name, unit, and how long a value stays fresh: the fast OBD and GNSS channels 2 s (the canvas's stale mark), the IMU
 /// half a second, temperatures 30 s, tyres 6 min (a parked TPMS sensor sends every few minutes at best).
-pub const CHANS: [(Chan, &str, &str, u64); 60] = [
+pub const CHANS: [(Chan, &str, &str, u64); 66] = [
     (Chan::Rpm, "engine.rpm", "rpm", 2_000),
     (Chan::SpeedKph, "vehicle.speed_kph", "km/h", 2_000),
     (Chan::Gear, "trans.gear", "", 2_000),
@@ -139,6 +147,12 @@ pub const CHANS: [(Chan, &str, &str, u64); 60] = [
     (Chan::OilC, "engine.oil_temp_c", "°C", 10_000),
     (Chan::OilBar, "engine.oil_press_bar", "bar", 2_000),
     (Chan::EgtC, "engine.egt_c", "°C", 2_000),
+    (Chan::ClimTemp, "climate.temp_c", "°C", 5_000),
+    (Chan::ClimFan, "climate.fan", "", 5_000),
+    (Chan::ClimMode, "climate.mode", "", 5_000),
+    (Chan::ClimAc, "climate.ac", "", 5_000),
+    (Chan::ClimRecirc, "climate.recirc", "", 5_000),
+    (Chan::ClimDefrost, "climate.defrost", "", 5_000),
 ];
 
 /// A stale value is absent after this many of its timeouts (the canvas: 2 s dims it, 10 s removes the tile).
