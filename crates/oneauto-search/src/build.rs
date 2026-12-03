@@ -173,7 +173,7 @@ fn names(tags: &[(String, String)]) -> Option<(String, String)> {
     let display = tag(tags, "name").or_else(|| tag(tags, "name:en")).or_else(|| tag(tags, "int_name"))?.trim().to_string();
     let mut alias: Vec<String> = Vec::new();
     for (k, v) in tags {
-        let keep = matches!(k.as_str(), "name" | "name:en" | "int_name" | "alt_name" | "old_name" | "official_name" | "alt_name:en" | "loc_name")
+        let keep = matches!(k.as_str(), "name" | "name:en" | "int_name" | "alt_name" | "old_name" | "official_name" | "alt_name:en" | "loc_name" | "short_name")
             || (k.starts_with("name:") && k.ends_with("-Latn"));
         if keep {
             for part in v.split(';') {

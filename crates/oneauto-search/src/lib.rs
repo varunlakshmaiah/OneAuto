@@ -9,7 +9,7 @@
 //! parking, pharmacy, bank, atm, toilets, worship, road, address; and "coordinate" for typed coordinates.
 //!
 //! # What is indexed
-//! Names from `name`, `name:en`, `int_name`, `alt_name`, `old_name`, `official_name`, `loc_name` and any
+//! Names from `name`, `name:en`, `int_name`, `alt_name`, `old_name`, `official_name`, `loc_name`, `short_name` and any
 //! `name:*-Latn` (transliterations), so an English query finds a Kannada-named place that has an English name. Only
 //! those names are searchable; the detail line ("street, locality, postcode") is checked, not searched, so "cafe
 //! indiranagar" works when "cafe" drives the search. Addresses (housenumber + street) are indexed where mapped, which in
