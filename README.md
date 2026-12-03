@@ -217,6 +217,7 @@ Planned work, roughly in order. Nothing here is built yet unless marked; contrib
 - [x] Several stops (up to five), speed-limit sign with an optional spoken alert, names on the map, and a Navigate key on Home (0.19.0: simulator and unit tests only)
 - [x] Routes across neighbouring map packs, and a pack check that does not hold up routing (0.19.0: packs built with `--margin` overlap and a route joins them; tested on synthetic grids only)
 - [x] Vector map tiles (0.18.0: drawn from vector PMTiles, day and night; not yet seen on a Pi)
+- [x] Kannada, Hindi, Tamil, Telugu (and Bengali) for what a driver sees and hears: shaped map labels and user data (place, track and Wi-Fi names) in those scripts, and spoken directions in Hindi, Kannada, Tamil and Telugu (0.19.0: software complete and rendered in tests, simulated; untested on hardware, prompts want a native speaker's review; the screen's own text stays English)
 
 **Radio**
 - [ ] DRM digital radio decoder (the mode tunes and measures today)

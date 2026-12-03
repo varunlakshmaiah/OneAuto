@@ -852,7 +852,14 @@ pub fn check_strict(path: &Path) -> Result<(), String> {
     let table: toml::Table = text.parse().map_err(|e: toml::de::Error| format!("{}: {}", path.display(), e.message()))?;
     let canon = toml::Table::try_from(load(path)).map_err(|e| e.to_string())?;
     // Unknown keys are ignored by `load`, so they pass here too.
-    match table.iter().find(|(k, v)| canon.get(*k).is_some_and(|c| c != *v)) {
+    // A table written with fewer keys than the settings have (a field added since) is compared by its own keys.
+    fn differs(canon: &toml::Value, file: &toml::Value) -> bool {
+        match (canon, file) {
+            (toml::Value::Table(c), toml::Value::Table(f)) => f.iter().any(|(k, v)| c.get(k).is_some_and(|c| differs(c, v))),
+            _ => canon != file,
+        }
+    }
+    match table.iter().find(|(k, v)| canon.get(*k).is_some_and(|c| differs(c, v))) {
         Some((k, v)) => Err(format!("{k} = {v} was not accepted as written (out of range, wrong type or invalid)")),
         None => Ok(()),
     }

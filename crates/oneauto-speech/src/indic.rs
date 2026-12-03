@@ -337,6 +337,34 @@ mod tests {
         }
     }
 
+    /// For listening: every phrase of every language, one `tag|key|text` line each, in $ONEAUTO_RENDER_DIR/languages/phrases.txt
+    /// (tools/speech-wav.sh turns them into WAVs with espeak-ng where a host has it).
+    #[test]
+    #[ignore = "writes a file to $ONEAUTO_RENDER_DIR"]
+    fn write_every_phrase_for_listening() {
+        let Some(dir) = std::env::var_os("ONEAUTO_RENDER_DIR").map(|d| std::path::PathBuf::from(d).join("languages")) else { return };
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut out = String::new();
+        for (tag, w) in words() {
+            let mut line = |key: &str, text: String| out += &format!("{tag}|{key}|{text}\n");
+            for (i, turn) in TURNS.iter().enumerate() {
+                line(&format!("now-{i}"), w.now(*turn, None));
+                line(&format!("street-{i}"), w.now(*turn, Some("MG Road")));
+                line(&format!("500m-{i}"), w.prepare(500.0, Units::Metric, *turn, Some("MG Road")));
+            }
+            line("1500m", w.prepare(1_300.0, Units::Metric, Turn::Right, None));
+            line("12km", w.prepare(12_400.0, Units::Metric, Turn::SlightLeft, None));
+            line("exit-3", w.now(Turn::Roundabout(3), None));
+            line("exit-12", w.now(Turn::Roundabout(12), None));
+            line("miles", w.prepare(500.0, Units::Imperial, Turn::Left, None));
+            line("arrived", w.now(Turn::Arrive, None));
+            line("recalculating", w.recalculating());
+            line("stop", w.stop_reached());
+            line("limit", w.speeding(50));
+        }
+        std::fs::write(dir.join("phrases.txt"), out).unwrap();
+    }
+
     #[test]
     fn the_prompt_pipeline_speaks_them_in_the_stage_and_inside_the_helpers_bound() {
         let long = "Very Long Street Name ".repeat(40);

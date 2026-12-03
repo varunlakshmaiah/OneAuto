@@ -145,7 +145,8 @@ fn face_of(c: char) -> usize {
 
 /// The glyph `gid` of face `n`, from the cache (outline in em units).
 fn glyph(n: usize, gid: u32) -> Option<Arc<Glyph>> {
-    static CACHE: OnceLock<Mutex<HashMap<(usize, u32), Option<Arc<Glyph>>>>> = OnceLock::new();
+    type Cache = Mutex<HashMap<(usize, u32), Option<Arc<Glyph>>>>;
+    static CACHE: OnceLock<Cache> = OnceLock::new();
     let mut cache = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
     cache.entry((n, gid)).or_insert_with(|| make(n, gid)).clone()
 }

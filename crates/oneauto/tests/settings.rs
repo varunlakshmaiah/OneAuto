@@ -793,6 +793,29 @@ fn media_isolate_decode_defaults_off() {
     assert!(!load(&p).media.isolate_decode, "a wrong type: the default");
 }
 
+/// `[speech] language` (English by default) and `[map] label_language` (auto): read, validated, set through the hub.
+#[test]
+fn speech_and_map_label_languages() {
+    let d = dir("languages");
+    let p = d.join("settings.toml");
+    let s = Settings::default();
+    assert_eq!((s.speech.language.as_str(), s.map.label_language.as_str()), ("en", "auto"));
+    std::fs::write(&p, "[speech]\nlanguage = \"kn\"\n[map]\nlabel_language = \"local\"\n").unwrap();
+    let l = load(&p);
+    assert_eq!((l.speech.language.as_str(), l.speech.volume, l.map.label_language.as_str()), ("kn", 80, "local"));
+    assert!(oneauto::settings::check_strict(&p).is_ok());
+    std::fs::write(&p, "[speech]\nlanguage = \"xx\"\n[map]\nlabel_language = \"klingon\"\n").unwrap();
+    let l = load(&p);
+    assert_eq!((l.speech.language.as_str(), l.map.label_language.as_str()), ("en", "auto"), "not a choice: the defaults");
+    let hub = SettingsHub::new(Settings::default(), p.clone());
+    hub.apply(SettingChange::SpeechLanguage("ta".into()));
+    hub.apply(SettingChange::MapLabelLanguage("english".into()));
+    hub.apply(SettingChange::SpeechLanguage("fr".into()));
+    hub.apply(SettingChange::MapLabelLanguage("x".into()));
+    let g = hub.get();
+    assert_eq!((g.speech.language.as_str(), g.map.label_language.as_str()), ("ta", "english"));
+}
+
 /// `[speech]`: spoken directions on at 80 % by default and in every file before it; the file's values held in range; the
 /// hub's switch and steps save; a wrong type keeps the defaults.
 #[test]
@@ -813,7 +836,7 @@ fn speech_voice_and_volume() {
     assert_eq!(load(&p).speech.volume, 10, "never silent by the slider: the switch is off for that");
     std::fs::write(&p, "[speech]\nvoice = \"yes\"\n").unwrap();
     assert_eq!(load(&p).speech, s.speech, "a wrong type: the defaults");
-    let off = Settings { speech: oneauto::settings::SpeechSettings { voice: false, volume: 30 }, ..Default::default() };
+    let off = Settings { speech: oneauto::settings::SpeechSettings { voice: false, volume: 30, language: "en".into() }, ..Default::default() };
     save(&p, &off).unwrap();
     assert!(std::fs::read_to_string(&p).unwrap().contains("[speech]\nvoice = false\nvolume = 30"));
     assert_eq!(load(&p), off);
