@@ -3642,6 +3642,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oneauto-dashcam"
+version = "0.19.0"
+dependencies = [
+ "log",
+ "oneauto-camera",
+ "rustix 1.1.6",
+ "serde",
+]
+
+[[package]]
 name = "oneauto-data"
 version = "0.19.0"
 dependencies = [

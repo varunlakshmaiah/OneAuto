@@ -90,6 +90,41 @@ impl Camera {
         None
     }
 
+    /// The dashcam's pipeline has a `splitmuxsink name=mux`: `name` is asked for each segment's file name. False if
+    /// this pipeline has none.
+    pub fn set_namer(&self, name: impl Fn() -> String + Send + Sync + 'static) -> bool {
+        let Some(mux) = self.pipeline.by_name("mux") else { return false };
+        mux.connect("format-location", false, move |_| Some(name().to_value()));
+        true
+    }
+
+    /// `splitmuxsink`'s segment messages since the last call: (closed, file). A segment is closed when its muxer has
+    /// finished the file.
+    pub fn fragments(&self) -> Vec<(bool, String)> {
+        let Some(bus) = self.pipeline.bus() else { return Vec::new() };
+        let mut out = Vec::new();
+        while let Some(m) = bus.pop_filtered(&[gst::MessageType::Element]) {
+            if let gst::MessageView::Element(e) = m.view()
+                && let Some(st) = e.structure()
+                && let Some(closed) = st.name().strip_prefix("splitmuxsink-fragment-").map(|k| k == "closed")
+                && let Ok(loc) = st.get::<String>("location")
+            {
+                out.push((closed, loc));
+            }
+        }
+        out
+    }
+
+    /// Ends the stream cleanly: EOS, so the muxer finishes the file it is writing, waited for up to `limit`; then NULL.
+    /// True if the end was reached in time (else the file is cut where it was, which MPEG-TS survives).
+    pub fn finish(&self, limit: Duration) -> bool {
+        self.pipeline.send_event(gst::event::Eos::new());
+        let ns = gst::ClockTime::from_nseconds(limit.as_nanos() as u64);
+        let ok = self.pipeline.bus().and_then(|b| b.timed_pop_filtered(ns, &[gst::MessageType::Eos, gst::MessageType::Error])).is_some_and(|m| matches!(m.view(), gst::MessageView::Eos(_)));
+        let _ = self.pipeline.set_state(gst::State::Null);
+        ok
+    }
+
     /// Waits up to `limit` for the first frame (tests and the Devices preview's timing).
     pub fn first_frame(&self, limit: Duration) -> Option<Duration> {
         let t = Instant::now();
