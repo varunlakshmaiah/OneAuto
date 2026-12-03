@@ -125,7 +125,7 @@ pub trait Opener {
     fn ports(&mut self) -> Vec<String>;
     fn usb(&mut self, port: &str, baud: u32) -> io::Result<Box<dyn Link>>;
     fn bluetooth(&mut self, address: &str) -> io::Result<Box<dyn Link>>;
-    /// A Bluetooth Low Energy adapter (FFF0/FFE0 GATT, crate::ble); a seam: not yet implemented by the real opener.
+    /// A Bluetooth Low Energy adapter (FFF0/FFE0 GATT, crate::ble); the real opener does it over BlueZ (bluez_gatt).
     fn ble(&mut self, _address: &str) -> io::Result<Box<dyn Link>> {
         Err(io::ErrorKind::Unsupported.into())
     }

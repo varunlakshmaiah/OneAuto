@@ -22,6 +22,9 @@ use std::io;
 use std::time::Duration;
 
 pub mod ble;
+#[cfg(target_os = "linux")]
+pub mod bluez_gatt;
+pub mod btdev;
 #[cfg(unix)]
 pub mod broker;
 pub mod did;

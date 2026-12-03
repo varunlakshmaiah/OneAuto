@@ -51,6 +51,12 @@ mod linux {
         fn bluetooth(&mut self, address: &str) -> io::Result<Box<dyn Link>> {
             Ok(Box::new(transport::rfcomm(address, Duration::from_secs(10))?))
         }
+        fn ble(&mut self, address: &str) -> io::Result<Box<dyn Link>> {
+            // GATT over BlueZ's D-Bus (etc/dbus-1/system.d/oneauto.conf lets uid obd call org.bluez and nothing else).
+            let bus = oneauto_obd::bluez_gatt::ZbusBus::new(None)?;
+            let gatt = oneauto_obd::bluez_gatt::BluezGatt::open(bus, address, Duration::from_secs(15))?;
+            Ok(Box::new(oneauto_obd::ble::BleLink::new(gatt)))
+        }
     }
 
     fn token() -> String {

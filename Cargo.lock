@@ -3759,6 +3759,7 @@ dependencies = [
  "log",
  "oneauto-data",
  "rustix 1.1.6",
+ "zbus",
 ]
 
 [[package]]
