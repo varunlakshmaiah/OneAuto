@@ -13,3 +13,6 @@ pub mod speaker;
 
 pub const M_PER_FT: f64 = 0.3048;
 pub const M_PER_MI: f64 = 1609.344;
+
+/// The manoeuvre types the phrases speak, for callers that hold no navtypes dependency of their own.
+pub use oneauto_navtypes as navtypes;

@@ -45,6 +45,8 @@ pub const TIERS: [&str; 4] = ["auto", "480p", "720p", "1080p"];
 pub const AUDIO_OUTS: [&str; 4] = ["auto", "usb", "hdmi", "headphones"];
 /// pre2: the External DSP profile's volume limits, lowest and highest: the start-up level and the ceiling.
 const VOLUME_START: (u32, u32) = (0, 100);
+/// The spoken directions' level, in percent: never silent by the slider (the switch is off for that).
+const SPEECH_VOLUME: (u32, u32) = (10, 100);
 const VOLUME_MAX: (u32, u32) = (10, 100);
 /// pre2: the most cards the External DSP profile is kept for.
 const EXTERNAL_CARDS: usize = 8;
@@ -150,6 +152,31 @@ pub struct Settings {
     pub units: crate::units::UnitSettings,
     /// The `[media]` table: local music's decoding (read at start: a change takes effect at the next boot).
     pub media: MediaSettings,
+    /// The `[speech]` table: offline spoken directions (crate::speech).
+    pub speech: SpeechSettings,
+}
+
+/// The `[speech]` table. `voice`: the spoken directions on or off (nothing starts before the first prompt either way);
+/// `volume`: their level, 0 to 100 %, on top of the system volume (the mixer ducks the music under them).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SpeechSettings {
+    pub voice: bool,
+    pub volume: u32,
+}
+
+impl Default for SpeechSettings {
+    fn default() -> Self {
+        SpeechSettings { voice: true, volume: 80 }
+    }
+}
+
+impl SpeechSettings {
+    /// Held in range; whether anything changed.
+    pub fn sanitize(&mut self) -> bool {
+        let v = self.volume.clamp(SPEECH_VOLUME.0, SPEECH_VOLUME.1);
+        std::mem::replace(&mut self.volume, v) != v
+    }
 }
 
 /// The `[media]` table. `isolate_decode` (default false until the Pi has run it): local audio files are decoded by the restricted
@@ -548,6 +575,7 @@ impl Default for Settings {
             can: Default::default(),
             units: Default::default(),
             media: Default::default(),
+            speech: Default::default(),
             performance: "off".into(),
         }
     }
@@ -730,6 +758,16 @@ pub fn load(path: &Path) -> Settings {
         Some(Ok(m)) => s.media = m,
         Some(Err(e)) => log::warn!("settings: media: {}; using its defaults", e.message().lines().next().unwrap_or_default()),
     }
+    match table.get("speech").cloned().map(toml::Value::try_into::<SpeechSettings>) {
+        None => {}
+        Some(Ok(mut c)) => {
+            if c.sanitize() {
+                log::warn!("settings: speech volume is out of range {SPEECH_VOLUME:?}; held in range");
+            }
+            s.speech = c;
+        }
+        Some(Err(e)) => log::warn!("settings: speech: {}; using its defaults", e.message().lines().next().unwrap_or_default()),
+    }
     // vehnet: the [can] table, as drive's.
     match table.get("can").cloned().map(toml::Value::try_into::<crate::vehicle::can::CanSettings>) {
         None => {}
@@ -822,6 +860,9 @@ pub enum SettingChange {
     /// N-1: Wi-Fi internet on or off.
     WifiInternet(bool),
     CallCleanup(bool),
+    /// Spoken directions on or off, and their level in steps of percent.
+    SpeechVoice(bool),
+    SpeechVolumeStep(i32),
     /// N-2: the Software update page's "Check when online".
     UpdateCheckOnline(bool),
     /// From the DSP screen (seam(ui-shell)): a slider's moves are many, so send them with `apply_deferred`.
@@ -990,6 +1031,8 @@ impl SettingsHub {
             SettingChange::Wireless(on) => self.set(|s| s.wireless = on),
             SettingChange::WifiInternet(on) => self.set(|s| s.wifi_internet = on),
             SettingChange::CallCleanup(on) => self.set(|s| s.call_cleanup = on),
+            SettingChange::SpeechVoice(on) => self.set(|s| s.speech.voice = on),
+            SettingChange::SpeechVolumeStep(by) => self.set(|s| s.speech.volume = step(s.speech.volume, by, SPEECH_VOLUME)),
             SettingChange::VehicleConnectAtStart(on) => self.set(|s| s.vehicle_connect_at_start = on),
             SettingChange::Country(c) if valid_country(&c) => self.set(|s| s.wifi_country = c),
             SettingChange::Country(c) => {

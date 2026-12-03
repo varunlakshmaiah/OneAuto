@@ -1097,7 +1097,7 @@ fn touch_targets_at_least_64px() {
             // Settings' taps change the page under a scan (a tile opens its group): its targets are measured where the
             // knob outlines them, in every section and on its home (a segment, a chip and a swatch by the sizes of
             // ui::tests::settings_groups_hold_every_row_once).
-            for (g, sections) in [5, 5, 3, 3, 5, 2, 4].into_iter().enumerate() {
+            for (g, sections) in [5, 6, 3, 3, 5, 2, 4].into_iter().enumerate() {
                 for s in 0..sections {
                     settings_at(&mut ui, g, s);
                     // The rail's keys are outlined inside their slots (the touch-target scan measures them on other pages).

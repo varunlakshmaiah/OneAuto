@@ -3567,6 +3567,7 @@ dependencies = [
  "oneauto-radio",
  "oneauto-screen",
  "oneauto-sensors",
+ "oneauto-speech",
  "oneauto-storage",
  "oneauto-update",
  "png",
