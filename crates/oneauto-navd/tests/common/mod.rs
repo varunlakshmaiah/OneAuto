@@ -71,7 +71,9 @@ pub fn index_bytes(corner: LatLon, city: &str, bbox: Bbox) -> Vec<u8> {
         Element::Node { id, .. } => *id,
         _ => 0,
     });
-    let out = std::env::temp_dir().join(format!("oneauto-navd-idx-{}-{}.oas", std::process::id(), city));
+    // Unique per call: tests run in parallel and build the same city's index.
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let out = std::env::temp_dir().join(format!("oneauto-navd-idx-{}-{}-{}.oas", std::process::id(), city, N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     build_from(&mut els, &out, bbox, &mut |_| {}).expect("build index");
     let b = std::fs::read(&out).unwrap();
     let _ = std::fs::remove_file(&out);
@@ -131,4 +133,37 @@ pub fn media() -> PathBuf {
     std::fs::create_dir_all(&bad).unwrap();
     std::fs::write(bad.join("manifest.json"), "{ not json").unwrap();
     m
+}
+
+/// The grid of rows 0..GRID, columns c0..=c1 around `corner`, with its true box (so neighbouring strips overlap on the
+/// columns they share), as the graph's bytes and the box (a little wider than the roads).
+pub fn strip(corner: LatLon, c0: usize, c1: usize) -> (Vec<u8>, Bbox) {
+    use oneauto_route::build::{BuildOptions, Element, build_bytes};
+    let id = |i: usize, j: usize| (i * 1000 + j + 1) as i64;
+    let mut els = Vec::new();
+    for i in 0..GRID {
+        for j in c0..=c1 {
+            let p = grid_point(corner, i, j);
+            els.push(Element::Node { id: id(i, j), lat: p.lat, lon: p.lon, signal: false });
+        }
+    }
+    let tag = |n: String| vec![("highway".to_string(), "residential".to_string()), ("name".to_string(), n)];
+    let mut w = 1_000_000;
+    for i in 0..GRID {
+        w += 1;
+        els.push(Element::Way { id: w, nodes: (c0..=c1).map(|j| id(i, j)).collect(), tags: tag(format!("Row {i} Road")) });
+    }
+    for j in c0..=c1 {
+        w += 1;
+        els.push(Element::Way { id: w, nodes: (0..GRID).map(|i| id(i, j)).collect(), tags: tag(format!("Column {j} Road")) });
+    }
+    let (sw, ne) = (grid_point(corner, 0, c0), grid_point(corner, GRID - 1, c1));
+    let bbox = Bbox { west: sw.lon - 1e-4, south: sw.lat - 1e-4, east: ne.lon + 1e-4, north: ne.lat + 1e-4 };
+    (build_bytes(&mut els, bbox, &BuildOptions::default(), &mut |_| {}).expect("build strip").0, bbox)
+}
+
+/// A chain of strips of the Bengaluru grid, `(id, first column, last column)` each, written as packs of `media`.
+pub fn strip_pack(media: &Path, id: &str, c0: usize, c1: usize) -> PathBuf {
+    let (g, bbox) = strip(BLR, c0, c1);
+    pack(media, "internal", id, bbox, Files { tiles: b"not read by the helper", route: Some(&g), search: None })
 }

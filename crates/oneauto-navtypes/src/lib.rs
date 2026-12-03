@@ -44,6 +44,12 @@ impl Bbox {
     pub fn contains(&self, p: LatLon) -> bool {
         p.lat >= self.south && p.lat <= self.north && p.lon >= self.west && p.lon <= self.east
     }
+
+    /// The box both share, if it has an area (boxes that only touch share none).
+    pub fn overlap(&self, o: &Bbox) -> Option<Bbox> {
+        let b = Bbox { west: self.west.max(o.west), south: self.south.max(o.south), east: self.east.min(o.east), north: self.north.min(o.north) };
+        (b.west < b.east && b.south < b.north).then_some(b)
+    }
 }
 
 /// What to do at a point of the route.
@@ -107,6 +113,9 @@ pub enum RouteError {
     NoRoadNear,
     /// No connected route between them.
     NoRoute,
+    /// The ends lie in different map packs and no road crosses from one to the other (the packs do not overlap, or the
+    /// road is in only one of them).
+    PacksDoNotConnect,
 }
 
 #[cfg(test)]

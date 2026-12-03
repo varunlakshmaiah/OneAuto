@@ -181,15 +181,33 @@ is refused with a reason). Nothing here changes raster maps: PNG, JPEG and WebP 
   `oneauto`, modes 0640/0750, so group access is how it reads packs (the map reader is the owner). `/run/oneauto-navd`
   `navd:oneauto 0750`, started by root on request byte `q` at the first request. Order: bind the socket, set the limits
   (512 MiB, no file written, 64 descriptors, no core), install the filters (no socket may be created, so no network and no
-  connection to another helper; no exec, clone, file made or changed), then one connection and one request at a time,
-  10 s watchdog (SIGALRM), re-armed for each megabyte a Check reads.
+  connection to another helper; no exec, clone, file made or changed), then one connection and one request at a time
+  (during a Check, others are answered between its megabytes, below), 10 s watchdog (SIGALRM), re-armed for each megabyte a Check reads.
 - **Protocol (`proto.rs`):** frames `[kind u8][len u32][payload]`, requests at most 4 KiB, replies at most 4 MiB; Packs,
   Search{text<=100 bytes, near, limit<=50}, Route{from, to, via<=8}, Snap{pos, heading}, Check{pack id}. Replies: Packs, Hits,
   Route, Snap, Progress (Check, not final), Checked, Error{kind, msg} (NoPack, NoRouteFile, NoSearchFiles, NoRoadNear,
   NoRoute, Damaged, UnknownPack, Refused). Counts are checked against the bytes left before anything is allocated.
 - **Which pack answers:** packs are scanned for every request; a route or snap uses the first usable pack (smaller area first)
-  whose box covers every point and that has `route.oar`; a search asks every `search.oas`, those covering `near` first, same
+  whose box covers every point and that has `route.oar` (else a chain of overlapping packs, below); a search asks every `search.oas`, those covering `near` first, same
   place in two packs once. Road graphs and indexes are opened at first use and kept until the file changes.
+- **Routes across packs (0.19):** a route whose stops no one pack covers is routed through a chain of at most 4 packs
+  with road graphs whose boxes overlap (`Packs::route_chain`, shortest chain, smaller area first). Chosen: transfer
+  points in the overlap (leg by leg), not a merged or virtual graph. Both graphs stay open read-only as today (no extra RAM,
+  no new file format, and the contraction hierarchies stay valid, which a stitched graph would invalidate). A **crossing** is a
+  point on a road in both graphs (within 4 m, within 25 degrees of the same direction: a bridge over a street is no crossing),
+  found by snapping a 10x10 grid of the overlap plus 13 points on the straight line, keeping the 8 with least detour at
+  least 250 m apart. Per boundary the best partial route to each crossing is kept (a step of dynamic programming; the next
+  leg starts at the crossing in the direction the last one arrived, so no U-turn), so cost is about N+N+N*N routes per
+  middle pack (about 4 ms and 11 ms for two and three small packs). `oneauto_route::join_routes` drops the inner Arrive
+  and Depart, adds a manoeuvre only if the street name changes at the join, and recomputes distances. Exact among the
+  candidates only; a crossing needs both packs to hold the road, hence the pack tool's `--margin KM`. Errors: a pack whose
+  graph does not open is left out (`Damaged`, naming it, only if nothing else connects); no chain or no crossing is
+  `RouteError::PacksDoNotConnect` (kind `NoRoute`, "the map packs do not connect here"). Via points: each leg is routed
+  separately and joined.
+- **Check does not block (0.19):** the helper may not create a thread, so while a Check hashes, between its 1 MiB reads, it
+  polls its listener (zero timeout), accepts one waiting connection and answers that request completely (a second Check is
+  refused with `Refused`), then re-arms the watchdog; a request waits at most one chunk plus the previous request's time.
+  The client gives Checks their own worker and connection. Protocol, limits and filters are unchanged.
 - **Client:** `oneauto::nav::Nav` (API in the header of `crates/oneauto-navd/src/client.rs`), `Nav::demo()` simulated city.
 
 ## 9. The navigation screens (wave 2b)

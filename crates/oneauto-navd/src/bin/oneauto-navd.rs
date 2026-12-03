@@ -8,7 +8,8 @@
 //! descriptors, no core dump; a system-call filter that forbids creating any socket (no network, no connection to another
 //! helper) and a second one: no exec, no new process or thread, no file made, removed, renamed or changed. Each request
 //! has 10 s (SIGALRM ends the process; OneAuto asks root to start it again, a bounded number of times); a pack check
-//! gets 10 s from each megabyte it reads. One connection and one request at a time.
+//! gets 10 s from each megabyte it reads, and between megabytes answers one waiting request of another kind (a route does not
+//! wait for a check). One request is answered at a time; no thread.
 //! Usage: oneauto-navd [SOCKET [MEDIA]]
 
 use std::process::ExitCode;
@@ -92,7 +93,25 @@ mod linux {
             return ExitCode::FAILURE;
         }
         log(&format!("ready at {path}"));
+        // Between a Check's megabytes the server takes a waiting connection: poll says whether one is there.
+        let side = listener.try_clone().ok().map(|l| -> oneauto_navd::server::Side {
+            Box::new(move || {
+                use std::os::fd::AsRawFd;
+                let mut p = libc::pollfd { fd: l.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+                // SAFETY: one valid pollfd, zero timeout: poll reads and writes only that struct.
+                if unsafe { libc::poll(&mut p, 1, 0) } != 1 {
+                    return None;
+                }
+                let (c, _) = l.accept().ok()?;
+                let _ = c.set_read_timeout(Some(Duration::from_secs(2)));
+                let _ = c.set_write_timeout(Some(Duration::from_secs(5)));
+                Some(Box::new(c))
+            })
+        });
         let mut server = Server::new(media);
+        if let Some(side) = side {
+            server = server.with_side(side);
+        }
         for conn in listener.incoming() {
             let Ok(mut conn) = conn else {
                 std::thread::sleep(Duration::from_millis(200));

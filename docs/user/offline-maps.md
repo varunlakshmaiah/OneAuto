@@ -82,6 +82,9 @@ The commands are the same on macOS, Linux and Windows. On Windows use PowerShell
    Windows `%LOCALAPPDATA%\oneauto-mappack`; change it with `--cache DIR`). A stopped download resumes when you run the
    same command again. Useful options: `--maxzoom 14` (smaller), `--date 20261201` (a particular build),
    `--tiles-only` (no OpenStreetMap download, so no routing or search), `--bbox W,S,E,N` instead of `--region`,
+   `--margin KM` (grow the box by KM kilometres on every side, 0 to 100, so a neighbouring pack built the same way
+   overlaps this one and a route can cross from one to the other; give `build` the same `--margin` as `fetch`, or the
+   expanded `--bbox` that `fetch` prints; 5 to 10 km is plenty),
    `--pbf-url URL` (use another OpenStreetMap extract). When it ends it prints the `build` command to run next.
 
 3. Build the pack:
@@ -130,9 +133,13 @@ The commands are the same on macOS, Linux and Windows. On Windows use PowerShell
 - Route and place search run in a separate restricted helper (`oneauto-navd`) that starts the first time they are
   needed and has no network, no way to write a file and a memory limit. If it stops, it is started again; if it keeps
   stopping on the same request (a damaged pack file) it is left alone for 30 seconds and the screen says so.
-- A route needs one pack that covers every point and has `route.oar`; the messages say which point no pack covers,
-  or that the pack has no road graph. A route can't cross from one pack to another: install a pack for the whole
-  trip.
+- A route needs a pack with `route.oar` that covers every point, or a chain of up to four packs that **overlap**
+  (for instance two neighbouring states built with `--margin 10`, below): the route crosses from one to the next
+  where both hold the same road, with no stop or "arrive" at the join. The messages say which point no pack covers,
+  that a pack has no road graph, that a pack's road graph is damaged and was left out, or that "the map packs do not
+  connect here" (the packs do not overlap, or no road runs through the overlap in both). Packs that only touch at an
+  edge cannot be joined: rebuild one with a margin.
+- Checking a pack (Maps screen) takes about as long as copying it, but you can search and route meanwhile.
 
 ## What the tool does today
 

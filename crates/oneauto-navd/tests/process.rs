@@ -64,7 +64,7 @@ fn the_process_answers_every_request_from_the_packs_and_is_restricted() {
     let r = nav.route(a, b, &[]).wait(T).unwrap();
     assert!(r.length_m > 900.0 && r.maneuvers.len() >= 2);
     assert!(nav.snap(a, None).wait(T).unwrap().is_some());
-    assert_eq!(nav.route(a, grid_point(MYS, 1, 1), &[]).wait(T).unwrap_err().kind, ErrKind::NoPack);
+    assert_eq!(nav.route(a, grid_point(MYS, 1, 1), &[]).wait(T).unwrap_err().kind, ErrKind::NoRoute);
     let mut job = nav.check("mys");
     let rep = loop {
         if let Some(r) = job.try_get() {
@@ -128,4 +128,40 @@ fn a_crashed_helper_is_started_again_by_the_client() {
     // And SIGALRM: a helper stuck for its watchdog's time ends itself; the next request starts it again.
     drop(life.lock().unwrap().take());
     assert_eq!(nav.packs().wait(Duration::from_secs(30)).unwrap().len(), 4);
+}
+
+#[test]
+fn a_route_is_answered_while_a_long_check_runs() {
+    let d = temp("busy-proc");
+    let media = media();
+    // A sparse 128 MiB tiles file: hashing it takes seconds, writing it takes nothing.
+    let tiles = media.join("internal/maps/blr/tiles.pmtiles");
+    std::fs::OpenOptions::new().write(true).open(&tiles).unwrap().set_len(128 << 20).unwrap();
+    let sock = d.join("sock");
+    let _p = spawn(&sock, &media);
+    let nav = Nav::real_at(sock.clone(), Box::new(|| panic!("the helper is running: root is not asked")));
+    let mut check = nav.check("blr");
+    let end = Instant::now() + T;
+    while check.progress().is_none_or(|p| p.done == 0) {
+        assert!(Instant::now() < end, "the check never started");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let t0 = Instant::now();
+    let (a, b) = (grid_point(BLR, 1, 1), grid_point(BLR, 6, 5));
+    let r = nav.route(a, b, &[]).wait(T).unwrap();
+    let took = t0.elapsed();
+    let hits = nav.search("coffee", Some(grid_point(MYS, 0, 0)), 5).wait(T).unwrap();
+    assert!(r.length_m > 900.0 && !hits.is_empty());
+    let p = check.progress().unwrap();
+    println!("route answered in {took:?} while the check was at {} of {} MiB", p.done >> 20, p.total >> 20);
+    assert!(check.try_get().is_none() && p.done < p.total, "the check was still running when the route came back: {p:?}");
+    // The check ends with its own report (the file differs from its checksum).
+    let rep = loop {
+        if let Some(r) = check.try_get() {
+            break r.unwrap();
+        }
+        assert!(Instant::now() < end + T, "the check never ended");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert!(!rep.ok());
 }
