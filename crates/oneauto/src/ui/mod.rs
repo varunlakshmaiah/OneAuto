@@ -5641,13 +5641,25 @@ mod tests {
                 vec!["Hotspot password: new after Forget | paired phones get the new one by themselves | false".into()],
                 vec!["Share my position: off | with the mesh radio's other units | false".into(), "Messages | the off-grid mesh messenger | false | link".into()],
                 vec!["Maps | installed map packs, check their files | false | link".into(), "Speed limit alert: off | says the limit once when you go over it | false".into()],
-                vec!["Devices | detect and add the OBD adapter, sensors, clock, inputs and knob | false | link".into(), "Sensors and tyres | IMU calibration, tyre sensors, each sensor's state | false | link".into()],
+                vec!["Bluetooth OBD-II adapter | scan, pair and forget under Devices | false | link".into(), "Bluetooth tyre sensors: off | looks for sensors over Bluetooth; learn their wheels under Devices | false".into()],
+                vec![
+                    "Devices | detect and add the OBD adapter, sensors, clock, inputs and knob | false | link".into(),
+                    "Sensors and tyres | IMU calibration, tyre sensors, each sensor's state | false | link".into(),
+                    "Climate profile: none | a file in dbc/ on the data partition | false".into(),
+                ],
                 vec!["Controls | keys, remotes, knobs and the steering wheel's buttons | false | link".into()],
                 vec!["Demo drive: off | a synthetic drive in place of the car and the sensors | false".into(), "Test alert | the strip, the block and the takeover, once | false | link".into()],
                 vec!["Coolant alert: 105 °C | the takeover from 7 °C more | true".into(), "Battery alert: below 11.8 V |  | true".into(), "Tyre alert: below 1.90 bar | a puncture below 70 % of it | true".into()],
                 vec!["Reverse camera | its picture now; set it up under Devices | false | link".into()],
+                vec![
+                    "Second knob: off | three GPIO pins; set under Devices | false".into(),
+                    "Knob turn: Default | what a turn does on each kind of page | false".into(),
+                    "LED ring: off | WS2812 on SPI0; needs dtparam=spi=on in config.txt | false".into(),
+                    "Ring brightness: 25 % |  | true".into(),
+                ],
                 vec!["Grace period: 5:00 | from ignition off to the end | true".into(), "At its end: power off | low voltage always powers off | false".into(), "Bench mode: off | resets at boot | false".into()],
                 vec!["Restart | the Pi starts again; Android Auto reconnects | false | link".into(), "Power off | a clean shutdown; the Pi waits for power again | false | link".into(), "Power button: off | tap: screen off or on; hold 2 s: power off; wiring in docs/user/power-button-wiring.md | false".into()],
+                vec!["Fan: off | a fan on GPIO 24 by the CPU's temperature | false".into(), "Fan off below: 55 °C |  | true".into(), "Fan full at: 75 °C |  | true".into()],
                 vec!["Software update | check for and install a new version | false | link".into()],
                 vec!["Time zone: Asia/Kolkata |  | false".into(), "Clock: 12 hour |  | false".into(), "Date: Day, month |  | false".into()],
                 vec!["Performance: off | video and audio on core 3, the rest on the others; takes effect at once | false".into()],
@@ -5666,9 +5678,9 @@ mod tests {
              "Units: Metric", "Speed: km/h", "Distance: km", "Temperature: °C", "Pressure: bar", "Fuel economy: L/100 km", "Altitude: m", "Coordinates: Decimal degrees", "Backlight: PWM on GPIO 18", "Turn the screen off with the ignition: off",
              "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources", "Call clean-up: on", "Voice prompts: on", "Voice volume: 80 %",
              "Pair phone", "Wireless: off", "After unplugging: reconnect wirelessly", "Video: 1080p", "DPI: 200", "Android Auto layout: strip",
-             "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages", "Maps", "Speed limit alert: off",
-             "Devices", "Sensors and tyres", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera",
-             "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Restart", "Power off", "Power button: off", "Software update", "Time zone: UTC", "Clock: 24 hour", "Date: Day, month", "Performance: off", "Diagnostics", "About", "Save a support bundle"]
+             "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages", "Maps", "Speed limit alert: off", "Bluetooth OBD-II adapter", "Bluetooth tyre sensors: off",
+             "Devices", "Sensors and tyres", "Climate profile: none", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera", "Second knob: off", "Knob turn: Default", "LED ring: off", "Ring brightness: 25 %",
+             "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Restart", "Power off", "Power button: off", "Fan: off", "Fan off below: 55 °C", "Fan full at: 75 °C", "Software update", "Time zone: UTC", "Clock: 24 hour", "Date: Day, month", "Performance: off", "Diagnostics", "About", "Save a support bundle"]
         );
     }
 
@@ -5830,7 +5842,7 @@ mod tests {
         assert_eq!(action(&mut v, ButtonId::Back), Some(UiAction::OpenApps), "then out of Settings");
         v.narrow = false;
         action(&mut v, ButtonId::CatPower);
-        assert_eq!(settings_controls(&v), [ButtonId::Back, ButtonId::Sect0, ButtonId::Sect1, ButtonId::Grace, ButtonId::Shutdown, ButtonId::Bench], "side by side");
+        assert_eq!(settings_controls(&v), [ButtonId::Back, ButtonId::Sect0, ButtonId::Sect1, ButtonId::Sect2, ButtonId::Grace, ButtonId::Shutdown, ButtonId::Bench], "side by side");
     }
 
     /// O-1: Settings › System's Restart and Power off ask first: the first press changes the row to the question, a

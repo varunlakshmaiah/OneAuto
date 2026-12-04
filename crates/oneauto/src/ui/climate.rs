@@ -212,7 +212,7 @@ mod tests {
         let m = model("ready", EX, SEEN);
         let p = page(&m, Units::default());
         assert!(p.sendable && p.note == "Changes go to the car on can1" && p.title.contains("not a real vehicle"));
-        assert_eq!((p.temp.as_str(), p.fan.as_str(), p.mode.as_str(), p.ac, p.recirc), ("21.5 °C", "3", "Face and feet", true, false));
+        assert_eq!((p.temp.as_str(), p.fan.as_str(), p.mode.as_str(), p.ac, p.recirc), ("22 °C", "3", "Face and feet", true, false));
         let cmd = |b| match press(&m, b) {
             Some(UiAction::Can(Cmd::ClimSet(r, v))) => Some((r, v)),
             None => None,

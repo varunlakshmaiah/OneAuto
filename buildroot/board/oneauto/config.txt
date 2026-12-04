@@ -45,6 +45,11 @@ dtoverlay=w1-gpio
 # An optional temperature-controlled fan (docs/user/fan-wiring.md): GPIO 24 (pin 18) switches a fan on at 60 C. The
 # overlay ships with the firmware; its driver (gpio-fan) is a module loaded after the first frame.
 #dtoverlay=gpio-fan,gpiopin=24,temp=60000
+# Vehicle parts (docs/user/knobs-and-rings.md), owner options, off until the parts are fitted. A second knob's three pins
+# (GPIO 19, 26 and 21 by default) idle high only with their pull-ups on; and the WS2812 ring's SPI0 (GPIO 10, pin 19; not
+# with the CAN HAT, which uses the same bus). Settings > Vehicle > Knob and ring says which line is missing.
+#gpio=19,21,26=pu
+#dtparam=spi=on
 # An external power board, told that the Pi is off: GPIO 26 driven high at the very end of a power-off.
 #dtoverlay=gpio-poweroff,gpiopin=26
 # Phase 1 (legacy/image/config.txt.append):

@@ -665,6 +665,7 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         let (st, fl) = (stop.clone(), files.clone());
         let h = std::thread::spawn(move || knob_loop(fl, &st, |e| tx.send(e).is_ok()));
+        std::thread::sleep(Duration::from_millis(60)); // the loop's first look is the knob's rest position
         // One clockwise detent: AB = 11 -> 10? The decoder's own table is Gray 00,01,11,10; walk it one full cycle.
         let set = |a: &str, b: &str| {
             std::fs::write(&files[0], a).unwrap();

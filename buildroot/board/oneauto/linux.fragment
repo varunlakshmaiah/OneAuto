@@ -209,6 +209,9 @@ CONFIG_CAN_DEV=m
 CONFIG_CAN_NETLINK=y
 CONFIG_CAN_MCP251X=m
 CONFIG_SPI_BCM2835=m
+# 0.19 (vehicle parts): the optional WS2812 ring's /dev/spidev0.0, a late module that only a ring that is on loads
+# (oneauto-power's parts); config.txt's commented dtparam=spi=on is what makes the node.
+CONFIG_SPI_SPIDEV=m
 
 # No tracers, no symbol table or in-kernel .config (research §2.2).
 # KPROBES and LATENCYTOP select KALLSYMS, and KGDB selects KPROBES; all three are debug options too (R70).

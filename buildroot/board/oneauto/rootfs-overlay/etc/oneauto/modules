@@ -51,6 +51,7 @@ bcm2835-mmc
 !i2c-bcm2835
 !rtc-ds1307
 !pwm-bcm2835
+!spidev
 # The Vehicle screen's USB serial OBD-II adapters (tier 3): built but not loaded from this list, which loads only with
 # wireless on: oneauto-modules loads them by name after the power set, whatever the wireless setting, before it locks
 # module loading; they bind only to an adapter plugged in. mdev.conf gives their ttyUSB and ttyACM nodes to oneauto.

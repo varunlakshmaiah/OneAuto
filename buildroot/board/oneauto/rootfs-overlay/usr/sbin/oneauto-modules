@@ -12,7 +12,7 @@
 # Root's state is in /run/oneauto-late (root's, 0755), never in /run/oneauto, which oneauto can write (the M4b rule);
 # ui-up, oneauto's file, is only tested and read as oneauto, bounded (M5's R143). Each step goes to the kernel log with
 # the uptime.
-kmsg=/dev/kmsg run=/run dev=/dev etc=/etc proc=/proc list=/etc/oneauto/modules sbin=/usr/sbin wait=0.1 backstop=90
+kmsg=/dev/kmsg run=/run dev=/dev etc=/etc proc=/proc data=/var/lib/oneauto list=/etc/oneauto/modules sbin=/usr/sbin wait=0.1 backstop=90
 log() { up=; read -r up _ <"$proc/uptime"; echo "oneauto-modules: $* ${up}s" >>"$kmsg"; }
 # fw: brcmfmac's parameter. Empty for the access point (M5's load, unchanged); feature_disable=0x2000 for the dev
 # image's Wi-Fi client: with its firmware supplicant (BRCMF_FEAT_FWSUP) the chip ran the 4-way handshake but never
@@ -76,6 +76,19 @@ load uvcvideo usbtv em28xx em28xx_v4l saa7115 tuner stk1160
 log "camera modules loaded"
 load can can_raw can_dev spi_bcm2835 mcp251x
 log "CAN modules loaded"
+# Vehicle parts (docs/user/knobs-and-rings.md): spidev, for the optional LED ring's /dev/spidev0.0, only when OneAuto's parts
+# file says the ring is on (its fifth number), read as oneauto like ui-up: 64 bytes at most, within 2 s. The default image loads
+# nothing here.
+pr=''
+{ [ -f "$data/parts" ] && [ ! -L "$data/parts" ]; } && pr=$(timeout -s KILL 2 setpriv --nnp chpst -u oneauto:oneauto head -c 64 "$data/parts" 2>/dev/null | head -n 1)
+set -f
+# shellcheck disable=SC2086  # split on purpose, globbing off
+set -- $pr
+set +f
+if [ "${5:-0}" = 1 ]; then
+  load spidev
+  log "ring module loaded"
+fi
 
 # R127 (dev): one radio. wifi.txt on p1 keeps it for dev's Wi-Fi client (oneauto-wifi) unless oneauto-ap is there too,
 # when oneauto-wifi steps aside. Both look at the same two files, so the radio has one owner, and brcmfmac is loaded for
