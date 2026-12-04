@@ -141,7 +141,7 @@ impl Rx {
             }
             if let Some(a) = self.aprs.as_mut() {
                 let mut heard = Vec::new();
-                for s in pcm.chunks_exact(2) {
+                for s in pcm.as_chunks::<2>().0 {
                     a.push(f32::from(s[0]) / 16384.0, &mut heard);
                 }
                 for st in heard {

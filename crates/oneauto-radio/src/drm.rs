@@ -218,7 +218,7 @@ impl Helper {
                     Ok(0) | Err(_) => return,
                     Ok(n) => n & !3,
                 };
-                let pcm: Vec<i16> = b[..n].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
+                let pcm: Vec<i16> = b[..n].as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes(*c)).collect();
                 let _ = m.try_send(In::DrmAudio(gen_, pcm));
             }
         });

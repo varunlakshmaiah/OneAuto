@@ -423,6 +423,7 @@ pub struct Pass {
 
 /// The passes of `sats` above `min_el` degrees in the next `hours` from `from` (Unix seconds), soonest first, at most
 /// `max`. A pass already under way starts at `from`.
+#[allow(clippy::too_many_arguments)]
 pub fn passes(sats: &[Sat], lat: f64, lon: f64, alt_m: f64, from: f64, hours: f64, min_el: f64, max: usize) -> Vec<Pass> {
     let mut all = Vec::new();
     let step = 30.0;
@@ -503,11 +504,11 @@ mod tests {
     fn sgp4_matches_the_published_verification_vectors() {
         let s = parse_tle("VANGUARD 1", L1, L2).expect("parsed");
         let (r, v) = s.propagate(0.0).unwrap();
-        close(r, [7022.465_292_66, -1400.082_967_55, 0.039_951_55], 1e-5);
-        close(v, [1.893_841_015, 6.405_893_759, 4.534_807_250], 1e-7);
+        close(r, [7022.46529266, -1400.08296755, 0.03995155], 1e-5);
+        close(v, [1.893841015, 6.405893759, 4.534807250], 1e-7);
         let (r, v) = s.propagate(360.0).unwrap();
-        close(r, [-7154.031_202_02, -3783.176_825_04, -3536.194_122_94], 1e-5);
-        close(v, [4.741_887_409, -4.151_817_765, -2.093_935_425], 1e-7);
+        close(r, [-7154.03120202, -3783.17682504, -3536.19412294], 1e-5);
+        close(v, [4.741887409, -4.151817765, -2.093935425], 1e-7);
     }
 
     #[test]
@@ -539,7 +540,7 @@ mod tests {
         let l = look(&s, lat, lon, 0.0, t).unwrap();
         assert!(l.el > 89.0, "{l:?}");
         // From Chennai: several passes in a day, soonest first, each with sane numbers.
-        let p = passes(&[s.clone()], 13.08, 80.27, 10.0, 1_764_000_000.0, 24.0, 10.0, 20);
+        let p = passes(std::slice::from_ref(&s), 13.08, 80.27, 10.0, 1_764_000_000.0, 24.0, 10.0, 20);
         assert!(p.len() >= 2, "{p:?}");
         assert!(p.windows(2).all(|w| w[0].aos <= w[1].aos));
         for x in &p {

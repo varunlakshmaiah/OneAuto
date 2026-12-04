@@ -63,17 +63,16 @@ impl Gf {
     fn new() -> Gf {
         let (mut exp, mut log) = ([0u8; 512], [0u8; 256]);
         let mut x = 1u16;
-        for i in 0..255 {
-            exp[i] = x as u8;
+        for (i, e) in exp.iter_mut().enumerate().take(255) {
+            *e = x as u8;
             log[x as usize] = i as u8;
             x <<= 1;
             if x & 0x100 != 0 {
                 x ^= 0x11d;
             }
         }
-        for i in 255..512 {
-            exp[i] = exp[i - 255];
-        }
+        exp.copy_within(0..255, 255);
+        exp.copy_within(0..2, 510);
         Gf { exp, log }
     }
     fn mul(&self, a: u8, b: u8) -> u8 {
@@ -130,7 +129,7 @@ fn rs_correct(gf: &Gf, cw: &mut [u8]) -> Option<usize> {
         return None;
     }
     // omega = S(x) sigma(x) mod x^24; Forney (first root alpha^0): e = X * omega(X^-1) / sigma'(X^-1).
-    let mut omega = vec![0u8; NROOTS];
+    let mut omega = [0u8; NROOTS];
     for (i, o) in omega.iter_mut().enumerate() {
         for j in 0..=i.min(sigma.len() - 1) {
             *o ^= gf.mul(sigma[j], s[i - j]);
@@ -306,7 +305,7 @@ impl Framer {
                 *last |= u8::from(b) << (*nb % 8);
             }
             *nb += 1;
-            let want = if f.len() > 0x38 && f[0x38] ^ MASK[0x38 % 64] == 0xF0 { FRAME_EXT } else { FRAME_STD };
+            let want = if f.len() > 0x38 && f[0x38] ^ MASK[0x38] == 0xF0 { FRAME_EXT } else { FRAME_STD };
             if *nb % 8 == 0 && f.len() >= want {
                 let out = std::mem::take(f);
                 self.lock = None;

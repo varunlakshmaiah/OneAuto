@@ -151,13 +151,15 @@ impl Hdlc {
         if bit {
             self.ones += 1;
             if self.ones >= 7 {
-                (self.bits.clear(), self.open = false);
+                self.bits.clear();
+                self.open = false;
                 return None;
             }
             if self.open {
                 self.bits.push(true);
                 if self.bits.len() > MAX_FRAME * 8 {
-                    (self.bits.clear(), self.open = false);
+                    self.bits.clear();
+                self.open = false;
                 }
             }
             return None;
@@ -167,7 +169,7 @@ impl Hdlc {
             6 => {
                 // A flag: what came before it (minus the flag's own leading 0 and six 1s) is a frame.
                 let n = self.bits.len().saturating_sub(7);
-                let frame = (self.open && n % 8 == 0 && n >= 8 * 17).then(|| {
+                let frame = (self.open && n.is_multiple_of(8) && n >= 8 * 17).then(|| {
                     let bytes: Vec<u8> = self.bits[..n].chunks(8).map(|c| c.iter().enumerate().fold(0u8, |a, (i, &b)| a | (u8::from(b) << i))).collect();
                     bytes
                 });
@@ -250,7 +252,10 @@ fn base91(b: &[u8]) -> Option<f64> {
 }
 
 /// The information field's position (the data type decides the layout).
-fn position(info: &[u8], dest: &[u8]) -> Option<(f64, f64, (char, char), Option<f32>, Option<f32>, usize)> {
+/// Latitude, longitude, symbol, course, speed and where the comment starts.
+type Pos = (f64, f64, (char, char), Option<f32>, Option<f32>, usize);
+
+fn position(info: &[u8], dest: &[u8]) -> Option<Pos> {
     let t = *info.first()?;
     match t {
         b'!' | b'=' | b'/' | b'@' => {
