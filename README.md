@@ -206,7 +206,7 @@ Planned work, roughly in order. Nothing here is built yet unless marked; contrib
 (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 **Next**
-- [ ] Download updates to the large media partition instead of the 128 MB data partition (partial in 0.19.0: the staging logic and power-cut tests exist, not wired; the data partition fits today's 52 MB bundle, see ota-design 4a)
+- [ ] Download updates to the large media partition instead of the 128 MB data partition (decided against for now: a read-write window on exFAT is unsafe, see [update-staging](docs/dev/update-staging.md); today's 52 MB bundle fits; revisit with a larger data partition at the next layout change)
 - [ ] ADS-B and AIS decoders in the image, so aircraft and ships appear on the map (the radio modes and map layers exist)
 - [ ] Track Day: 0–100 km/h and quarter-mile timers, stored tracks and a results log (the lap timer exists)
 - [ ] Decode local AAC and opt-in mSBC calls in a restricted process, like Bluetooth music
