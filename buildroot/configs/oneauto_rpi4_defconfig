@@ -92,6 +92,8 @@ BR2_PACKAGE_RTL_433=y
 # 0.15.0: the Map's Aircraft and Vessels layers: readsb (ADS-B, no network) and AIS-catcher (no web or HTTP).
 BR2_PACKAGE_READSB=y
 BR2_PACKAGE_AIS_CATCHER=y
+# 0.19.0: DRM30 for the Radio's DRM mode: Dream's console build, and the faad2 DRM library it loads.
+BR2_PACKAGE_DREAM=y
 # 0.18.0: offline spoken directions: the espeak-ng library (oneauto-speechd loads it) and the data of English, Hindi,
 # Kannada, Tamil and Telugu (package/espeak-ng).
 BR2_PACKAGE_ESPEAK_NG=y

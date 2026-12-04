@@ -66,6 +66,9 @@ target() {
     dbus-send dbus-daemon dbus-uuidgen readsb; do : >"$1/usr/bin/$f"; done
   # 0.15.0: the aircraft and vessel decoders (package/readsb, package/ais-catcher); AIS-catcher is C++.
   echo "libstdc++.so.6" >"$1/usr/bin/AIS-catcher"
+  # 0.19.0: dream (C++) and faad2's command-line decoder, which post-build.sh removes.
+  echo "libstdc++.so.6" >"$1/usr/bin/dream"
+  : >"$1/usr/bin/faad"
   # exfatprogs' tools (package/exfatprogs).
   mkdir -p "$1/usr/sbin"
   for f in mkfs.exfat fsck.exfat tune.exfat exfatlabel dump.exfat exfat2img; do : >"$1/usr/sbin/$f"; done
@@ -896,8 +899,8 @@ for p in car dev; do
     fail "$p: libraries left: $(ls "$tmp/$p/usr/lib")"
   # dbus-daemon and dbus-uuidgen run the system bus (Task 9); dev keeps dbus-send and dbus-monitor for triage.
   # 0.15.0: readsb and AIS-catcher, which oneauto-radio runs, stay (C collation: AIS-catcher sorts first).
-  tools='AIS-catcher dbus-daemon dbus-uuidgen oneauto oneauto-run readsb'
-  [ $p = car ] || tools='AIS-catcher dbus-daemon dbus-monitor dbus-send dbus-uuidgen oneauto oneauto-run readsb'
+  tools='AIS-catcher dbus-daemon dbus-uuidgen dream oneauto oneauto-run readsb'
+  [ $p = car ] || tools='AIS-catcher dbus-daemon dbus-monitor dbus-send dbus-uuidgen dream oneauto oneauto-run readsb'
   [ "$(LC_COLLATE=C; cd "$tmp/$p/usr/bin" && echo *)" = "$tools" ] || fail "$p: tools left: $(LC_COLLATE=C; cd "$tmp/$p/usr/bin" && echo *)"
   [ "$(cd "$tmp/$p/usr/share/fonts/dejavu" && echo *)" = 'DejaVuSans-Bold.ttf DejaVuSans.ttf' ] ||
     fail "$p: fonts left: $(ls "$tmp/$p/usr/share/fonts/dejavu")"

@@ -206,6 +206,20 @@ grep -q -- "-DAPI=OFF -DWEBVIEWER=OFF" buildroot/package/ais-catcher/ais-catcher
 grep -q "DISABLE_INTERACTIVE=yes" buildroot/package/readsb/readsb.mk || fail "readsb is not built without its screen"
 grep -qx 'pub const ADSB: &str = "/usr/bin/readsb";' crates/oneauto-radio/src/arbiter.rs || fail "the radio does not run /usr/bin/readsb"
 grep -qx 'pub const AIS: &str = "/usr/bin/AIS-catcher";' crates/oneauto-radio/src/arbiter.rs || fail "the radio does not run /usr/bin/AIS-catcher"
+# 0.19.0: the DRM decoder: Dream's console build (no Qt: its qmake is not used), pinned and hashed, its status screen on
+# stdout, faad2 (whose DRM library it loads) and fftw as car packages, the program at the path oneauto-radio runs.
+d=buildroot/package/dream
+for f in Config.in dream.mk dream.hash dream-build.sh sources.txt; do [ -f "$d/$f" ] || fail "$d/$f missing"; done
+grep -qxF 'source "$BR2_EXTERNAL_ONEAUTO_PATH/package/dream/Config.in"' buildroot/Config.in || fail "buildroot/Config.in does not source dream"
+has buildroot/configs/oneauto_rpi4_defconfig "BR2_PACKAGE_DREAM=y"
+for p in dream faad2 fftw-double; do grep -qx $p $board/car-packages.txt || fail "car-packages.txt lacks $p"; done
+grep -qx 'DREAM_VERSION = 2.1.1' $d/dream.mk || fail "dream is not pinned"
+grep -qE '^sha256  [0-9a-f]{64}  dream-2\.1\.1-svn808\.tar\.gz$' $d/dream.hash || fail "dream's tarball has no hash"
+grep -qx 'DREAM_LICENSE = GPL-2.0+' $d/dream.mk || fail "dream has no licence"
+grep -q 'TTY_DEVICE "/dev/stdout"' $d/dream.mk || fail "dream's screen does not go to stdout"
+! grep -q 'GUI-QT/[A-Za-z]*\.cpp' <(grep -v 'GUI-QT/main.cpp' $d/sources.txt) || fail "dream's source list has GUI code"
+grep -qx 'pub const DREAM: &str = "/usr/bin/dream";' crates/oneauto-radio/src/drm.rs || fail "the radio does not run /usr/bin/dream"
+grep -q 'usr/bin/faad$' $board/post-build.sh || fail "post-build.sh keeps faad2's command-line decoder"
 # 0.18.0: the speech engine, pinned to a release and hashed, built without the extras (audio output, sonic, mbrola,
 # speech-player, async threads), the library alone on the target, with the legal files hashed for legal-info.
 d=buildroot/package/espeak-ng

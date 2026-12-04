@@ -1,0 +1,20 @@
+config BR2_PACKAGE_DREAM
+	bool "dream"
+	depends on BR2_INSTALL_LIBSTDCPP
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	select BR2_PACKAGE_FFTW
+	select BR2_PACKAGE_FAAD2
+	select BR2_PACKAGE_ZLIB
+	help
+	  The DRM30 (Digital Radio Mondiale) decoder oneauto-radio
+	  runs for the Radio's DRM mode: Dream 2.1.1's console build
+	  with no Qt and no sound-card code. It reads 48 kHz I/Q from
+	  a file and writes the decoded audio to a wave file, and its
+	  status screen to stdout. faad2's DRM library (libfaad_drm,
+	  installed by the faad2 package) decodes the AAC audio; Dream
+	  loads it at run time.
+
+	  https://sourceforge.net/projects/drm/
+
+comment "dream needs a toolchain with C++ and threads"
+	depends on !BR2_INSTALL_LIBSTDCPP || !BR2_TOOLCHAIN_HAS_THREADS

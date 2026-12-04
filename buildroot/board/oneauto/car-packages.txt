@@ -12,6 +12,7 @@
 # Within these, post-build.sh keeps only the pipeline's GStreamer plugins and the libraries something still links (no
 # libstdc++), DejaVu Sans and Sans Bold, and none of glib's, pcre2's or alsa-lib's tools (spec 7.10).
 # 0.18.0 (docs/design/offline-maps.md): espeak-ng, the speech engine oneauto-speechd loads (library and five languages only).
+# 0.19.0 (docs/design/radio-hobby.md): dream, the DRM decoder, with the faad2 DRM library it loads and fftw-double.
 # N-1 (docs/design/network-design.md): wpa_supplicant (WPA2, its internal crypto: no OpenSSL), and ca-certificates for HTTPS.
 ais-catcher
 alsa-lib
@@ -21,10 +22,13 @@ busybox
 ca-certificates
 dbus
 dejavu
+dream
 espeak-ng
 exfatprogs
 expat
+faad2
 ffmpeg
+fftw-double
 fontconfig
 freetype
 gcc-final

@@ -56,6 +56,8 @@ rm -f "$t"/usr/bin/hostapd_cli "$t"/usr/bin/dbus-launch "$t"/usr/bin/dbus-run-se
 # M6 (R146): exfatprogs for mkfs.exfat alone; the Pi never checks, relabels or dumps an exFAT (its mounts are read-only).
 # devices: of librtlsdr's tools only rtl_sdr (f-radio: the radio process reads its raw I/Q; rtl_tcp is a network
 # server); rtl_433 links the library itself.
+# 0.19.0: faad2 installs its command-line decoder; only its libraries (libfaad_drm, which dream loads) are wanted.
+rm -f "$t"/usr/bin/faad
 for f in "$t"/usr/bin/rtl_*; do case ${f##*/} in rtl_433 | rtl_sdr) ;; *) rm -f "$f" ;; esac; done
 rm -f "$t"/usr/sbin/fsck.exfat "$t"/usr/sbin/tune.exfat "$t"/usr/sbin/exfatlabel "$t"/usr/sbin/dump.exfat "$t"/usr/sbin/exfat2img
 # The radio firmware of the Pi 4 B only, its CYW43455's (about 2 MB of other boards' goes). brcmfmac and btbcm ask for
