@@ -41,7 +41,7 @@ const PTY: [&str; 32] = [
 impl Page {
     /// The station tuned, or the last one.
     pub fn tuned(&self) -> Mode {
-        self.source.unwrap_or(self.settings.last)
+        self.source.filter(|m| !crate::radio::is_hobby(*m)).unwrap_or(self.settings.last)
     }
 
     fn band(&self) -> Plan {
@@ -167,7 +167,7 @@ impl Page {
 
     /// Radio › Tools' controls.
     pub fn tools_controls(&self) -> Vec<ButtonId> {
-        vec![ButtonId::Back, ButtonId::SpecDown, ButtonId::SpecUp, ButtonId::SpecTune, ButtonId::RadioCal, ButtonId::RadioCalSave]
+        vec![ButtonId::Back, ButtonId::SpecDown, ButtonId::SpecUp, ButtonId::SpecTune, ButtonId::RadioCal, ButtonId::RadioCalSave, ButtonId::RadioHobby]
     }
 
     /// The strongest signal in the latest spectrum row, on its band's raster (FM or AM), if it is in one.
@@ -188,6 +188,16 @@ impl Page {
 
     /// What the bottom bar and Home's card show while the radio is the source: the station, its text, the band line.
     pub fn now(&self) -> (String, String, String) {
+        // A hobby mode (the Hobby page's): its name and frequency, and what it heard.
+        if let Some(m) = self.source.filter(|m| crate::radio::is_hobby(*m)) {
+            let (f, unit) = freq_text(m);
+            let (name, text) = match m {
+                Mode::Aprs { .. } => ("APRS", format!("{} stations heard", self.view.aprs.len())),
+                Mode::Sonde { .. } => ("Radiosondes", format!("{} heard", self.view.sondes.len())),
+                _ => ("DRM", self.view.drm.as_ref().map_or(String::new(), |d| d.label.clone())),
+            };
+            return (name.to_string(), text, format!("{name} {f} {unit}"));
+        }
         let m = self.tuned();
         let (f, unit) = freq_text(m);
         let here = self.view.hz == m.hz().unwrap_or(0);

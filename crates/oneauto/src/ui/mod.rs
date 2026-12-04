@@ -72,6 +72,8 @@ pub mod camera;
 pub mod screen;
 // f-radio: the Radio page.
 pub mod radio;
+// f-radio hobby modes: APRS, radiosondes, satellite passes, DRM.
+pub mod hobby;
 pub mod vehicle;
 
 use app::{AppTile, ButtonId, DspChoice, DspCol, DspSlider, HomeCard, Icons, KeyCap, Live, MediaRow, MediaTile, RecentRow, SettingRow, StatusSlot, Theme};
@@ -233,6 +235,8 @@ pub enum UiAction {
     OpenRadio,
     OpenRadioTools(u32),
     OpenEmergency,
+    /// f-radio hobby modes: Radio tools' Hobby page.
+    OpenHobby,
     Radio(crate::radio::RadioCmd),
 }
 
@@ -437,6 +441,9 @@ enum Tap {
 struct View {
     /// f-radio: the Radio page, and what it shows of the radio.
     radio: radio::Page,
+    /// f-radio hobby modes: the Hobby page, and when it was last redrawn (its ages and sky plot move with the time).
+    hobby: hobby::Page,
+    hobby_at: Option<Instant>,
     settings: Settings,
     bench: bool,
     /// The display's 60 Hz sizes, as "WIDTHxHEIGHT".
@@ -711,6 +718,7 @@ pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
         ("Hotspot", &[ButtonId::Hotspot]),
         ("Mesh radio", &[ButtonId::MeshShare, ButtonId::Messages]),
         ("Offline maps", &[ButtonId::MapsPage, ButtonId::SpeedAlert]),
+        ("Hobby radio", &[ButtonId::AprsRegion, ButtonId::SondeFreq, ButtonId::TleFile, ButtonId::DrmSwitch]),
     ]),
     (ButtonId::CatVehicle, "Vehicle", &[
         ("Devices and sensors", &[ButtonId::Devices, ButtonId::DriveSensors]),
@@ -777,12 +785,12 @@ pub enum Ctl {
 /// for the grace period, a sheet for a longer list, the theme's pickers; else a link to its page or an action.
 pub fn kind(b: ButtonId) -> Ctl {
     match b {
-        ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile | ButtonId::HdmiOff | ButtonId::CallCleanup | ButtonId::SpeechVoice | ButtonId::SpeedAlert => Ctl::Switch,
+        ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile | ButtonId::HdmiOff | ButtonId::CallCleanup | ButtonId::SpeechVoice | ButtonId::SpeedAlert | ButtonId::DrmSwitch => Ctl::Switch,
         ButtonId::Night | ButtonId::AfterUnplug | ButtonId::Shutdown | ButtonId::MeshShare | ButtonId::UnitPreset | ButtonId::Performance => Ctl::Segmented,
         b if unit_field(b).is_some() => Ctl::Sheet,
         ButtonId::Volume | ButtonId::VolStart | ButtonId::VolMax | ButtonId::BrightDay | ButtonId::BrightNight | ButtonId::Loudness | ButtonId::SpeechVolume | ButtonId::AlertCoolant | ButtonId::AlertBattery | ButtonId::AlertTyre => Ctl::Slider,
         ButtonId::Grace => Ctl::Chips,
-        ButtonId::DisplayMode | ButtonId::Tier | ButtonId::Dpi | ButtonId::AaLayout | ButtonId::TimeZone | ButtonId::OutCard | ButtonId::MicCard | ButtonId::Pinned | ButtonId::Backlight | ButtonId::PowerButton | ButtonId::Hotspot | ButtonId::Country => Ctl::Sheet,
+        ButtonId::DisplayMode | ButtonId::Tier | ButtonId::Dpi | ButtonId::AaLayout | ButtonId::TimeZone | ButtonId::OutCard | ButtonId::MicCard | ButtonId::Pinned | ButtonId::Backlight | ButtonId::PowerButton | ButtonId::Hotspot | ButtonId::Country | ButtonId::AprsRegion | ButtonId::SondeFreq | ButtonId::TleFile => Ctl::Sheet,
         ButtonId::Theme => Ctl::Cores,
         ButtonId::Scheme => Ctl::Schemes,
         ButtonId::Restart | ButtonId::PowerOff => Ctl::Danger,
@@ -886,6 +894,7 @@ fn choices(v: &View, b: ButtonId) -> Option<(Vec<(String, String)>, Option<usize
         }
         ButtonId::Hotspot => of(&crate::settings::HOTSPOT_PASSWORD, &s.hotspot_password, &named(&[("forget", "New after Forget", "Paired phones get the new one by themselves"), ("start", "New at every start", "A forgotten phone can never join again")])),
         ButtonId::Country => of(&COUNTRIES, &s.wifi_country, &plain),
+        ButtonId::AprsRegion | ButtonId::SondeFreq | ButtonId::TleFile => return hobby::setting_choices(b, s, &v.hobby.files),
         ButtonId::Night => of(&crate::settings::NIGHT_MODES, &s.night_mode, &named(&[("auto", "Auto", "follows the lights"), ("day", "Day", "always light"), ("night", "Night", "always dark")])),
         ButtonId::AfterUnplug => of(&crate::settings::AFTER_UNPLUG, &s.after_unplug, &named(&[("wait", "Wait for Connect", ""), ("reconnect", "Reconnect wirelessly", "")])),
         ButtonId::Shutdown => of(&SHUTDOWNS, &s.shutdown, &named(&[("poweroff", "Power off", ""), ("stay", "Stay on, dimmed", "")])),
@@ -948,6 +957,7 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
         ButtonId::Theme => SettingChange::Core(next(&crate::settings::CORES, &s.core)),
         ButtonId::Scheme => SettingChange::Scheme(next(&crate::settings::SCHEMES, &s.scheme)),
         ButtonId::MeshShare => SettingChange::MeshShare(next(&crate::settings::MESH_SHARE, &s.mesh_share)),
+        ButtonId::AprsRegion | ButtonId::SondeFreq | ButtonId::TleFile | ButtonId::DrmSwitch => return hobby::setting_step(b, s, &v.hobby.files, by),
         ButtonId::Performance => SettingChange::Performance(next(&crate::performance::MODES, &s.performance)),
         ButtonId::UnitPreset => SettingChange::UnitPreset(next(&crate::units::PRESET_KEYS, &s.units.preset)),
         b if let Some(i) = unit_field(b) => SettingChange::Unit(crate::units::FIELDS[i].0, next(crate::units::FIELDS[i].1, s.units().keys()[i])),
@@ -1077,6 +1087,10 @@ fn setting_row(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::Camera => link("Reverse camera", "its picture now; set it up under Devices"),
         ButtonId::MeshShare => row(format!("Share my position: {}", s.mesh_share), "with the mesh radio's other units", false),
         ButtonId::Messages => link("Messages", "the off-grid mesh messenger"),
+        ButtonId::AprsRegion | ButtonId::SondeFreq | ButtonId::TleFile | ButtonId::DrmSwitch => {
+            let (text, note) = hobby::setting_text(id, s);
+            row(text, &note, false)
+        }
         ButtonId::MapsPage => link("Maps", "installed map packs, check their files"),
         ButtonId::SoftwareUpdate => link("Software update", v.update_notice.as_deref().unwrap_or("check for and install a new version")),
         ButtonId::SupportBundle => link("Save a support bundle", "logs and versions to the card, for a bug report"),
@@ -1499,6 +1513,9 @@ fn sync_view(app: &app::App, v: &View) {
     }
     if v.screen == Screen::Emergency {
         radio::sync_emergency(app, &v.radio);
+    }
+    if v.screen == Screen::Hobby {
+        hobby::sync(app, &v.hobby, &hobby::In { settings: &v.settings, view: &v.radio.view, source: v.radio.source, last: v.radio.settings.last, now: Instant::now() });
     }
     // drive: a view switch shows at once; its values follow with the next set_drive.
     let dd = app.global::<app::DriveData>();
@@ -1944,6 +1961,11 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
         // the phone's music is a source (O-10: never the projection by itself).
         ButtonId::Media | ButtonId::NowPlaying if v.radio.source.is_some() => Some(UiAction::OpenRadio),
         ButtonId::OpenEmergency => Some(UiAction::OpenEmergency),
+        ButtonId::RadioHobby => Some(UiAction::OpenHobby),
+        b if v.screen == Screen::Hobby && hobby_button(b) => {
+            let i = hobby::In { settings: &v.settings, view: &v.radio.view, source: v.radio.source, last: v.radio.settings.last, now: Instant::now() };
+            v.hobby.press(b, &i)
+        }
         b if v.screen == Screen::Emergency && (radio_button(b) || matches!(b, ButtonId::EmerScan | ButtonId::EmerSquelch | ButtonId::EmerPrev | ButtonId::EmerNext | ButtonId::EmerSave | ButtonId::EmerAgree | ButtonId::EmerCancel)) => v.radio.emergency_press(b),
         b if radio_button(b) => v.radio.press(b),
         ButtonId::Media if media_target(v) == 1 => Some(UiAction::OpenNowPlaying),
@@ -2081,6 +2103,7 @@ fn back(v: &View) -> UiAction {
         (Screen::TouchCal, _) => UiAction::OpenDevices,
         (Screen::Radio, _) => UiAction::OpenMedia,
         (Screen::RadioTools, _) => UiAction::OpenRadio,
+        (Screen::Hobby, _) => UiAction::OpenRadioTools(v.radio.tuned().hz().unwrap_or(98_300_000)),
         (Screen::Emergency, _) => UiAction::OpenApps,
         (Screen::NavSearch | Screen::NavStops, _) => UiAction::OpenMap,
         _ => UiAction::Home,
@@ -2217,6 +2240,11 @@ fn tiled(v: &View) -> bool {
 /// A count as a tile says it: "1 song", "412 songs".
 fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// f-radio hobby modes: the Hobby page's own buttons.
+fn hobby_button(b: ButtonId) -> bool {
+    hobby::TABS.iter().any(|t| t.0 == b) || matches!(b, ButtonId::HobbyListen | ButtonId::HobbyDown | ButtonId::HobbyUp)
 }
 
 /// f-radio: the Radio page's own buttons.
@@ -2421,6 +2449,7 @@ fn controls(v: &View, phone: bool) -> Vec<ButtonId> {
         Screen::Radio => v.radio.controls(),
         Screen::RadioTools => v.radio.tools_controls(),
         Screen::Emergency => v.radio.emergency_controls(),
+        Screen::Hobby => v.hobby.controls(),
         // N-1: a panel's buttons alone; else Back, the switch, the country, and Restart when the switch needs it.
         Screen::Network => match &v.net_panel {
             Some(network::Panel::Saved(ssid)) => [network::can_connect(&v.net, ssid).then_some(ButtonId::NetConnect), Some(ButtonId::NetForget), Some(ButtonId::NetCancel)].into_iter().flatten().collect(),
@@ -2570,6 +2599,7 @@ fn line_rows(v: &View, app: &app::App) -> usize {
         Screen::Network => network::rows(&v.net).len(),
         Screen::Radio => v.radio.rows().len(),
         Screen::Emergency => v.radio.emergency_rows().len(),
+        Screen::Hobby => v.hobby.rows(&hobby::In { settings: &v.settings, view: &v.radio.view, source: v.radio.source, last: v.radio.settings.last, now: Instant::now() }).len(),
         _ => 0,
     }
 }
@@ -2911,6 +2941,7 @@ impl Ui {
     /// The clock, from the seconds since 1970, in the `time_zone` setting's zone: redrawn when the minute (or the
     /// units' 12 or 24 hours, or the zone) changes.
     pub fn tick(&mut self, epoch_secs: i64) {
+        self.hobby_tick();
         let mut v = self.view.borrow_mut();
         let units = v.settings.units();
         let minute = (epoch_secs.div_euclid(60), units);
@@ -3451,6 +3482,15 @@ impl Ui {
         if changed && s == Screen::Home {
             self.scan_offline_maps();
         }
+        // f-radio hobby modes: the element files and the clock read again at each visit (and for Settings' file list).
+        if changed && matches!(s, Screen::Hobby | Screen::Settings) {
+            let mut v = self.view.borrow_mut();
+            v.hobby.scan();
+            if s == Screen::Hobby {
+                v.hobby.clock = hobby::clock_set(std::path::Path::new(crate::clock::SOURCE_PATH));
+                (v.hobby.picked, v.hobby_at) = (None, None);
+            }
+        }
         if changed && s == Screen::NavStops {
             self.view.borrow_mut().nav_seen = None;
             self.nav_sync();
@@ -3589,6 +3629,9 @@ impl Ui {
         if screen == Screen::Emergency {
             radio::sync_emergency(&self.app, &self.view.borrow().radio);
         }
+        if screen == Screen::Hobby {
+            self.sync_hobby();
+        }
         if media {
             self.show_rows();
         }
@@ -3601,6 +3644,42 @@ impl Ui {
             self.view.borrow_mut().media = MediaView::default();
             self.set_media(&m);
         }
+    }
+
+    /// f-radio hobby modes: the Hobby page drawn from what the radio last said.
+    fn sync_hobby(&self) {
+        let v = self.view.borrow();
+        hobby::sync(&self.app, &v.hobby, &hobby::In { settings: &v.settings, view: &v.radio.view, source: v.radio.source, last: v.radio.settings.last, now: Instant::now() });
+    }
+
+    /// f-radio hobby modes, each loop: an APRS or sonde mode tuned stays on the frequency the setting names (the setting
+    /// changed under it); on the Hobby page the clock, the predictor's work and the redraw (ages, the sky plot) every
+    /// `REDRAW` (half a second while the predictor runs).
+    fn hobby_tick(&mut self) {
+        use oneauto_radio::arbiter::Mode;
+        let now = Instant::now();
+        let mut g = self.view.borrow_mut();
+        let v = &mut *g;
+        let want = match v.radio.source {
+            Some(Mode::Aprs { hz }) if hz != v.settings.aprs_hz => Some(Mode::Aprs { hz: v.settings.aprs_hz }),
+            Some(Mode::Sonde { hz }) if hz != v.settings.sonde_hz => Some(Mode::Sonde { hz: v.settings.sonde_hz }),
+            _ => None,
+        };
+        if want.is_none() {
+            v.hobby.asked = None;
+        }
+        if let Some(m) = want.filter(|m| v.hobby.asked != Some(*m)) {
+            v.hobby.asked = Some(m);
+            self.actions.borrow_mut().push(UiAction::Radio(crate::radio::RadioCmd::Tune(m)));
+        }
+        if v.screen != Screen::Hobby || v.hobby_at.is_some_and(|t| now.duration_since(t) < if v.hobby.busy() { Duration::from_millis(500) } else { hobby::REDRAW }) {
+            return;
+        }
+        v.hobby_at = Some(now);
+        v.hobby.clock = hobby::clock_set(std::path::Path::new(crate::clock::SOURCE_PATH));
+        v.hobby.work(&hobby::In { settings: &v.settings, view: &v.radio.view, source: v.radio.source, last: v.radio.settings.last, now });
+        drop(g);
+        self.sync_hobby();
     }
 
     /// f-radio: a call rings, is dialled or runs (a gap for the radio, §5).
@@ -4433,6 +4512,14 @@ impl Ui {
             let a = self.view.borrow_mut().radio.emergency_tap(i);
             self.actions.borrow_mut().extend(a);
             return radio::sync_emergency(&self.app, &self.view.borrow().radio);
+        }
+        if screen == Screen::Hobby {
+            let a = {
+                let v = &mut *self.view.borrow_mut();
+                v.hobby.tap(i, &hobby::In { settings: &v.settings, view: &v.radio.view, source: v.radio.source, last: v.radio.settings.last, now: Instant::now() })
+            };
+            self.actions.borrow_mut().extend(a);
+            return self.sync_hobby();
         }
         // w1-calls: the Recents tab's rows dial.
         if screen == Screen::Phone && self.view.borrow().phone_tab == 2 {

@@ -213,9 +213,41 @@ impl Desired {
     }
 }
 
+/// An APRS station heard: what its last packet said, when, and how many were heard.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AprsHeard {
+    pub st: oneauto_radio::aprs::Station,
+    pub at: std::time::Instant,
+    pub count: u32,
+}
+
+/// A radiosonde heard: its last report, the frequency and signal then, and when.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SondeHeard {
+    pub fix: oneauto_radio::sonde::Fix,
+    pub hz: u32,
+    pub snr: f32,
+    pub at: std::time::Instant,
+}
+
+/// The hobby lists keep this many: the oldest go first.
+pub const APRS_KEPT: usize = 100;
+pub const SONDES_KEPT: usize = 20;
+
+/// A hobby mode (APRS, radiosonde, DRM): the Hobby page's, not the Radio page's.
+pub fn is_hobby(m: Mode) -> bool {
+    matches!(m, Mode::Aprs { .. } | Mode::Sonde { .. } | Mode::Drm { .. })
+}
+
 /// What the radio says, for the radio pages.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RadioView {
+    /// The hobby modes' (ui/hobby.rs): APRS stations and radiosondes heard (the latest first), the decoder's frames
+    /// heard and decoded, and DRM's status screen.
+    pub aprs: Vec<AprsHeard>,
+    pub sondes: Vec<SondeHeard>,
+    pub frames: (u32, u32),
+    pub drm: Option<oneauto_radio::drm::Status>,
     /// The link: connected, the simulator, or why there is no radio.
     pub link: String,
     /// The arbiter's state (`@radio`): switching, active, off, absent; and its sentence.
@@ -273,6 +305,9 @@ impl RadioView {
                     // Another station: what RDS said was the last one's.
                     (self.pi, self.ps, self.rt, self.pty, self.stereo, self.level, self.snr) = (None, String::new(), String::new(), None, 0, 0.0, 0.0);
                 }
+                if *name != self.mode {
+                    (self.frames, self.drm) = ((0, 0), None);
+                }
                 (self.mode, self.hz, self.note) = (name.clone(), *hz, note.clone());
             }
             Event::Signal { hz, level, snr, stereo } if *hz == self.hz => (self.level, self.snr, self.stereo, self.open) = (*level, *snr, *stereo, *stereo > 50),
@@ -290,6 +325,19 @@ impl RadioView {
                 }
             }
             Event::Scanned(_) => (self.scanning, self.seeking) = (false, false),
+            Event::Station(st) => {
+                let now = std::time::Instant::now();
+                let count = self.aprs.iter().position(|a| a.st.call == st.call).map_or(0, |i| self.aprs.remove(i).count);
+                self.aprs.insert(0, AprsHeard { st: st.clone(), at: now, count: count + 1 });
+                self.aprs.truncate(APRS_KEPT);
+            }
+            Event::Sonde(fix) => {
+                self.sondes.retain(|s| s.fix.serial != fix.serial);
+                self.sondes.insert(0, SondeHeard { fix: fix.clone(), hz: self.hz, snr: self.snr, at: std::time::Instant::now() });
+                self.sondes.truncate(SONDES_KEPT);
+            }
+            Event::Frames { heard, ok } => self.frames = (*heard, *ok),
+            Event::Drm(st) => self.drm = Some(st.clone()),
             Event::Spectrum { hz, bins, .. } => {
                 if *hz != self.spec_hz {
                     self.spectrum.clear();
@@ -741,7 +789,7 @@ impl Radio {
         let plan = Plan::of(cur);
         let tune = |m: Mode| {
             // The broadcast station last tuned is the Radio page's; the Emergency page's channels are not.
-            if !matches!(m, Mode::General { .. }) {
+            if !matches!(m, Mode::General { .. }) && !is_hobby(m) {
                 let mut s = self.settings();
                 s.last = m;
                 self.set_settings(s);
@@ -1216,10 +1264,31 @@ pub fn map_target(t: oneauto_radio::targets::Target, age: Duration, now: std::ti
     }
 }
 
-/// The radio's target cache is the Map page's aircraft and vessel layers (given to it once, `Ui::add_map_layer`).
+/// The APRS stations and radiosondes heard (the Hobby page's lists) as Map page targets: km/h, metres, the heading.
+pub fn hobby_targets(v: &RadioView) -> Vec<oneauto_maps::layers::Target> {
+    use oneauto_maps::layers::{Kind as K, Target};
+    let stations = v.aprs.iter().map(|a| Target {
+        id: a.st.call.clone(),
+        kind: K::Station,
+        lat: a.st.lat,
+        lon: a.st.lon,
+        heading: a.st.course.map(f64::from),
+        speed_kph: a.st.speed_kt.map(|k| f64::from(k) * 1.852),
+        alt_m: None,
+        name: a.st.call.clone(),
+        seen: a.at,
+    });
+    let sondes = v.sondes.iter().map(|s| Target { id: s.fix.serial.clone(), kind: K::Sonde, lat: s.fix.lat, lon: s.fix.lon, heading: None, speed_kph: None, alt_m: Some(s.fix.alt_m), name: s.fix.serial.clone(), seen: s.at });
+    stations.chain(sondes).collect()
+}
+
+/// The radio's target cache is the Map page's aircraft and vessel layers (given to it once, `Ui::add_map_layer`), and
+/// what the hobby modes heard its APRS and radiosonde layers.
 impl oneauto_maps::layers::Layer for Radio {
     fn targets(&mut self, now: std::time::Instant) -> Vec<oneauto_maps::layers::Target> {
-        Radio::targets(self).into_iter().map(|(t, age)| map_target(t, age, now)).collect()
+        let mut all: Vec<_> = Radio::targets(self).into_iter().map(|(t, age)| map_target(t, age, now)).collect();
+        all.extend(hobby_targets(&self.0.view.lock().unwrap_or_else(PoisonError::into_inner)));
+        all
     }
 }
 

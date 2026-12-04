@@ -38,6 +38,17 @@ pub struct Status {
     pub mode: String,
     pub label: String,
     pub text: String,
+    /// The service line's last columns (the audio coding, as Dream prints it): "Audio 18.20 kbps".
+    pub codec: String,
+}
+
+impl Status {
+    /// Dream reports an audio coding it cannot decode (xHE-AAC / USAC, or its own "unsupported"). Dream 2.1.1 decodes
+    /// AAC-LC and the older codings only; the screen's wording for it is not verified against a real signal.
+    pub fn unsupported(&self) -> bool {
+        let c = self.codec.to_ascii_lowercase();
+        ["xhe", "usac", "unsupported", "not supported", "no decoder"].iter().any(|w| c.contains(w))
+    }
 }
 
 /// The text with its ANSI escape sequences taken out.
@@ -91,6 +102,7 @@ pub fn parse_screen(raw: &str) -> Option<Status> {
             if is_service {
                 if st.label.is_empty() || f[0].trim_start().starts_with('>') {
                     st.label = safe(f[2], 16);
+                    st.codec = safe(&f[3..].join(" "), 24);
                 }
             } else if !l.trim().is_empty() {
                 msg.push(l.trim().to_string());
@@ -105,7 +117,7 @@ pub fn parse_screen(raw: &str) -> Option<Status> {
 /// spaces `_`, "-" for none.
 pub fn encode(s: &Status) -> String {
     let w = |v: &str| if v.is_empty() { "-".to_string() } else { v.replace(' ', "_") };
-    format!("drm {} {}{}{} {} {} {}", s.snr.map_or("-".into(), |v| format!("{v:.1}")), u8::from(s.fac), u8::from(s.sdc), u8::from(s.msc), w(&s.mode), w(&s.label), w(&s.text))
+    format!("drm {} {}{}{} {} {} {} {}", s.snr.map_or("-".into(), |v| format!("{v:.1}")), u8::from(s.fac), u8::from(s.sdc), u8::from(s.msc), w(&s.mode), w(&s.label), w(&s.text), w(&s.codec))
 }
 
 pub fn decode(l: &str) -> Option<Status> {
@@ -122,9 +134,9 @@ pub fn decode(l: &str) -> Option<Status> {
         let s = s?;
         (s.len() <= max * 3).then(|| if s == "-" { String::new() } else { safe(&s.replace('_', " "), max) })
     };
-    let (mode, label, text) = (w(p.next(), 16)?, w(p.next(), 16)?, w(p.next(), crate::proto::TEXT_MAX)?);
+    let (mode, label, text, codec) = (w(p.next(), 16)?, w(p.next(), 16)?, w(p.next(), crate::proto::TEXT_MAX)?, w(p.next(), 24)?);
     let b = flags.as_bytes();
-    p.next().is_none().then_some(Status { snr, fac: b[0] == b'1', sdc: b[1] == b'1', msc: b[2] == b'1', mode, label, text })
+    p.next().is_none().then_some(Status { snr, fac: b[0] == b'1', sdc: b[1] == b'1', msc: b[2] == b'1', mode, label, text, codec })
 }
 
 /// 240 kS/s 8-bit I/Q at `offset` Hz from the centre to 48 kS/s stereo S16LE (I, Q) at 0 Hz IF, on a channel.
@@ -284,12 +296,15 @@ mod tests {
         let s = parse_screen(raw).unwrap();
         assert_eq!((s.snr, s.fac, s.sdc, s.msc), (Some(17.4), true, true, true));
         assert_eq!((s.mode.as_str(), s.label.as_str(), s.text.as_str()), ("B / 10 kHz", "AIR Delhi", "News at nine"));
+        assert_eq!((s.codec.as_str(), s.unsupported()), ("EEP Audio 18.20 kbps", false));
         assert_eq!(decode(&encode(&s)), Some(s));
+        let xhe = parse_screen(&raw.replace("Audio 18.20 kbps", "Audio xHE-AAC 24 kbps")).unwrap();
+        assert!(xhe.unsupported() && decode(&encode(&xhe)).is_some_and(|d| d.unsupported()));
         // Hostile text: control characters and a huge label are made safe and short.
         let evil = raw.replace("AIR Delhi", &format!("\u{7}{}", "Z".repeat(200)));
         let s = parse_screen(&evil).unwrap();
         assert!(s.label.len() <= 16 && !s.label.contains('\u{7}'));
-        for bad in ["drm", "drm 1 2 3", "drm x 111 - - -", "drm 1.0 11 - - -", "drm 1.0 111 - - - extra", "drm 999 111 - - -"] {
+        for bad in ["drm", "drm 1 2 3", "drm x 111 - - - -", "drm 1.0 11 - - - -", "drm 1.0 111 - - -", "drm 1.0 111 - - - - extra", "drm 999 111 - - - -"] {
             assert_eq!(decode(bad), None, "{bad}");
         }
     }

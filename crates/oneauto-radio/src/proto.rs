@@ -376,7 +376,7 @@ mod tests {
             Event::Station(crate::aprs::Station { call: "VU2ABC-9".into(), lat: 13.0827, lon: 80.2707, symbol: ('/', '>'), course: Some(90.0), speed_kt: None, comment: "Test 73".into() }),
             Event::Sonde(crate::sonde::Fix { serial: "T1234567".into(), frame: 7, lat: 13.0827, lon: 80.2707, alt_m: 12345.0, climb: -4.5, sats: 9 }),
             Event::Frames { heard: 5, ok: 3 },
-            Event::Drm(crate::drm::Status { snr: Some(17.4), fac: true, sdc: true, msc: false, mode: "B / 10 kHz".into(), label: "AIR Delhi".into(), text: "News at nine".into() }),
+            Event::Drm(crate::drm::Status { snr: Some(17.4), fac: true, sdc: true, msc: false, mode: "B / 10 kHz".into(), label: "AIR Delhi".into(), text: "News at nine".into(), codec: "EEP Audio 18.2 kbps".into() }),
             Event::Target(crate::targets::Target { kind: crate::targets::Kind::Vessel, id: "419000123".into(), name: "SAGAR DEEP".into(), lat: 9.96667, lon: 76.24167, alt_ft: None, speed_kt: Some(12.3), course: Some(87.5) }),
         ] {
             assert_eq!(Event::decode(&e.encode()), Some(e.clone()), "{}", e.encode());
