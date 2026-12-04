@@ -1803,7 +1803,7 @@ fn distinct(hits: impl IntoIterator<Item = UiAction>) -> Vec<UiAction> {
 /// its columns (four at 800×480, five from 1280 px), Home's bottom row and the rail's pinned slot.
 #[test]
 fn the_registry_feeds_apps_home_and_the_pinned_slot() {
-    let all = [UiAction::OpenConnect, UiAction::OpenMedia, UiAction::OpenPhone, UiAction::OpenVehicle, UiAction::OpenDrive, UiAction::OpenMap, UiAction::OpenCamera, UiAction::OpenMessages, UiAction::OpenEmergency, UiAction::OpenSettings, UiAction::OpenDiagnostics];
+    let all = [UiAction::OpenConnect, UiAction::OpenMedia, UiAction::OpenPhone, UiAction::OpenVehicle, UiAction::OpenDrive, UiAction::OpenMap, UiAction::OpenCamera, UiAction::OpenDashcam, UiAction::OpenMessages, UiAction::OpenEmergency, UiAction::OpenSettings, UiAction::OpenDiagnostics];
     for (w, h, cols) in [(800u32, 480u32, 4), (1280, 720, 5), (1920, 1080, 5)] {
         let mut ui = shell(w, h);
         ui.set_screen(Screen::Apps);
@@ -3591,14 +3591,14 @@ fn dashcam_page_buttons_and_the_delete_question() {
         assert!(after.contains(&b.to_string()), "{b} once a clip is chosen: {after:?}");
     }
     // Protect: the newest clip is the first row, unprotected: it asks to protect.
-    (0..2).for_each(|_| k(&mut ui, UiKey::Next));
+    (0..2).for_each(|_| k(&mut ui, UiKey::Prev));
     k(&mut ui, UiKey::Enter);
     assert_eq!(ui.take_actions(), [UiAction::Dashcam(DashCmd::Protect("20261203-100600".into(), true))]);
     // Delete asks first; Back keeps it.
     k(&mut ui, UiKey::Next);
     k(&mut ui, UiKey::Enter);
     assert_eq!(ui.take_actions(), []);
-    assert_eq!(names(&mut ui), ["DashDelYes", "DashDelNo"], "the question's two answers");
+    assert_eq!(names(&mut ui)[..2], ["DashDelYes", "DashDelNo"], "the question first, then the rail");
     k(&mut ui, UiKey::Back);
     assert!(names(&mut ui).contains(&"DashDelete".to_string()), "kept");
     assert_eq!(ui.take_actions(), []);
