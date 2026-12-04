@@ -211,7 +211,7 @@ mod tests {
         assert!(m.has_sel && m.sel_protected);
         let twelve = Units { h24: false, ..u24() };
         assert_eq!(model(Some(&v), None, false, &|_| 19_800, twelve).rows[1].name, "Thu 3 Dec · 3:35 PM");
-        assert_eq!(model(Some(&v), Some("gone"), false, &|_| 0, u24()).has_sel, false, "a deleted clip is not selected");
+        assert!(!model(Some(&v), Some("gone"), false, &|_| 0, u24()).has_sel, "a deleted clip is not selected");
     }
 
     /// Delete asks first, naming the clip; a protected one says so.

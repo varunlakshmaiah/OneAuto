@@ -71,4 +71,7 @@ machine has not dimmed (ignition on). When the ignition goes off, `Recorder::sto
 to finish its file, on the display thread, at the start of the grace period, long before power is cut. An unplugged drive aborts
 the pipeline off the display thread and retries every 10 s.
 
-Not done: the Dashcam page, the settings rows and the status-bar indicator (settings, runtime and status exist; see the README).
+UI (`ui/dashcam.rs`, `ui/dashcam.slint`): the page, the settings rows (Vehicle > Cameras, Dashcam recording), the status-bar dot and
+the incident strip. Clips are played as files of the media source `dashcam` (the mount's name). Not done: a status-bar tap
+opening the page (the bar has no targets); clip lengths are estimated from size, not read from the sidecar; the stop's EOS wait
+runs on a worker thread (a quick ignition on again waits for it, at most 3 s).

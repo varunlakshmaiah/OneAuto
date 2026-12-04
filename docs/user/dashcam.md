@@ -1,7 +1,19 @@
 # Dashcam and CSI camera
 
-Software complete, simulated, untested on hardware. The Dashcam page and settings rows are not built yet: until then the
-settings are edited in the settings file.
+Software complete, simulated, untested on hardware.
+
+## On screen
+
+- **Apps › Dashcam:** the state in words (Recording, The dashcam is off, Storage needed, The drive is full, Not recording with
+  the reason), free space and about how many hours the drive keeps, and the clips, newest first, in your time zone. Tap a clip,
+  then **Play** (the player; Back returns here), **Protect** or **Unprotect**, or **Delete** (it asks first). **Save incident
+  now** (while recording) protects this clip and the one before it, as an impact does. Clip lengths are estimates.
+- A red dot and REC in the status bar while recording; a strip "Incident saved" for a few seconds after one.
+- **Settings › Vehicle › Cameras** and **Dashcam recording:** record with the ignition, camera (Automatic, CSI, a USB camera),
+  clip length (30 s to 5 min), storage cap, incident sensitivity (1.0 to 8.0 G), sound. **Devices › Dashcam** shows whether a
+  camera and the drive are found. The microphone is the card chosen under Settings › Sound › Microphone.
+- Screenshots: `images/800x480/<core>/` of the screens export (Dashcam: off, storage needed, recording, a clip chosen, delete
+  question, incident strip, drive full).
 
 ## What to buy and plug in
 
