@@ -239,6 +239,17 @@ export component App inherits Window {
     in property <string> camera-note;
     in property <bool> video-controls;
     in property <string> video-cue;
+    // A styled cue (an ASS file's): colour, weight, slant, size (1 = the normal line), font, numpad alignment, anchor as
+    // fractions of the picture (-1: by alignment) and fade opacity.
+    in property <color> video-cue-color: white;
+    in property <bool> video-cue-bold;
+    in property <bool> video-cue-italic;
+    in property <int> video-cue-align: 2;
+    in property <float> video-cue-x: -1;
+    in property <float> video-cue-y: -1;
+    in property <float> video-cue-size: 1;
+    in property <string> video-cue-family;
+    in property <float> video-cue-opacity: 1;
     in property <bool> video-heavy;
     in property <bool> video-start-over;
     in property <string> video-audio;
@@ -894,6 +905,15 @@ export component App inherits Window {
         height: root.height;
         controls: root.video-controls;
         cue: root.video-cue;
+        cue-color: root.video-cue-color;
+        cue-bold: root.video-cue-bold;
+        cue-italic: root.video-cue-italic;
+        cue-align: root.video-cue-align;
+        cue-x: root.video-cue-x;
+        cue-y: root.video-cue-y;
+        cue-size: root.video-cue-size;
+        cue-family: root.video-cue-family;
+        cue-opacity: root.video-cue-opacity;
         heavy: root.video-heavy;
         start-over: root.video-start-over;
         phone: root.phone-connected;

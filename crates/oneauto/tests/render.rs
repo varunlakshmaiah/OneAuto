@@ -633,6 +633,9 @@ fn render_screens_to_png() {
                 ("queue-end", Screen::Queue, &last, None),
                 ("browse-keys", Screen::Browse, &no_art, Some(&folder)),
                 ("video-subtitle", Screen::Video, &film, None),
+                ("video-subtitle-ass-top", Screen::Video, &film, None),
+                ("video-subtitle-ass-pos", Screen::Video, &film, None),
+                ("video-subtitle-ass-right", Screen::Video, &film, None),
                 ("video-controls", Screen::Video, &film, None),
                 ("video-drag", Screen::Video, &film, None),
             ] {
@@ -667,6 +670,21 @@ fn render_screens_to_png() {
                     ui.input(UiInput::Move { x: at(0.62), y });
                 }
                 ui.set_subtitle((name == "video-subtitle").then_some("I've come to take my dragon back.\nThey call me… Sintel."));
+                {
+                    // Styled cues (media/ass.rs): top centre in yellow bold italic; a red cue at a \pos; right-aligned, large, faded half way.
+                    use oneauto::media::ass::CueStyle;
+                    let st = |f: &dyn Fn(&mut CueStyle)| {
+                        let mut s = CueStyle::default();
+                        f(&mut s);
+                        s
+                    };
+                    match name {
+                        "video-subtitle-ass-top" => ui.set_subtitle_styled("Top centre, yellow, bold and italic", &st(&|s| (s.color, s.bold, s.italic, s.align) = (0xFFFF00, true, true, 8)), 1.0),
+                        "video-subtitle-ass-pos" => ui.set_subtitle_styled("At a position:\nthirty and sixty per cent", &st(&|s| (s.color, s.pos, s.align, s.font) = (0xFF4040, Some((0.3, 0.6)), 5, "DejaVu Serif".into())), 1.0),
+                        "video-subtitle-ass-right" => ui.set_subtitle_styled("Right aligned and large, half faded", &st(&|s| (s.align, s.size) = (9, 1.6)), 0.5),
+                        _ => {}
+                    }
+                }
                 if name == "browse-keys" {
                     // Back, Play all, Now Playing, then the rows (turned through in reading order): the keyboard focus on
                     // the eighth row, scrolled into view.
@@ -1774,6 +1792,24 @@ fn render_cores_to_png() {
                 ui.set_screen(screen);
                 shot(&mut ui, name);
             }
+            // The next turn beside Android Auto, in every core: the side column (Split) and the foot band (Strip).
+            ui.set_screen(Screen::Projection);
+            for (name, mode) in [("aa-split", LayoutMode::Split), ("aa-strip", LayoutMode::Strip)] {
+                let layout = ProjectionLayout::new(mode, (w, h));
+                ui.set_layout(Some(layout));
+                ui.redraw();
+                let mut buf = vec![0u8; (w * h * 4) as usize];
+                assert!(ui.render_into(&mut buf), "{core} {name} drew nothing");
+                let r = layout.region;
+                for i in (r.y as u32..r.y as u32 + r.h).flat_map(|y| (r.x as u32..r.x as u32 + r.w).map(move |x| ((y * w + x) * 4) as usize)) {
+                    let a = 255 - u32::from(buf[i + 3]);
+                    for (c, bg) in [(0, 0x4d), (1, 0x35), (2, 0x23)] {
+                        buf[i + c] = (u32::from(buf[i + c]) + a * bg / 255) as u8;
+                    }
+                }
+                save(&dir.join(format!("core-{core}-{scheme}-{name}-{w}x{h}.png")), w, h, &buf);
+            }
+            ui.set_layout(None);
         }
     }
 }

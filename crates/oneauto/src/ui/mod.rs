@@ -983,11 +983,31 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
     })
 }
 
+/// A drive alert's slider let go at `f` (0 to 1 along its range): the value there, on the step grid of the stored unit
+/// (1 C, 0.1 V, 5 kPa), as the change from the value now; None when it would not move. The tap steps are unchanged.
+pub fn alert_slide(d: &crate::settings::DriveSettings, b: ButtonId, f: f32) -> Option<DriveChange> {
+    use crate::settings::{BATTERY_LOW_DV, COOLANT_C, TYRE_LOW_KPA};
+    let at = |(lo, hi): (u32, u32), grid: u32| {
+        let raw = lo as f32 + f.clamp(0.0, 1.0) * (hi - lo) as f32;
+        ((raw / grid as f32).round() as u32 * grid).clamp(lo, hi) as i32
+    };
+    let (target, now, c): (i32, i32, fn(i32) -> DriveChange) = match b {
+        ButtonId::AlertCoolant => (at(COOLANT_C, 1), d.coolant_c as i32, DriveChange::CoolantStep),
+        ButtonId::AlertBattery => (at(BATTERY_LOW_DV, 1), d.battery_low_dv as i32, DriveChange::BatteryStep),
+        ButtonId::AlertTyre => (at(TYRE_LOW_KPA, 5), d.tyre_low_kpa as i32, DriveChange::TyreStep),
+        _ => return None,
+    };
+    (target != now).then(|| c(target - now))
+}
+
 /// The change a Settings slider dragged to `f` (0 to 1 along its track, the value in percent) asks for, in steps of 5 %
 /// from the start of the range; brightness follows the finger, a volume applies when it is let go (`last`). `asked` is
 /// the value last asked for in this drag: the view lags the hub, so a drag's next step starts from it, not from the view.
 fn slide_change(v: &View, b: ButtonId, f: f32, last: bool, asked: &std::cell::Cell<Option<(ButtonId, u32)>>) -> Option<SettingChange> {
     let s = &v.settings;
+    if let Some(c) = alert_slide(&s.drive, b, f).filter(|_| last) {
+        return Some(SettingChange::Drive(c));
+    }
     let target = ((f.clamp(0.0, 1.0) * 20.0).round() * 5.0) as i32;
     let now = |shown: u32| asked.get().filter(|a| a.0 == b).map_or(shown, |a| a.1) as i32;
     let (c, from): (fn(i32) -> SettingChange, i32) = match b {
@@ -1184,15 +1204,19 @@ fn control(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::OutProfile => ("External DSP profile".into(), s.audio_out.strip_prefix("card:").is_some_and(|id| s.external_dsp.iter().any(|c| c == id))),
         _ => (name, false),
     };
+    let along = |x: u32, (lo, hi): (u32, u32)| x.saturating_sub(lo) as f32 / (hi - lo).max(1) as f32;
     let level = match id {
-        ButtonId::Volume => s.volume,
-        ButtonId::VolStart => s.volume_start,
-        ButtonId::VolMax => s.volume_max,
-        ButtonId::SpeechVolume => s.speech.volume,
-        ButtonId::BrightDay => s.brightness_day,
-        ButtonId::BrightNight => s.brightness_night,
+        ButtonId::Volume => s.volume as f32 / 100.0,
+        ButtonId::VolStart => s.volume_start as f32 / 100.0,
+        ButtonId::VolMax => s.volume_max as f32 / 100.0,
+        ButtonId::SpeechVolume => s.speech.volume as f32 / 100.0,
+        ButtonId::BrightDay => s.brightness_day as f32 / 100.0,
+        ButtonId::BrightNight => s.brightness_night as f32 / 100.0,
+        ButtonId::AlertCoolant => along(s.drive.coolant_c, crate::settings::COOLANT_C),
+        ButtonId::AlertBattery => along(s.drive.battery_low_dv, crate::settings::BATTERY_LOW_DV),
+        ButtonId::AlertTyre => along(s.drive.tyre_low_kpa, crate::settings::TYRE_LOW_KPA),
         _ => return SettingRow { text: name.into(), value: sheet_value(v, id, value).into(), kind: k as i32, on, level: -1.0, ..r },
-    } as f32 / 100.0;
+    };
     SettingRow { text: name.into(), value: value.into(), kind: k as i32, on, level, ..r }
 }
 
@@ -4702,6 +4726,22 @@ impl Ui {
     /// The cue on screen (R155); none hides it. Draws nothing unless it changed.
     pub fn set_subtitle(&mut self, cue: Option<&str>) {
         let cue = cue.unwrap_or("");
+        self.set_subtitle_styled(cue, &crate::media::ass::CueStyle::default(), 1.0);
+    }
+
+    /// A styled cue (an ASS file's): its colour, weight, slant, size, font, alignment, position and fade opacity.
+    pub fn set_subtitle_styled(&mut self, cue: &str, st: &crate::media::ass::CueStyle, opacity: f32) {
+        let c = st.color;
+        self.app.set_video_cue_color(slint::Color::from_rgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8));
+        self.app.set_video_cue_bold(st.bold);
+        self.app.set_video_cue_italic(st.italic);
+        self.app.set_video_cue_align(i32::from(st.align));
+        let (x, y) = st.pos.unwrap_or((-1.0, -1.0));
+        self.app.set_video_cue_x(x);
+        self.app.set_video_cue_y(y);
+        self.app.set_video_cue_size(st.size);
+        self.app.set_video_cue_family(st.font.as_str().into());
+        self.app.set_video_cue_opacity(opacity);
         if self.app.get_video_cue() != cue {
             self.app.set_video_cue(cue.into());
         }
@@ -5610,7 +5650,7 @@ mod tests {
         // The sizes of settings.slint's SetSize: every target 64 px each way (R40).
         let size = |b: ButtonId| match kind(b) {
             Ctl::Segmented | Ctl::Chips => 1.6,
-            Ctl::Slider if [ButtonId::Volume, ButtonId::VolStart, ButtonId::VolMax, ButtonId::BrightDay, ButtonId::BrightNight].contains(&b) => 1.6,
+            Ctl::Slider if b != ButtonId::Loudness => 1.6,
             Ctl::Cores => 118.0 / 64.0,
             Ctl::Schemes => 174.0 / 64.0,
             _ => 1.0,
@@ -5665,7 +5705,8 @@ mod tests {
         v.settings.video_tier = "720p".into();
         assert_eq!(control(&v, ButtonId::Tier).value, "720p");
         assert_eq!((control(&v, ButtonId::Volume).level, control(&v, ButtonId::Volume).text.as_str(), control(&v, ButtonId::Volume).value.as_str()), (0.8, "Volume", "80"));
-        assert_eq!(control(&v, ButtonId::AlertCoolant).level, -1.0, "minus and plus alone");
+        assert!((0.0..=1.0).contains(&control(&v, ButtonId::AlertCoolant).level), "a drive alert has a track now");
+        assert_eq!(control(&v, ButtonId::Loudness).level, -1.0, "minus and plus alone");
         assert!(control(&v, ButtonId::Wireless).on);
         assert_eq!(control(&v, ButtonId::Restart).kind, Ctl::Danger as i32);
     }
@@ -5821,6 +5862,30 @@ mod tests {
         assert_eq!(slide_change(&v, ButtonId::Volume, 0.9, true, &asked), Some(SettingChange::VolumeStep(70)));
         assert_eq!(slide_change(&v, ButtonId::VolMax, 1.7, true, &asked), Some(SettingChange::VolumeMaxStep(30)), "past the end is the end");
         assert_eq!(slide_change(&v, ButtonId::Dpi, 0.5, true, &asked), None);
+    }
+
+    /// Drive alert sliders: let go at a fraction of the range, they take the value there on the stored unit's grid;
+    /// while the finger is down nothing is asked; the other rows are none of this function's.
+    #[test]
+    fn drive_alert_sliders_drag_to_the_value_under_the_finger() {
+        use crate::settings::{BATTERY_LOW_DV, COOLANT_C, DriveSettings, TYRE_LOW_KPA};
+        use std::cell::Cell;
+        let d = DriveSettings { coolant_c: 100, battery_low_dv: 118, tyre_low_kpa: 200, ..DriveSettings::default() };
+        assert_eq!(alert_slide(&d, ButtonId::AlertCoolant, 0.0), Some(DriveChange::CoolantStep(COOLANT_C.0 as i32 - 100)));
+        assert_eq!(alert_slide(&d, ButtonId::AlertCoolant, 1.0), Some(DriveChange::CoolantStep(COOLANT_C.1 as i32 - 100)));
+        assert_eq!(alert_slide(&d, ButtonId::AlertCoolant, 0.25), None, "the value it has already: no change");
+        assert_eq!(alert_slide(&d, ButtonId::AlertCoolant, 9.0), alert_slide(&d, ButtonId::AlertCoolant, 1.0), "past the end is the end");
+        assert_eq!(alert_slide(&d, ButtonId::AlertBattery, 1.0), Some(DriveChange::BatteryStep(BATTERY_LOW_DV.1 as i32 - 118)));
+        // 120 + 0.5 * 140 = 190 kPa, on the 5 kPa grid.
+        assert_eq!(alert_slide(&d, ButtonId::AlertTyre, 0.5), Some(DriveChange::TyreStep(190 - 200)));
+        assert_eq!(alert_slide(&d, ButtonId::AlertTyre, 0.013), Some(DriveChange::TyreStep(TYRE_LOW_KPA.0 as i32 - 200)), "snaps to the grid, never below the range");
+        assert_eq!(alert_slide(&d, ButtonId::Volume, 0.5), None);
+        // Through the Settings handler: only on release.
+        let mut v = View::default();
+        v.settings.drive = d;
+        let asked = Cell::new(None);
+        assert_eq!(slide_change(&v, ButtonId::AlertCoolant, 1.0, false, &asked), None);
+        assert_eq!(slide_change(&v, ButtonId::AlertCoolant, 1.0, true, &asked), Some(SettingChange::Drive(DriveChange::CoolantStep(15))));
     }
 
     #[test]
