@@ -339,3 +339,18 @@ fn labels_cost_little() {
         assert!(with < without + std::time::Duration::from_millis(8), "{with:?} vs {without:?}");
     }
 }
+
+/// A hostile tile of 20000 place names at distinct spots (a 2 MiB tile can hold that many) must not stall the helper.
+#[test]
+fn twenty_thousand_labels_render_in_bounded_time() {
+    let names: Vec<String> = (0..20_000).map(|i| format!("Place{i}")).collect();
+    let tags: Vec<[(&str, &str); 3]> = names.iter().map(|n| [("kind", "locality"), ("kind_detail", "city"), ("name", n.as_str())]).collect();
+    let feats: Vec<fixture::Feat> = tags.iter().enumerate().map(|(i, t)| (1, &t[..], vec![vec![((i as i32 * 37) % 4096, (i as i32 * 91) % 4096)]])).collect();
+    let tile = one("places", &feats);
+    let t0 = std::time::Instant::now();
+    let rgb = render(&tile, &DAY, 14, View::WHOLE);
+    let took = t0.elapsed();
+    println!("20000 place labels: {took:?} (release: {})", !cfg!(debug_assertions));
+    assert_eq!(rgb.len(), SIZE * SIZE * 3);
+    assert!(took < std::time::Duration::from_secs(if cfg!(debug_assertions) { 60 } else { 2 }), "{took:?}");
+}

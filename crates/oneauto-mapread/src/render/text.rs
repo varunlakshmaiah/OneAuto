@@ -98,9 +98,16 @@ fn font() -> Option<&'static FontRef<'static>> {
 
 /// The glyph for `ch`, from the cache; None when the font lacks it (or it is a control character).
 fn glyph(ch: char) -> Option<Arc<Glyph>> {
-    static CACHE: OnceLock<Mutex<HashMap<char, Option<Arc<Glyph>>>>> = OnceLock::new();
+    // Only glyphs the font has are kept (a few hundred at most): a hostile tile's names of a million distinct
+    // characters the font lacks would otherwise grow this map by tens of MB for the process's life; a miss is one charmap lookup.
+    static CACHE: OnceLock<Mutex<HashMap<char, Arc<Glyph>>>> = OnceLock::new();
     let mut cache = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-    cache.entry(ch).or_insert_with(|| make(ch)).clone()
+    if let Some(g) = cache.get(&ch) {
+        return Some(g.clone());
+    }
+    let g = make(ch)?;
+    cache.insert(ch, g.clone());
+    Some(g)
 }
 
 fn make(ch: char) -> Option<Arc<Glyph>> {
