@@ -1997,6 +1997,8 @@ pub fn phone_volume_step(now: i32, target: i32) -> i32 {
     (target - now).min(PHONE_VOL_STEP)
 }
 
+// Merge-safe: the items after this module (FIX_PATH, Thread's impl, devices_info) stay where they were.
+#[allow(clippy::items_after_test_module)]
 #[cfg(test)]
 mod tests {
     /// L8 (security review 0.12.0): a phone can't blast the car: a rise of 10 points a second at most, never past 75 %;
@@ -2690,7 +2692,9 @@ mod tests {
         assert!(!draw(&mut ui, &mut buf, false, false));
         assert!(!draw(&mut None, &mut buf, false, false), "no UI, nothing new");
         let mut c = Controller::new();
-        (c.opened(), c.flipped(true, no_boot), c.flipped(true, no_boot));
+        c.opened();
+        c.flipped(true, no_boot);
+        c.flipped(true, no_boot);
         c.ui_changed();
         assert!(c.ui_stale());
     }
@@ -3150,7 +3154,7 @@ mod tests {
         t.act(vec![PhoneKey(84)], None, &mut None);
         let key = |m: aa_session::message::Message| {
             use prost::Message as _;
-            let k = aa_proto::pb::InputReport::decode(m.payload()).unwrap().key_event.unwrap().keys[0].clone();
+            let k = aa_proto::pb::InputReport::decode(m.payload()).unwrap().key_event.unwrap().keys[0];
             (m.channel, k.keycode, k.down)
         };
         let ch = aa_channels::CH_INPUT;

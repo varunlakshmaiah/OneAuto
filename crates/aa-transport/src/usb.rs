@@ -268,7 +268,7 @@ impl BulkOut for EndpointWrite<Bulk> {
         Write::write_all(self, bytes)
     }
     fn flush_end(&mut self) -> std::io::Result<()> {
-        EndpointWrite::flush_end(self).map_err(Into::into)
+        EndpointWrite::flush_end(self)
     }
 }
 

@@ -68,7 +68,7 @@ fn non_regular_file_gives_defaults() {
     for p in [fifo, subdir] {
         let (tx, rx) = std::sync::mpsc::channel();
         let q = p.clone();
-        std::thread::spawn(move || tx.send(load(&q)));
+        std::thread::spawn(move || drop(tx.send(load(&q))));
         assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(2)), Ok(Settings::default()), "{}", p.display());
     }
 }
@@ -625,8 +625,7 @@ fn devices_round_trip_and_bad_values_are_held() {
 #[test]
 fn camera_round_trip_and_bad_values_are_held() {
     let p = dir("camera").join("settings.toml");
-    let mut s = Settings::default();
-    s.camera = oneauto_camera::Settings { device: "/dev/video2".into(), mirror: true, keep_s: 7, guide_width: 80, ..Default::default() };
+    let s = Settings { camera: oneauto_camera::Settings { device: "/dev/video2".into(), mirror: true, keep_s: 7, guide_width: 80, ..Default::default() }, ..Default::default() };
     save(&p, &s).unwrap();
     assert_eq!(load(&p), s);
     std::fs::write(&p, "[camera]\ndevice = \"/dev/video0 ! filesink location=/x\"\nguide_width = 1000\nkeep_s = 99\n").unwrap();
@@ -661,8 +660,7 @@ fn low_battery_cut_off_defaults_off_and_steps() {
 #[test]
 fn screen_round_trip_and_a_bad_calibration_is_none() {
     let p = dir("screen").join("settings.toml");
-    let mut s = Settings::default();
-    s.screen = oneauto_screen::Settings { touch_cal: vec![-1.0, 0.0, 799.0, 0.0, 1.0, 10.0], night_by: oneauto_screen::NightBy::Sun, night_by_clock: None, night_from_h: 20, night_to_h: 7, hdmi_off_with_ignition: true };
+    let s = Settings { screen: oneauto_screen::Settings { touch_cal: vec![-1.0, 0.0, 799.0, 0.0, 1.0, 10.0], night_by: oneauto_screen::NightBy::Sun, night_by_clock: None, night_from_h: 20, night_to_h: 7, hdmi_off_with_ignition: true }, ..Default::default() };
     save(&p, &s).unwrap();
     assert_eq!(load(&p), s);
     std::fs::write(&p, "[screen]\ntouch_cal = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]\nnight_from_h = 30\n").unwrap();
@@ -672,8 +670,7 @@ fn screen_round_trip_and_a_bad_calibration_is_none() {
     std::fs::write(&p, "[screen]\nnight_by_clock = true\nnight_from_h = 21\n").unwrap();
     let c = load(&p).screen;
     assert!(c.night_by == oneauto_screen::NightBy::Hours && c.night_from_h == 21 && c.night_by_clock.is_none(), "{c:?}");
-    let mut s = Settings::default();
-    s.screen = c;
+    let s = Settings { screen: c, ..Default::default() };
     save(&p, &s).unwrap();
     assert!(!std::fs::read_to_string(&p).unwrap().contains("night_by_clock"));
 }

@@ -125,6 +125,7 @@ const META: Meta = Meta { title: "Tone", artist: "OneAuto CI", album: "Synthetic
 #[test]
 fn tags_for_each_audio_fixture() {
     let d = dir("fixtures");
+    #[allow(clippy::type_complexity)] // a test's table of cases
     let cases: [(&str, Vec<u8>, TagType, u32, Option<u8>, u64); 4] = [
         ("a.wav", wav(44100, 16, 1000), TagType::Id3v2, 44100, Some(16), 1000),
         ("a.flac", flac(96000, 24, 192_000), TagType::VorbisComments, 96000, Some(24), 2000),

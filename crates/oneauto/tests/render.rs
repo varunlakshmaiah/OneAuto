@@ -131,7 +131,7 @@ fn sample_diag() -> Diag {
 
 /// Premultiplied B, G, R, A over black is the colour seen: R, G, B as they are, opaque.
 fn save(path: &Path, w: u32, h: u32, bgra: &[u8]) {
-    let rgba: Vec<u8> = bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
+    let rgba: Vec<u8> = bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], 255]).collect();
     let mut png = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(path).unwrap()), w, h);
     png.set_color(png::ColorType::Rgba);
     png.set_depth(png::BitDepth::Eight);
@@ -272,7 +272,7 @@ fn render_screens_to_png() {
                 ui.redraw();
                 let mut buf = vec![0u8; (w * h * 4) as usize];
                 assert!(ui.render_into(&mut buf), "volume-aa drew nothing");
-                for px in buf.chunks_exact_mut(4) {
+                for px in buf.as_chunks_mut::<4>().0 {
                     let a = 255 - u32::from(px[3]);
                     for (c, bg) in [(0, 0x4d), (1, 0x35), (2, 0x23)] {
                         px[c] = (u32::from(px[c]) + a * bg / 255) as u8;
@@ -364,7 +364,7 @@ fn render_screens_to_png() {
                 ui.redraw();
                 let mut buf = vec![0u8; (w * h * 4) as usize];
                 assert!(ui.render_into(&mut buf), "call-incoming-aa drew nothing");
-                for px in buf.chunks_exact_mut(4) {
+                for px in buf.as_chunks_mut::<4>().0 {
                     let a = 255 - u32::from(px[3]);
                     for (c, bg) in [(0, 0x4d), (1, 0x35), (2, 0x23)] {
                         px[c] = (u32::from(px[c]) + a * bg / 255) as u8;
@@ -1067,6 +1067,7 @@ fn sample_meta() -> oneauto::metadata::MetadataView {
     m.snapshot()
 }
 
+#[allow(clippy::large_enum_variant)] // a test's list of steps, built once
 enum Step {
     View(MediaView),
     /// The projection beside the side (b2-split's Split), a phone connected.
@@ -1481,12 +1482,12 @@ fn render_showcase_to_png() {
             ui.redraw();
             let mut buf = vec![0u8; (w * h * 4) as usize];
             assert!(ui.render_into(&mut buf));
-            for (i, px) in buf.chunks_exact_mut(4).enumerate() {
+            for (i, px) in buf.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                 let (x, y) = ((i as u32 % w) as f32 / w as f32, (i as u32 / w) as f32 / h as f32);
                 let g = 40.0 + 50.0 * y + 10.0 * (1.0 - (2.0 * x - 1.0).abs());
                 let a = 255 - u32::from(px[3]);
-                for c in 0..3 {
-                    px[c] = (u32::from(px[c]) + a * g as u32 / 255) as u8;
+                for c in &mut px[..3] {
+                    *c = (u32::from(*c) + a * g as u32 / 255) as u8;
                 }
                 px[3] = 255;
             }
@@ -1564,7 +1565,7 @@ fn gallery(fresh: &dyn Fn(&Settings) -> Ui, settings: &Settings, draw: &mut dyn 
     let meta = sample_meta();
     let art = |a, b| {
         let rgb = cover(300, a, b);
-        Art { width: 300, height: 300, rgba: rgb.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect() }
+        Art { width: 300, height: 300, rgba: rgb.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect() }
     };
     let ds = oneauto::settings::DriveSettings { demo: true, tyres: vec!["Toyota-1c2d3e4f".into(); 4], ..Default::default() };
     let driving = Settings { drive: ds.clone(), ..settings.clone() };
@@ -1610,6 +1611,7 @@ fn gallery(fresh: &dyn Fn(&Settings) -> Ui, settings: &Settings, draw: &mut dyn 
     // Local music: an invented library on a USB stick, covers in the files; one album playing.
     let root = dir.join("showcase-stick");
     let _ = std::fs::remove_dir_all(&root);
+    #[allow(clippy::type_complexity)] // a test's table of cases
     let albums: [(&str, &str, [u8; 3], [u8; 3], &[&str]); 5] = [
         ("The Night Shift", "Northbound", [0x1b, 0x2a, 0x55], [0xe0, 0x70, 0x40], &["Long Way Home", "Headlights", "Mile Marker 9", "Northbound"]),
         ("Harbour Lights", "Low Tide", [0x0d, 0x3b, 0x4f], [0x5f, 0xc8, 0xc0], &["Low Tide", "Lighthouse", "Salt Air"]),
@@ -2022,7 +2024,7 @@ fn render_all_screens_to_png() {
         ui.set_screen(Screen::Camera);
         ui.set_camera("Front camera", "Opened from Apps", &[]);
         let mut buf = settled(&mut ui, w, h);
-        for (i, px) in buf.chunks_exact_mut(4).enumerate() {
+        for (i, px) in buf.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let g = 40 + (i as u32 / w) * 50 / h;
             let a = 255 - u32::from(px[3]);
             (0..3).for_each(|c| px[c] = (u32::from(px[c]) + a * g / 255) as u8);

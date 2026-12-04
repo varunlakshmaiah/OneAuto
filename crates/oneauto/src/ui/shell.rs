@@ -265,7 +265,7 @@ pub fn nav_view_in(n: &NavUpdate, u: Units) -> NavView {
     };
     let remaining = n.position.as_ref().map_or(String::new(), |p| {
         let far = p.remaining_m.map(|m| u.fmt_metres(f64::from(m))).or_else(|| p.remaining_display.as_deref().filter(|d| !d.trim().is_empty()).map(|d| with_unit(d, p.remaining_unit)));
-        let time = p.remaining_s.filter(|&s| s >= 0).map(|s| duration_text(i64::from(s) / 60));
+        let time = p.remaining_s.filter(|&s| s >= 0).map(|s| duration_text(s / 60));
         [far, time].into_iter().flatten().collect::<Vec<_>>().join(" · ")
     });
     NavView {

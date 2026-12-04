@@ -681,10 +681,14 @@ enum Typing {
 /// The longest text the keyboard takes.
 const TYPED: usize = 256;
 
+/// One settings section: its title and its rows.
+pub type Section = (&'static str, &'static [ButtonId]);
+/// One settings group: its tile's button, its title and its sections.
+pub type Group = (ButtonId, &'static str, &'static [Section]);
 /// Settings' groups (the 2026-12 redesign): each a tile on Settings' home, its sections, and each section's rows top
 /// to bottom; every setting once. Phones also lists the paired phones (list rows, three a phone, after its own).
 /// At 800×480 a section's rows fit without scrolling: none takes more than the page's height under its Back.
-pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
+pub const GROUPS: [Group; 7] = [
     (ButtonId::CatDisplay, "Display & Home", &[
         ("Brightness & night", &[ButtonId::Night, ButtonId::BrightDay, ButtonId::BrightNight]),
         ("Theme", &[ButtonId::Theme, ButtonId::Scheme]),
@@ -841,9 +845,10 @@ fn section_of(v: &View, b: ButtonId) -> Option<usize> {
     SECTS.iter().position(|&x| x == b).filter(|&i| i < group(v).2.len())
 }
 
+type Choices = (Vec<(String, String)>, Option<usize>);
 /// A setting's choices as its control or its sheet lists them (name and note) and the one now, in the order `change`
 /// steps through them: a choice picked is `change` by the steps between.
-fn choices(v: &View, b: ButtonId) -> Option<(Vec<(String, String)>, Option<usize>)> {
+fn choices(v: &View, b: ButtonId) -> Option<Choices> {
     let s = &v.settings;
     let of = |list: &[&str], now: &str, name: &dyn Fn(&str) -> (String, String)| (list.iter().map(|x| name(x)).collect(), list.iter().position(|x| *x == now));
     let plain = |x: &str| (x.to_string(), String::new());

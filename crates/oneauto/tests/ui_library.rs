@@ -598,7 +598,7 @@ fn every_printable_ascii_character_can_be_typed() {
 
 /// The colour `rgb` as the UI draws it (B, G, R, A), counted over the frame.
 fn count(buf: &[u8], rgb: [u8; 3]) -> usize {
-    buf.chunks_exact(4).filter(|p| *p == [rgb[2], rgb[1], rgb[0], 255]).count()
+    buf.as_chunks::<4>().0.iter().filter(|p| **p == [rgb[2], rgb[1], rgb[0], 255]).count()
 }
 
 /// Local music's art where Android Auto's shows: Home's Now Playing card, and the side beside the projection (Split).
@@ -698,6 +698,7 @@ fn the_knob_walks_the_new_screens() {
     let mid = page(PageKind::Normal, w, h).x + page(PageKind::Normal, w, h).w / 2;
     // The source's page has Continue (the queue's file is on it) and the six ways in.
     let playlists = tile(w, h, 1 + 4, 1 + WAYS, 1);
+    #[allow(clippy::type_complexity)] // a test's table of cases
     let cases: [(&str, Screen, Vec<(i32, i32)>, usize); 6] = [
         ("Media", Screen::Media, vec![], 1 + 2 + 11),
         ("Queue", Screen::Queue, vec![], 2 + 1 + 11),

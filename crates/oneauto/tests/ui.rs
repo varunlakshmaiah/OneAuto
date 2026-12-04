@@ -136,7 +136,8 @@ fn settings_at(ui: &mut Ui, g: usize, s: usize) {
         ui.input(UiInput::Key(UiKey::Back));
     }
     tap(ui, 2, 2); // a touch hides the focus; another page forgets where it was: the next key shows it on the first stop
-    (ui.set_screen(Screen::Home), ui.set_screen(Screen::Settings));
+    ui.set_screen(Screen::Home);
+    ui.set_screen(Screen::Settings);
 
     for k in [vec![UiKey::Next; 6 + g], vec![UiKey::Enter], vec![UiKey::Next; s], vec![UiKey::Enter]].concat() {
         ui.input(UiInput::Key(k));
@@ -231,11 +232,11 @@ fn keys_press_the_focused_button() {
     assert_eq!(keys(&mut ui, &[UiKey::Enter]), [], "nothing focused yet: the first key only shows the focus, on the first card");
     assert_eq!(keys(&mut ui, &[UiKey::Enter]), [UiAction::OpenConnect]);
     for want in [UiAction::OpenMedia, UiAction::OpenPhone, UiAction::OpenVehicle] {
-        assert_eq!(keys(&mut ui, &down(1)), [want.clone()], "Home's cards");
+        assert_eq!(keys(&mut ui, &down(1)), std::slice::from_ref(&want), "Home's cards");
     }
     let rail = [UiAction::Home, UiAction::OpenConnect, UiAction::OpenMedia, UiAction::OpenPhone, UiAction::OpenVehicle, UiAction::OpenApps, UiAction::PhoneKey(KEY_ASSISTANT)];
     for want in rail {
-        assert_eq!(keys(&mut ui, &down(1)), [want.clone()], "the rail");
+        assert_eq!(keys(&mut ui, &down(1)), std::slice::from_ref(&want), "the rail");
     }
     assert_eq!(keys(&mut ui, &down(9)), [UiAction::SetSetting(SettingChange::Mute(true))], "the bottom bar; stops at the last");
     assert_eq!(keys(&mut ui, &up(1)), [UiAction::SetSetting(SettingChange::NightMode("night".into()))]);
@@ -500,7 +501,7 @@ fn confirm_and_cancel_call_back() {
     for (x, yes) in [(w as i32 * 28 / 100, true), (w as i32 * 72 / 100, false)] {
         let hits = column(&mut ui, x);
         let want = UiAction::ConfirmPairing(shown.clone(), yes);
-        assert_eq!(buttons(&hits), [want.clone()], "yes {yes}");
+        assert_eq!(buttons(&hits), std::slice::from_ref(&want), "yes {yes}");
         assert!(hits.len() >= 64, "{want:?} is {} px tall", hits.len());
     }
     // The keys: Confirm, Cancel.
@@ -1129,7 +1130,7 @@ fn touch_targets_at_least_64px() {
                     let mut hit = |x, y| {
                         let a = tap(&mut ui, x, y).into_iter().next().map(same_seek);
                         if a == Some(UiAction::Vehicle(oneauto_obd::run::Command::ReadCodes)) {
-                            (ui.set_screen(Screen::Home), ui.set_screen(screen)); // Codes opened its panel: close it
+                            ui.set_screen(Screen::Home); ui.set_screen(screen); // Codes opened its panel: close it
                         }
                         if ui.entry_text().is_some() {
                             ui.input(UiInput::Key(UiKey::Back)); // the queue's Save brought the keyboard up: put it away
@@ -1225,7 +1226,7 @@ fn projection_draws_nothing_when_the_shell_changes() {
     assert!(ui.render_into(&mut buf), "the side's clock");
     ui.set_layout(None);
     ui.render_into(&mut buf);
-    assert!(buf.chunks_exact(4).all(|p| p[3] == 0), "Full: all of it transparent again");
+    assert!(buf.as_chunks::<4>().0.iter().all(|p| p[3] == 0), "Full: all of it transparent again");
     ui.tick(1_795_893_840 + 10_800);
     assert!(!ui.render_into(&mut buf), "Full: nothing over the video");
     ui.set_screen(Screen::Home);
@@ -1907,7 +1908,7 @@ fn long_press_on_the_clock_opens_settings() {
 /// does nothing else.
 #[test]
 fn the_boot_animation_is_short_and_any_input_skips_it() {
-    assert!(BOOT_MS <= 800);
+    const { assert!(BOOT_MS <= 800) };
     for ev in [UiInput::Key(UiKey::Next), UiInput::Pointer { x: 400, y: 240, down: true }, UiInput::Key(UiKey::Menu)] {
         let mut ui = Ui::new(800, 480);
         ui.set_screen(Screen::Home);
@@ -1931,7 +1932,7 @@ fn the_overlay_covers_any_page_and_gives_it_back() {
         let taps = tap_map(&mut ui, w, h); // first: on Settings its taps choose a category
         let page = draw(&mut ui, w, h);
         ui.set_overlay(true);
-        assert!(draw(&mut ui, w, h).chunks_exact(4).all(|p| p[3] == 0), "{screen:?}: transparent");
+        assert!(draw(&mut ui, w, h).as_chunks::<4>().0.iter().all(|p| p[3] == 0), "{screen:?}: transparent");
         assert!(tap_map(&mut ui, w, h).iter().all(Option::is_none), "{screen:?}: no taps through it");
         for k in [UiKey::Next, UiKey::Enter, UiKey::Back, UiKey::Menu] {
             ui.input(UiInput::Key(k));
@@ -2099,7 +2100,7 @@ fn controls_send_cmds() {
     tap(&mut ui, 400, 200);
     let m = UiAction::Media;
     assert_eq!(
-        targets_in(&mut ui, (0, 0, w as i32, h as i32), 8),
+        targets_in(&mut ui, (0, 0, w, h), 8),
         [
             UiAction::OpenMedia,
             m(Cmd::Seek(0)),
@@ -2125,7 +2126,7 @@ fn controls_send_cmds() {
     // No phone: no Android Auto button.
     let mut ui = on_video(false);
     tap(&mut ui, 400, 200);
-    assert!(!targets_in(&mut ui, (0, 0, w as i32, h as i32), 8).contains(&UiAction::BackToAndroidAuto));
+    assert!(!targets_in(&mut ui, (0, 0, w, h), 8).contains(&UiAction::BackToAndroidAuto));
 }
 
 #[test]
@@ -2465,7 +2466,7 @@ fn equaliser_advanced_view() {
         _ => None,
     };
     // Off the values they hold, so each tap changes one.
-    let (body_x, body_y) = (|i: usize| cx + if i % 2 == 0 { cw / 8 } else { cw * 9 / 10 }, |i: usize| cy + ch * if i < 2 { 50 } else { 85 } / 100);
+    let (body_x, body_y) = (|i: usize| cx + if i.is_multiple_of(2) { cw / 8 } else { cw * 9 / 10 }, |i: usize| cy + ch * if i < 2 { 50 } else { 85 } / 100);
     let got: Vec<Option<Field>> = (0..4).map(|i| field(&tap(&mut ui, body_x(i), body_y(i)))).collect();
     assert_eq!(got, [Some(Field::Freq(0)), Some(Field::Gain(0)), Some(Field::Q(0)), Some(Field::Preamp)]);
     // The type: band 1 a peak or a low shelf.
@@ -2720,8 +2721,8 @@ fn incoming_call_over_every_screen() {
             if screen == Screen::Projection {
                 assert!(ui.holds_knob(), "over the projection the knob is the panel's");
             }
-            assert_eq!(press(&mut ui, &[UiKey::Enter]), [answer.clone()], "{screen:?}: the knob is on Answer");
-            assert_eq!(press(&mut ui, &[UiKey::Next, UiKey::Enter]), [reject.clone()], "{screen:?}: then Reject");
+            assert_eq!(press(&mut ui, &[UiKey::Enter]), std::slice::from_ref(&answer), "{screen:?}: the knob is on Answer");
+            assert_eq!(press(&mut ui, &[UiKey::Next, UiKey::Enter]), std::slice::from_ref(&reject), "{screen:?}: then Reject");
             // Taps, every `step` px (1 at 480 lines): each button at least 64 px each way.
             let (y, half, step) = (r.y + r.h as i32 - 40, r.w as i32 / 2, (h / 480) as i32);
             let hits = |ui: &mut Ui, x0: i32, x1: i32, want: &UiAction| (x0..x1).step_by(step as usize).filter(|&x| tap(ui, x, y).contains(want)).count() as i32 * step;
@@ -3288,7 +3289,7 @@ fn partial_frames_match_whole_ones_on_every_drive_view() {
         ui.redraw();
         assert!(ui.render_into(&mut whole));
         for (i, b) in bufs.iter().enumerate() {
-            let differ = b.chunks_exact(4).zip(whole.chunks_exact(4)).filter(|(x, y)| x != y).count();
+            let differ = b.as_chunks::<4>().0.iter().zip(whole.as_chunks::<4>().0).filter(|(x, y)| x != y).count();
             assert_eq!(differ, 0, "view {view}: buffer {i} differs from the whole frame in {differ} pixels");
         }
         // A whole frame counts as a change for the next: draw once more into each so the swap order holds.

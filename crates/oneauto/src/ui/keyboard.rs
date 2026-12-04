@@ -254,7 +254,7 @@ mod tests {
             for r in 0..4 {
                 let row: Vec<&Cap> = caps.iter().filter(|c| c.row == r).collect();
                 let end = row.iter().map(|c| c.x + c.w).max().unwrap();
-                assert!(end <= 20 && end >= 19, "{layout:?} row {r} ends at {end}");
+                assert!((19..=20).contains(&end), "{layout:?} row {r} ends at {end}");
                 assert!(row.windows(2).all(|p| p[0].x + p[0].w <= p[1].x), "{layout:?} row {r} overlaps");
             }
             assert!(caps.iter().all(|c| c.w >= 2));

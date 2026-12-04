@@ -192,16 +192,10 @@ impl SpeechSettings {
 /// The `[media]` table. `isolate_decode` (default false until the Pi has run it): local audio files are decoded by the restricted
 /// `oneauto-mediad` process, not by GStreamer inside OneAuto (docs/security/decoder-isolation.md). Where the image has
 /// no helper (a desktop build) files decode in process either way; false forces that.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MediaSettings {
     pub isolate_decode: bool,
-}
-
-impl Default for MediaSettings {
-    fn default() -> Self {
-        MediaSettings { isolate_decode: false }
-    }
 }
 
 /// drive: the Drive displays' settings (Settings › Vehicle › Drive displays, and the Drive page's Sensors view).

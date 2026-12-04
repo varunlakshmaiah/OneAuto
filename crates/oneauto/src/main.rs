@@ -75,6 +75,7 @@ fn load_tls(cert: &str, key: &str, state: &AtomicU8) -> Result<TlsClient, TlsErr
 
 /// Reloads the certificate every round, so fixing the files needs no restart.
 /// The config is for the display open now, or 1920x1080 if none is, with the settings' tier and DPI (R39).
+#[allow(clippy::too_many_arguments)] // the session's whole context, passed once
 fn session(
     link: &mut Box<dyn Link>,
     sink: &mut PipelineSink,
@@ -413,7 +414,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         for f in ["headunit.crt", "headunit.key", "import-cert.txt"] {
-            mknodat(CWD, &d.join(f), FileType::Fifo, Mode::from_raw_mode(0o600), 0).unwrap();
+            mknodat(CWD, d.join(f), FileType::Fifo, Mode::from_raw_mode(0o600), 0).unwrap();
         }
         let (tx, rx) = std::sync::mpsc::channel();
         let p = d.clone();

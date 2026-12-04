@@ -320,7 +320,7 @@ fn render_map() {
 }
 
 fn save(out: &Path, name: &str, w: u32, h: u32, buf: &[u8]) {
-    let rgba: Vec<u8> = buf.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
+    let rgba: Vec<u8> = buf.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], 255]).collect();
     let path = out.join(format!("{name}.png"));
     let mut png = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(&path).unwrap()), w, h);
     png.set_color(png::ColorType::Rgba);
@@ -414,6 +414,7 @@ fn city_pmtiles() -> Vec<u8> {
                     let (px, py) = oneauto_maps::merc::to_px(lat, lon, z);
                     (((px - f64::from(x) * 256.0) / 256.0 * 4096.0) as i32, ((py - f64::from(y) * 256.0) / 256.0 * 4096.0) as i32)
                 };
+                #[allow(clippy::type_complexity)] // three lists of polylines
                 let (mut minor, mut major, mut medium): (Vec<Vec<(i32, i32)>>, Vec<Vec<(i32, i32)>>, Vec<Vec<(i32, i32)>>) = (Vec::new(), Vec::new(), Vec::new());
                 let step = if z >= 15 { 1 } else { 5 };
                 for k in (-60..=60).step_by(step) {

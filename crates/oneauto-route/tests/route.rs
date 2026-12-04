@@ -455,6 +455,45 @@ fn truncated_files_are_rejected() {
     assert!(Graph::from_bytes(f).is_ok());
 }
 
+/// Hostile route.oar: a valid file with bytes changed anywhere (half the rounds in the header and section tables), or
+/// with its sections filled with 0x00 or 0xFF, is refused or queried without a panic, a hang or a wild allocation.
+#[test]
+fn bit_flipped_files_never_panic() {
+    let f = small_file();
+    let mut s: u64 = 0xA076_1D64_78BD_642F;
+    let mut rnd = || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        s
+    };
+    let (mut opened, mut refused) = (0, 0);
+    for round in 0..3000 {
+        let mut c = f.clone();
+        let span = if round % 2 == 0 { (96 + 16 * 32).min(c.len()) } else { c.len() };
+        for _ in 0..1 + rnd() % 4 {
+            let at = (rnd() as usize) % span;
+            c[at] = if rnd() % 3 == 0 { 0xFF } else { rnd() as u8 };
+        }
+        match Graph::from_bytes(c) {
+            Ok(g) => {
+                opened += 1;
+                exercise(&g);
+            }
+            Err(_) => refused += 1,
+        }
+    }
+    println!("bit_flipped_files: {opened} opened (damage in unchecked data), {refused} refused");
+    assert!(refused > 100, "the checks refuse damage: {refused}");
+    for fill in [0x00u8, 0xFF] {
+        let mut c = f.clone();
+        c[96 + 16 * 32..].fill(fill);
+        if let Ok(g) = Graph::from_bytes(c) {
+            exercise(&g);
+        }
+    }
+}
+
 #[test]
 fn damaged_headers_and_tables_are_rejected() {
     let f = small_file();
