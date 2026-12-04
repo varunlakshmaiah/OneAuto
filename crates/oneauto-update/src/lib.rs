@@ -14,6 +14,7 @@ pub mod index;
 pub mod install;
 pub mod slots;
 pub mod source;
+pub mod staging;
 pub mod ui;
 
 /// Everything that can stop an update. None of them leaves the card unbootable (design §7).

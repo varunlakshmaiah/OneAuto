@@ -117,6 +117,18 @@ p1's boot sector at mount and unmount, plus the FAT and directory sectors of the
 A1/industrial card with power-loss protection, and ignition-sense hold-up once fitted (power-clock seam). Worst case:
 the card is re-flashed (the hardware test plan).
 
+### 4a. Staging on the media partition (optional; library only)
+
+Decision (0.19.0): **p5 stays the default and nothing changes for units in the field.** Today's bundle (46-52 MB) fits with the 16 MB reserve, so no unit needs more. `oneauto_update::staging` is the capacity fallback for a larger bundle, written and tested but **not wired** into OneAuto or the root helper:
+
+| Option | Verdict |
+|---|---|
+| Inactive root slot as staging | Needs root to write it, so the download would have to flow through the helper; the install then overwrites its own source. Rejected. |
+| New raw staging partition in the image layout | Safest at run time (own journal-free raw area, never mounted), but a partition-table change cannot reach units by OTA. Optional for new images later. |
+| Temporary read-write p4 window (`staging::stage`) | Works on today's layout. Window = remount rw, one directory, resumable download with the whole-file SHA-256 before the final name exists, directory fsync, window closed on every path (guard), second SHA-256 from the read-only mount. Music files are never written. A cut inside the window leaves a `.part` and exFAT's dirty flag, not a corrupt bundle. |
+
+Why not wired: p4 is mounted `uid=maps,gid=oneauto,fmask=0137,dmask=0027` and exFAT takes its owner and masks per mount, not per file; whether a remount can change them is unverified, and an unprivileged writer therefore cannot be given one directory today. Wiring needs the helper's `stage-open`/`stage-close` requests (root remount, mkdir) and one test on a real p4. Until then a short p5 is the existing "not enough room" message, with the USB and music-partition route.
+
 ## 5. The bundle (`oneauto-<version>-<kind>.oaupd`)
 
 | Bytes | Field |
