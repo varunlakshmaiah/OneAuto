@@ -135,15 +135,30 @@ gpio_in() {
 }
 # ROLE PIN LEVEL: an output driven high or low now (sysfs's "high" and "low" set it with the direction), low by
 # "release" after a power-off.
+# Returns non-zero when it refuses (the caller must not hand the pin's value file to anyone then).
 gpio_out() {
-  free_pin "$2" || return 0
-  case " $ign $rev $lights " in *" $2 "*) log "devices: GPIO $2 is an input; $1 refused"; return 0 ;; esac
+  free_pin "$2" || return 1
+  case " $ign $rev $lights " in *" $2 "*) log "devices: GPIO $2 is an input; $1 refused"; return 1 ;; esac
   # L4 (security review 0.12.0): nor a pin an earlier hw line made an input this boot (root's own list): driving a
   # car's input stage (ignition, reverse) would damage it, whatever a later line says.
-  if grep -qx "$2" "$d/inputs" 2>/dev/null; then log "devices: GPIO $2 was an input this boot; $1 refused"; return 0; fi
-  grep -q "^$1 " "$d/outputs" 2>/dev/null && return 0
-  gpio_export "$2" || return 0
+  if grep -qx "$2" "$d/inputs" 2>/dev/null; then log "devices: GPIO $2 was an input this boot; $1 refused"; return 1; fi
+  grep -q "^$1 $2 " "$d/outputs" 2>/dev/null && return 0
+  # One role per pin and one pin per role (lines are "role pin n"): a pin another output has is never taken over.
+  if grep -q " $2 " "$d/outputs" 2>/dev/null || grep -q "^$1 " "$d/outputs" 2>/dev/null; then log "devices: GPIO $2 or the role $1 is an output already; $1 refused"; return 1; fi
+  gpio_export "$2" || return 1
   echo "$3" >"$g/direction" && echo "$1 $2 $n" >>"$d/outputs" && log "devices: $1 on GPIO $2, $3"
+}
+# The fan's backstop: OneAuto drives the pin low once it has a good temperature; while no OneAuto process is there (a crash, a
+# kill, a restart) the pin goes back high, fan on. One watcher, started once. A hung OneAuto still leaves the last level.
+fan_watch() {
+  [ ! -e "$d/fan-watch" ] || return 0
+  : >"$d/fan-watch"
+  (
+    while :; do
+      sleep 5
+      pidof oneauto >/dev/null || echo 1 >"$1" 2>/dev/null
+    done
+  ) &
 }
 # Vehicle parts (docs/user/knobs-and-rings.md): OneAuto's parts file (parts::PartsSettings::parts_line), read as oneauto, 64
 # bytes at most, within 2 s: six numbers, "knobA knobB knobSwitch fan ring unused" (a part off: 0). The knob's three pins become
@@ -163,7 +178,8 @@ parts() {
   [ -n "$h" ] || return 0
   [ $# = 6 ] || { log "parts: the parts file is not six numbers; ignored"; return 0; }
   for x in "$@"; do
-    case $x in '' | *[!0-9]* | ???*) log "parts: the parts file has junk; ignored"; return 0 ;; esac
+    # No leading zero: "08" is a bad octal number in $(( )) (a root daemon that aborts), "010" is 8.
+    case $x in '' | *[!0-9]* | ???* | 0?) log "parts: the parts file has junk; ignored"; return 0 ;; esac
   done
   ka=$1 kb=$2 ks=$3 fanp=$4 ring=$5
   gpio_base || return 0
@@ -174,7 +190,7 @@ parts() {
     else
       kn=''
       for pin in "$ka" "$kb" "$ks"; do
-        if grep -qx "$pin" "$d/outputs" 2>/dev/null; then log "parts: GPIO $pin is an output this boot; the knob refused"; kn=''; break; fi
+        if grep -q " $pin " "$d/outputs" 2>/dev/null; then log "parts: GPIO $pin is an output this boot; the knob refused"; kn=''; break; fi
         free_pin "$pin" && gpio_export "$pin" && echo in >"$g/direction" && echo "$pin" >>"$d/inputs" || { kn=''; break; }
         kn="$kn $n"
       done
@@ -185,9 +201,13 @@ parts() {
     if grep -qx "$fanp" "$d/inputs" 2>/dev/null; then
       log "parts: GPIO $fanp was an input this boot; the fan refused"
     else
-      gpio_out fan "$fanp" low
-      fn=$((chip + fanp))
-      if chown oneauto:oneauto "$sys/class/gpio/gpio$fn/value" 2>/dev/null; then echo "fan $fn" >>"$d/parts.tmp"; else log "parts: the fan's pin is not set up"; fi
+      # High: the fan is on until OneAuto says otherwise (fan_watch puts it back when OneAuto is gone).
+      if gpio_out fan "$fanp" high && fn=$((chip + fanp)) && chown oneauto:oneauto "$sys/class/gpio/gpio$fn/value" 2>/dev/null; then
+        echo "fan $fn" >>"$d/parts.tmp"
+        fan_watch "$sys/class/gpio/gpio$fn/value"
+      else
+        log "parts: the fan's pin is not set up"
+      fi
     fi
   fi
   chmod 0644 "$d/parts.tmp" && mv -f "$d/parts.tmp" "$d/parts"
