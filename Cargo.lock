@@ -3776,6 +3776,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oneauto-sandbox-probe"
+version = "0.19.0"
+dependencies = [
+ "libc",
+ "oneauto-data",
+]
+
+[[package]]
 name = "oneauto-screen"
 version = "0.19.0"
 dependencies = [
