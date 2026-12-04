@@ -234,7 +234,7 @@ Planned work, roughly in order. Nothing here is built yet unless marked; contrib
 - [ ] Call audio: echo cancellation, noise suppression, microphone auto-EQ
 
 **Boot and platform**
-- [ ] Reach 6 s from power-on (now about 7.8 s): smaller kernel, then bootloader settings
+- [ ] Reach 6 s from power-on (now about 7.8 s): smaller kernel, then bootloader settings (plan in `docs/design/boot-6s.md`; opt-in fast kernel and fast-boot profile coded, not built or timed on a Pi; software alone reaches about 7.0 to 7.5 s)
 - [ ] Wake on ignition
 - [ ] A desktop UI simulator for trying screens without a Pi
 
@@ -243,7 +243,7 @@ Planned work, roughly in order. Nothing here is built yet unless marked; contrib
 - [ ] Bluetooth LE tyre sensors and BLE OBD-II adapters
 - [ ] Dashcam on the hardware H.264 encoder, with incident saves from the motion sensor
 - [ ] CSI camera (libcamera) for reverse and dash views
-- [ ] GPU-rendered UI and GPU vector maps (V3D), after measuring the boot-time cost
+- [ ] GPU-rendered UI and GPU vector maps (V3D), after measuring the boot-time cost (`[perf] renderer` setting and an opt-in Mesa image option exist; the renderer itself needs a Pi, see `docs/design/boot-6s.md`)
 - [ ] Core isolation for video and audio pacing; temperature-driven fan; power button
 - [ ] USB SSD boot; USB mass-storage mode for copying maps and music from a laptop
 - [ ] Second screen on HDMI 1; I2S DAC or amplifier HATs; DSI touchscreens
