@@ -1,0 +1,22 @@
+# OneAuto fast kernel (docs/design/boot-6s.md section 3): OPT IN, never in the default image. ONEAUTO_FAST_KERNEL=1 tools/br.sh ...
+# adds this after linux.fragment (br.sh appends it to the defconfig's kernel fragment list and builds in its own output).
+# Only trims: a smaller Image is read off the SD card faster (86 ms per MB, docs/dev/boot-times.md) and unused code is not
+# started. Nothing here is built or timed yet: size_gain is an estimate until `tools/br.sh check-kernel` and the Pi say so.
+# (merge_config greps each symbol it sets, comments included, so no comment here may name one.)
+# Compile for size: the compiler's -Os, typically 10 to 15 % off the Image; the CPU cost is far below what the UI's software renderer needs.
+CONFIG_CC_OPTIMIZE_FOR_SIZE=y
+# CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE is not set
+# 32-bit user programs (and the arm64 emulation of their old instructions): the image's userland is all AArch64.
+# CONFIG_COMPAT is not set
+# io_uring and the bpf system call: OneAuto's system-call filter denies both, and the command line sets their sysctls to off.
+# CONFIG_IO_URING is not set
+# CONFIG_BPF_SYSCALL is not set
+# Swap and kexec: a read-only root has no swap file, and nothing reboots into a second kernel.
+# CONFIG_SWAP is not set
+# CONFIG_KEXEC is not set
+# Debug files: nothing mounts debugfs.
+# CONFIG_DEBUG_FS is not set
+# CONFIG_SLUB_DEBUG is not set
+# Struct page setup on all CPUs while init starts (kernel on 4 and 8 GB boards). The build drops it silently where the
+# architecture does not allow it, and check-kernel then says so.
+CONFIG_DEFERRED_STRUCT_PAGE_INIT=y

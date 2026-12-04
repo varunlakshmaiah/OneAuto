@@ -1,0 +1,11 @@
+# OneAuto GPU image (docs/design/boot-6s.md section 7): OPT IN, never part of the default or dev defconfig.
+# ONEAUTO_GPU=1 tools/br.sh config|build [dev] merges this over the profile's defconfig (merge-fragment.awk, like dev.fragment)
+# and builds in its own output (out-car-gpu). It gives the image Mesa with the Pi 4's V3D (OpenGL ES 3.1) and the VC4
+# display driver behind EGL on GBM. br.sh also adds board/oneauto/linux-gpu.fragment (the kernel's V3D driver) to the kernel's list. OneAuto itself has no GPU renderer yet, so this only
+# makes the image able to run one; the symbols are Buildroot 2025.02's (package/mesa3d/Config.in).
+BR2_PACKAGE_MESA3D=y
+BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_V3D=y
+BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_VC4=y
+BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_KMSRO=y
+BR2_PACKAGE_MESA3D_OPENGL_EGL=y
+BR2_PACKAGE_MESA3D_OPENGL_ES=y

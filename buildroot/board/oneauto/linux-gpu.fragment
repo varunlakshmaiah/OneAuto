@@ -1,0 +1,4 @@
+# The kernel's side of buildroot/configs/oneauto_gpu.fragment (OPT IN, ONEAUTO_GPU=1): the Pi 4's V3D render driver, built in
+# so /dev/dri/renderD128 exists when the UI starts (a module would load after the first frame). It adds its probe to the
+# boot (the cost to measure on a Pi, docs/design/boot-6s.md section 7); the car kernel keeps it off.
+CONFIG_DRM_V3D=y
