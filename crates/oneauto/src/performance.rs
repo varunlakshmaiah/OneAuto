@@ -4,6 +4,11 @@
 //! reboot (no `isolcpus`, nothing in the image's command line). Threads are told apart by name; a thread started later
 //! (GStreamer makes its streaming threads when a stream starts, and a thread inherits its parent's cores) is placed at the
 //! next pass. Off: every thread may run on every core again. Best effort: a thread that cannot be placed is left as it is.
+//!
+//! The audio thread also gets the real-time class SCHED_FIFO at a low priority (`AUDIO_RT_PRIO`), so a busy video or UI
+//! thread never delays a mixer period. It needs CAP_SYS_NICE (or an RLIMIT_RTPRIO); when the kernel says no, the thread
+//! stays in the normal class, once logged, and the pinning still applies. For the full effect the kernel's command line
+//! wants `isolcpus=3 nohz_full=3 rcu_nocbs=3`, which the image does NOT set (docs/dev/performance.md).
 
 use std::io;
 
@@ -16,6 +21,9 @@ pub const MODES: [&str; 2] = ["off", "dedicated"];
 pub fn is_dedicated(name: &str) -> bool {
     matches!(name, "display" | "audio") || ["dec:", "parse:", "src:"].iter().any(|p| name.starts_with(p))
 }
+
+/// The audio thread's SCHED_FIFO priority: above every normal thread, far below the kernel's own (1 to 99).
+pub const AUDIO_RT_PRIO: i32 = 20;
 
 /// Which cores each group may use.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,6 +48,10 @@ pub trait Threads {
     fn cores(&self) -> usize;
     fn list(&self) -> Vec<(i32, String)>;
     fn set(&mut self, tid: i32, cpus: &[usize]) -> io::Result<()>;
+    /// SCHED_FIFO at `Some(priority)`, the normal class at `None`. The default does nothing (a fake without a scheduler).
+    fn set_rt(&mut self, _tid: i32, _prio: Option<i32>) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// The state between passes: what was placed last, so that a pass with nothing new does nothing.
@@ -47,6 +59,9 @@ pub trait Threads {
 pub struct Placer {
     placed: Vec<(i32, bool)>,
     active: bool,
+    /// Threads now in the real-time class, and whether the kernel refused it (then it is not asked again).
+    rt: Vec<i32>,
+    rt_denied: bool,
 }
 
 impl Placer {
@@ -59,6 +74,10 @@ impl Placer {
                 return 0;
             }
             self.placed.clear();
+            for tid in std::mem::take(&mut self.rt) {
+                let _ = t.set_rt(tid, None);
+            }
+            self.rt_denied = false;
             let all: Vec<usize> = (0..cores).collect();
             return t.list().into_iter().filter(|(tid, _)| t.set(*tid, &all).is_ok()).count();
         }
@@ -74,6 +93,15 @@ impl Placer {
             }
             if t.set(tid, if ded { &plan.dedicated } else { &plan.rest }).is_ok() {
                 n += 1;
+                if name == "audio" && !self.rt_denied {
+                    match t.set_rt(tid, Some(AUDIO_RT_PRIO)) {
+                        Ok(()) => self.rt.push(tid),
+                        Err(e) => {
+                            log::info!("performance: the audio thread stays in the normal class ({e}); it needs CAP_SYS_NICE");
+                            self.rt_denied = true;
+                        }
+                    }
+                }
             } else {
                 now.pop(); // not placed: tried again at the next pass
             }
@@ -113,6 +141,14 @@ impl Threads for Proc {
             if libc::sched_setaffinity(tid, std::mem::size_of::<libc::cpu_set_t>(), &set) == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
         }
     }
+
+    fn set_rt(&mut self, tid: i32, prio: Option<i32>) -> io::Result<()> {
+        let param = libc::sched_param { sched_priority: prio.unwrap_or(0) };
+        // RESET_ON_FORK: a process the thread spawns does not inherit the real-time class.
+        let policy = if prio.is_some() { libc::SCHED_FIFO | libc::SCHED_RESET_ON_FORK } else { libc::SCHED_OTHER };
+        // SAFETY: the call reads `param`, which lives through it.
+        if unsafe { libc::sched_setscheduler(tid, policy, &param) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+    }
 }
 
 #[cfg(test)]
@@ -144,6 +180,8 @@ mod tests {
         threads: Vec<(i32, String)>,
         set: Vec<(i32, Vec<usize>)>,
         refuse: Option<i32>,
+        rt: Vec<(i32, Option<i32>)>,
+        rt_refused: bool,
     }
 
     impl Threads for Fake {
@@ -160,11 +198,15 @@ mod tests {
             self.set.push((tid, cpus.to_vec()));
             Ok(())
         }
+        fn set_rt(&mut self, tid: i32, prio: Option<i32>) -> io::Result<()> {
+            self.rt.push((tid, prio));
+            if self.rt_refused && prio.is_some() { Err(io::Error::from_raw_os_error(1)) } else { Ok(()) }
+        }
     }
 
     fn fake(cores: usize) -> Fake {
         let t = |tid, n: &str| (tid, n.to_string());
-        Fake { cores, threads: vec![t(1, "display"), t(2, "audio"), t(3, "power"), t(4, "dec:src")], set: Vec::new(), refuse: None }
+        Fake { cores, threads: vec![t(1, "display"), t(2, "audio"), t(3, "power"), t(4, "dec:src")], set: Vec::new(), refuse: None, rt: Vec::new(), rt_refused: false }
     }
 
     #[test]
@@ -182,6 +224,30 @@ mod tests {
         assert!(f.set.iter().all(|s| s.1 == [0, 1, 2, 3]), "off: every core again");
         f.set.clear();
         assert_eq!(p.pass(&mut f, false), 0, "and only once");
+    }
+
+    #[test]
+    fn only_the_audio_thread_gets_the_real_time_class_and_loses_it_when_off() {
+        let (mut f, mut p) = (fake(4), Placer::default());
+        p.pass(&mut f, true);
+        assert_eq!(f.rt, [(2, Some(AUDIO_RT_PRIO))]);
+        p.pass(&mut f, true);
+        assert_eq!(f.rt.len(), 1, "once");
+        p.pass(&mut f, false);
+        assert_eq!(f.rt[1], (2, None), "off: the normal class again");
+    }
+
+    #[test]
+    fn a_kernel_that_refuses_real_time_leaves_the_thread_pinned_and_is_not_asked_again() {
+        let (mut f, mut p) = (fake(4), Placer::default());
+        f.rt_refused = true;
+        p.pass(&mut f, true);
+        assert_eq!(f.set[1], (2, vec![3]), "still pinned");
+        f.threads.push((9, "audio".into()));
+        p.pass(&mut f, true);
+        assert_eq!(f.rt.len(), 1, "no second try");
+        p.pass(&mut f, false);
+        assert_eq!(f.rt.len(), 1, "nothing to undo");
     }
 
     #[test]
