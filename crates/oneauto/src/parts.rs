@@ -461,7 +461,9 @@ pub fn supervise(hub: crate::settings::SettingsHub, router: crate::input::route:
     let map = Arc::new(Mutex::new(knobmap::Map::default()));
     let curve = Arc::new(Mutex::new(Curve::default()));
     let ring_cfg = Arc::new(Mutex::new((16u8, 25u8)));
-    let (mut knob, mut fan_w, mut ring_w): (Option<Worker<[u32; 3]>>, Option<Worker<u32>>, Option<Worker<()>>) = (None, None, None);
+    let mut knob: Option<Worker<[u32; 3]>> = None;
+    let mut fan_w: Option<Worker<u32>> = None;
+    let mut ring_w: Option<Worker<()>> = None;
     let mut said = String::new();
     loop {
         std::thread::sleep(Duration::from_secs(1));

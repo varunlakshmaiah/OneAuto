@@ -42,8 +42,13 @@ blinking four times a second. Priority: alert, call, speeding, night, ignition.
 a GPIO's sysfs `value`. **Safe default: if the CPU temperature cannot be read the fan runs at 100 %**; if the output
 cannot be written the status says "cannot be driven".
 
-## Not done
+## In OneAuto (settings and screens)
 
-- The runtime that reads the knob's pins (needs root to export them: a second hw file in `oneauto-power`, and a 1 ms
-  thread in the sensor process), the ring and fan threads, the settings rows and the Devices-page entries.
-- Context mapping in the UI (`UiInput` for the dial).
+- Settings > Vehicle > **Knob and ring**: second knob on or off, what a turn does (three tables), the ring on or off and its brightness. The pins, the LED count and the fan's two temperatures are on Settings > Vehicle > Devices > Control knob and > Fan and LED ring, and the fan's on Settings > Power > Cooling fan. All are in the `[parts]` table of `settings.toml`.
+- Turning something on writes OneAuto's `parts` file and asks root (`oneauto-power`, request `i`) to export the pins: inputs for the knob, an output for the fan (GPIO 24, high above the curve), each only from the free pins (5, 19, 21, 24, 26). The knob's pull-ups are config.txt's `gpio=19,21,26=pu` (commented in the default image: remove the `#`). The knob is read from sysfs every millisecond by one thread; with no pins it says so on Devices.
+- The ring needs `dtparam=spi=on` in `config.txt` (commented in the default image) and `oneauto-modules` loads `spidev` at boot only if the ring was on at the last start, so **switch the ring on, restart, then it lights**. SPI0 is the CAN HAT's bus: use one or the other (and a ring needs `/dev/spidev0.0`, which a SPI CAN HAT overlay replaces).
+- Turn table presets: Default, Scroll everywhere, Volume first; a table of your own can be typed into `knob_map`. A turn on Climate is the temperature, on the map the zoom, on the radio a seek.
+
+## Not done / simulated
+
+- Nothing has met the real parts. The fan uses on and off only (the PWM output of `oneauto-ctl` is not wired); the ring's speeding colour follows the map's speed-limit sign only while guiding.

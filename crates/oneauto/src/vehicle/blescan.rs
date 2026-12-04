@@ -75,14 +75,9 @@ pub struct View {
 }
 
 /// The look's decoded lines: sensors only, a repeated unchanged reading held back (`REPEAT`).
+#[derive(Default)]
 pub struct Filter {
     seen: HashMap<[u8; 6], (Instant, Vec<u8>)>,
-}
-
-impl Default for Filter {
-    fn default() -> Self {
-        Filter { seen: HashMap::new() }
-    }
 }
 
 impl Filter {

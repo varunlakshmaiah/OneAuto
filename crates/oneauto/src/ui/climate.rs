@@ -114,7 +114,7 @@ pub fn page(m: &Model, u: Units) -> Page {
     } else {
         "Read-only: no interface is set to the bus role, so nothing can be sent (the car's own bus is listen-only)".to_string()
     };
-    let example = if p.example { " (an example, not a real vehicle)" } else { "" };
+    let example = if p.example && !p.name.to_lowercase().contains("example") { " (an example, not a real vehicle)" } else { "" };
     Page {
         title: format!("{}{example}", if p.name.is_empty() { "Climate" } else { &p.name }),
         note,

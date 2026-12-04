@@ -8,8 +8,10 @@
 //!   agent of aa-wireless (the default one, which rejects legacy PINs) is not asked. It accepts nothing but the device it
 //!   was told to pair with.
 //! - `trust`: `Trusted = true`, so BlueZ reconnects it by itself.
+//!
 //! The reconnect loop (the remembered adapter, `Backoff`) is `bluez::Bluetooth`'s; this file's `State` is what both share
 //! with the Devices page.
+//!
 //! shortcut: one connection to the system bus per command, dropped after; a scan is not a background service.
 
 use std::collections::HashMap;
@@ -243,10 +245,10 @@ impl Zbus {
         let path = OwnedObjectPath::try_from(AGENT_PATH).map_err(|e| e.to_string())?;
         let am = Some("org.bluez.AgentManager1");
         // AlreadyExists is a leftover of this same connection's: fine.
-        if let Err(e) = conn.call_method(Some(BLUEZ), "/org/bluez", am, "RegisterAgent", &(path, "KeyboardOnly")) {
-            if !matches!(&e, zbus::Error::MethodError(n, _, _) if n.as_str() == "org.bluez.Error.AlreadyExists") {
-                return Err(e.to_string());
-            }
+        if let Err(e) = conn.call_method(Some(BLUEZ), "/org/bluez", am, "RegisterAgent", &(path, "KeyboardOnly"))
+            && !matches!(&e, zbus::Error::MethodError(n, _, _) if n.as_str() == "org.bluez.Error.AlreadyExists")
+        {
+            return Err(e.to_string());
         }
         Ok(Zbus { conn, slot })
     }

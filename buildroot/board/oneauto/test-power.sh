@@ -556,6 +556,28 @@ ask d
 ! grep -q 'amplifier remote-on' "$tmp/kmsg" || fail "an amplifier without a pin"
 echo "ok $t"
 
+t=parts_file_brings_up_the_knob_and_the_fan # vehicle parts: three inputs, one output given to oneauto, a list for OneAuto
+card
+devices_sys
+echo '19 26 21 24 1 0' >"$tmp/data/parts"
+start
+await ready
+await 'the second knob on GPIO 19, 26 and 21'
+await 'fan on GPIO 24, low'
+/bin/sleep 0.3
+grep -qxF "setpriv --nnp chpst -u oneauto:oneauto head -c 64 $tmp/data/parts" "$tmp/log" || fail "the parts file was not read as oneauto, 64 bytes"
+[ "$(cat "$tmp/run/oneauto-power/parts")" = "$(printf 'knob 531 538 533\nfan 536')" ] || fail "parts list: $(cat "$tmp/run/oneauto-power/parts")"
+[ "$(cat "$tmp/sys/class/gpio/gpio531/direction")" = in ] && [ "$(cat "$tmp/sys/class/gpio/gpio536/direction")" = low ] || fail "directions"
+grep -qxF "chown oneauto:oneauto $tmp/sys/class/gpio/gpio536/value" "$tmp/log" || fail "the fan's value file was not given to oneauto"
+# Junk, a repeated pin and a pin that is not free are refused; nothing is set up twice.
+for bad in 'junk' '19 19 21 0 0 0' '19 26 21 3 0 0' '1 2 3'; do
+  echo "$bad" >"$tmp/data/parts"
+  ask i
+  /bin/sleep 0.3
+done
+grep -q "GPIO 3 is not a free pin" "$tmp/kmsg" || fail "a pin that is not free was not refused"
+echo "ok $t"
+
 t=hw_file_junk_and_taken_pins_are_refused
 for bad in 'x' '1 1 17' '1 1 17 27 22 16 20 5 9' '1 1 17 27 22 16 $(reboot)' '1 1 1234 27 22 16 20'; do
   card

@@ -697,7 +697,7 @@ mod linux {
             lines.extend(run.engine.tick(now));
             if run.sim && run.climate.as_ref().is_some_and(|c| c.1.is_some()) && now.saturating_duration_since(climate_at) >= Duration::from_secs(1) {
                 climate_at = now;
-                lines.extend(run.loopback.values().map(|(chan, v)| Line::Value { src: oneauto_sensors::chan::Src::Can, chan, v }));
+                lines.extend(run.loopback.values().map(|(chan, v)| Line::Value { src: oneauto_can::proto::Src::Can, chan, v }));
             }
             // vehnet 4: the announce requests the sensor bus allows, on its own socket (a Talker) or to the simulator.
             for (iface, f) in run.engine.outbox() {

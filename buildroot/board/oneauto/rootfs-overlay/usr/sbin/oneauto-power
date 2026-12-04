@@ -149,7 +149,7 @@ gpio_out() {
 # bytes at most, within 2 s: six numbers, "knobA knobB knobSwitch fan ring unused" (a part off: 0). The knob's three pins become
 # inputs, and the fan's an output (low) whose value file is given to oneauto; each pin must be one of $pins and none another
 # role's. What is up is written to $d/parts for OneAuto ("knob A B SW", "fan N": sysfs numbers). The ring needs no pin here: its
-# SPI0 node is for oneauto (mdev) once spidev loads, which only a ring that is on asks for. Only additions: what is up stays
+# SPI0 node is for oneauto (mdev); spidev is loaded by oneauto-modules, only for a ring that is on. Only additions: what is up stays
 # up until the next start.
 parts() {
   f=$data/parts h=''
@@ -189,9 +189,6 @@ parts() {
       fn=$((chip + fanp))
       if chown oneauto:oneauto "$sys/class/gpio/gpio$fn/value" 2>/dev/null; then echo "fan $fn" >>"$d/parts.tmp"; else log "parts: the fan's pin is not set up"; fi
     fi
-  fi
-  if [ "$ring" = 1 ]; then
-    modprobe spidev 2>/dev/null || log "parts: no spidev module: the ring cannot be driven"
   fi
   chmod 0644 "$d/parts.tmp" && mv -f "$d/parts.tmp" "$d/parts"
 }
