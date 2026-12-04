@@ -154,6 +154,17 @@ device: measure frame time on the Map page and the boot to the first frame, both
 
 ## 8. Cargo release profile
 
-There is no `[profile.release]`: the defaults apply (opt-level 3, no LTO, 16 codegen units, `panic = "unwind"`, symbols stripped later by
-Buildroot). `panic = "abort"` is out: the display, audio and health threads catch panics and restart (`panics.rs`, `health/watchdog.rs`,
-`display/run.rs`, `restarting`). See `docs/dev/boot-times.md`'s table in section 9 below for the LTO result, if it was measured.
+There is no `[profile.release]`: the defaults apply (opt-level 3, no LTO, 16 codegen units, `panic = "unwind"`).
+`panic = "abort"` is out: the display, audio and health threads catch panics and restart (`panics.rs`, `health/watchdog.rs`, `display/run.rs`).
+
+Measured here (native aarch64 Docker, `cargo build --release -p oneauto --bin oneauto`, one job, `strip`ped, this branch's tree):
+
+| profile | build time | stripped `oneauto` |
+|---|---|---|
+| default | 510 s | 29,500,720 B |
+| `lto = "thin"`, `codegen-units = 1` | 671 s (+32 %) | 27,206,976 B (-2.29 MB, -7.8 %) |
+
+(The image's binary is 12.9 MB per docs/dev/buildroot.md, so this host build differs in features or target; only the ratio is meaningful.)
+**Not changed.** The binary is paged in from squashfs on demand, so 7.8 % of its size is at most a few tens of milliseconds, and no start-up
+timing exists to show a gain; without that number the longer build and the risk of a different inlining are not justified. To decide: build the
+image once each way and compare `oneauto started` with `tools/dev-push.sh --boot-times` (the binary can be pushed alone with `tools/br.sh app`).
