@@ -2991,7 +2991,7 @@ fn focus_moves_on_every_page() {
             // f-maps: the Map page; offline navigation's Search page.
             (Screen::Map, false), (Screen::NavSearch, false),
             // f-radio: the Radio page, its tools, the Emergency page.
-            (Screen::Radio, false), (Screen::RadioTools, false), (Screen::Emergency, false),
+            (Screen::Radio, false), (Screen::RadioTools, false), (Screen::Emergency, false), (Screen::Hobby, false),
         ];
         let sides = [LayoutMode::Shell, LayoutMode::Split, LayoutMode::Strip].map(|l| (Screen::Projection, true, l));
         for (screen, phone, layout) in screens.into_iter().map(|(s, p)| (s, p, LayoutMode::Full)).chain(sides) {
@@ -3038,6 +3038,23 @@ fn focus_moves_on_every_page() {
         let presets = oneauto::radio::RadioSettings { presets: radio_presets(), ..Default::default() };
         ui.set_radio(&oneauto::radio::RadioView::default(), &presets, Some(oneauto_radio::arbiter::Mode::Fm { hz: 98_300_000 }), true);
         assert_focus_graph(&mut ui, &format!("{theme} {w}x{h} Radio with presets"));
+        ui.set_radio(&oneauto::radio::RadioView::default(), &Default::default(), None, false);
+        // f-radio hobby modes: the Hobby page's four tabs, with stations, sondes and a DRM status in the lists.
+        let now = std::time::Instant::now();
+        let heard = oneauto::radio::RadioView {
+            position: Some((13.0, 80.0)),
+            aprs: vec![oneauto::radio::AprsHeard { st: oneauto_radio::aprs::Station { call: "VU2ABC-9".into(), lat: 13.1, lon: 80.0, symbol: ('/', '>'), course: None, speed_kt: None, comment: "Test".into() }, at: now, count: 2 }; 5],
+            sondes: vec![oneauto::radio::SondeHeard { fix: oneauto_radio::sonde::Fix { serial: "T1234567".into(), frame: 7, lat: 13.2, lon: 80.1, alt_m: 12_345.0, climb: -4.5, sats: 9 }, hz: 403_000_000, snr: 14.0, at: now }; 5],
+            ..Default::default()
+        };
+        ui.set_radio(&heard, &Default::default(), None, false);
+        for tab in 0..4 {
+            ui.set_screen(Screen::Home);
+            ui.set_screen(Screen::Hobby);
+            tap(&mut ui, 1, 1);
+            press(&mut ui, &[vec![UiKey::Next; tab + 2], vec![UiKey::Enter]].concat());
+            assert_focus_graph(&mut ui, &format!("{theme} {w}x{h} Hobby tab {tab}"));
+        }
         ui.set_radio(&oneauto::radio::RadioView::default(), &Default::default(), None, false);
         // drive: each Drive view (its keys change the page, so each is its own line); and the takeover's Acknowledge.
         ui.set_screen(Screen::Drive);
@@ -3364,6 +3381,25 @@ fn radio_tile_page_and_keys() {
     for a in [UiAction::Radio(RadioCmd::Calibrate), UiAction::Radio(RadioCmd::SaveCal), UiAction::OpenRadio] {
         assert!(find(&mut ui, w, h, &a).is_some(), "{a:?} on Tools");
     }
+    // Tools › Hobby: the knob's line is Back, the four tabs, Listen and the two steps; Listen tunes the tab's mode (the
+    // setting's frequency); the Passes tab has no Listen; Back returns to Tools.
+    ui.set_screen(Screen::RadioTools);
+    assert!(find(&mut ui, w, h, &UiAction::OpenHobby).is_some(), "Hobby on Tools");
+    ui.set_screen(Screen::Hobby);
+    tap(&mut ui, 1, 1);
+    assert_eq!(press(&mut ui, &[[UiKey::Next; 6].as_slice(), &[UiKey::Enter]].concat()), [UiAction::Radio(RadioCmd::Tune(Mode::Aprs { hz: 145_825_000 }))], "Listen, on APRS");
+    assert_eq!(press(&mut ui, &[[UiKey::Next; 2].as_slice(), &[UiKey::Enter]].concat()), [UiAction::SetSetting(SettingChange::AprsHz(144_390_000))], "the next region");
+    assert_eq!(press(&mut ui, &[[UiKey::Prev; 5].as_slice(), &[UiKey::Enter]].concat()), [], "the Sondes tab");
+    assert_eq!(press(&mut ui, &[[UiKey::Next; 3].as_slice(), &[UiKey::Enter]].concat()), [UiAction::Radio(RadioCmd::Tune(Mode::Sonde { hz: 403_000_000 }))], "Listen, on Sondes");
+    ui.set_screen(Screen::Home);
+    ui.set_screen(Screen::Hobby);
+    tap(&mut ui, 1, 1);
+    assert_eq!(press(&mut ui, &[[UiKey::Next; 4].as_slice(), &[UiKey::Enter]].concat()), [], "the Passes tab");
+    assert_eq!(press(&mut ui, &[[UiKey::Next; 2].as_slice(), &[UiKey::Enter]].concat()), [], "Passes: the step keys only (no Listen), no passes yet");
+    ui.set_screen(Screen::Home);
+    ui.set_screen(Screen::Hobby);
+    tap(&mut ui, 1, 1);
+    assert_eq!(press(&mut ui, &[UiKey::Next, UiKey::Enter]), [UiAction::OpenRadioTools(98_300_000)], "Back");
     // Apps › Emergency: a group off asks for the licence first.
     ui.set_screen(Screen::Emergency);
     assert!(find(&mut ui, w, h, &UiAction::Radio(RadioCmd::Squelch)).is_some(), "the squelch");

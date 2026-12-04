@@ -1191,6 +1191,7 @@ fn control(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::CallCleanup => ("Call clean-up".into(), s.call_cleanup),
         ButtonId::SpeechVoice => ("Voice prompts".into(), s.speech.voice),
         ButtonId::SpeedAlert => ("Speed limit alert".into(), s.navigation.speed_alert),
+        ButtonId::DrmSwitch => ("DRM".into(), s.drm),
         ButtonId::Dsp => (name, s.dsp.on && dsp_off(v).is_none()),
         ButtonId::Bench => (name, v.bench),
         ButtonId::DriveDemo => (name, s.drive.demo),
@@ -5586,6 +5587,12 @@ mod tests {
                 vec!["Hotspot password: new after Forget | paired phones get the new one by themselves | false".into()],
                 vec!["Share my position: off | with the mesh radio's other units | false".into(), "Messages | the off-grid mesh messenger | false | link".into()],
                 vec!["Maps | installed map packs, check their files | false | link".into(), "Speed limit alert: off | says the limit once when you go over it | false".into()],
+                vec![
+                    "APRS region: ISS / India | 145.825 MHz | false".into(),
+                    "Radiosonde frequency: 403.000 MHz | RS41 sondes only, 400 to 406 MHz | false".into(),
+                    "Satellite passes: all files | element files in the tle folder of the media partition | false".into(),
+                    "DRM: on | needs the Dream decoder; AAC services only | false".into(),
+                ],
                 vec!["Devices | detect and add the OBD adapter, sensors, clock, inputs and knob | false | link".into(), "Sensors and tyres | IMU calibration, tyre sensors, each sensor's state | false | link".into()],
                 vec!["Controls | keys, remotes, knobs and the steering wheel's buttons | false | link".into()],
                 vec!["Demo drive: off | a synthetic drive in place of the car and the sensors | false".into(), "Test alert | the strip, the block and the takeover, once | false | link".into()],
@@ -5611,7 +5618,7 @@ mod tests {
              "Units: Metric", "Speed: km/h", "Distance: km", "Temperature: °C", "Pressure: bar", "Fuel economy: L/100 km", "Altitude: m", "Coordinates: Decimal degrees", "Backlight: PWM on GPIO 18", "Turn the screen off with the ignition: off",
              "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources", "Call clean-up: on", "Voice prompts: on", "Voice volume: 80 %",
              "Pair phone", "Wireless: off", "After unplugging: reconnect wirelessly", "Video: 1080p", "DPI: 200", "Android Auto layout: strip",
-             "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages", "Maps", "Speed limit alert: off",
+             "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages", "Maps", "Speed limit alert: off", "APRS region: ISS / India", "Radiosonde frequency: 403.000 MHz", "Satellite passes: all files", "DRM: on",
              "Devices", "Sensors and tyres", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera",
              "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Restart", "Power off", "Power button: off", "Software update", "Time zone: UTC", "Clock: 24 hour", "Date: Day, month", "Performance: off", "Diagnostics", "About", "Save a support bundle"]
         );

@@ -20,7 +20,7 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use super::UiAction;
 use super::app::{self, ButtonId, MediaRow};
 use crate::radio::{AprsHeard, RadioCmd, RadioView, SondeHeard};
-use crate::settings::{APRS_HZ, SONDE_HZ, SettingChange, Settings};
+use crate::settings::{SONDE_HZ, SettingChange, Settings};
 
 /// The media partition's mount point, and the folder in it the owner puts the element files in.
 const MEDIA: &str = "/run/media";
@@ -111,10 +111,6 @@ fn mhz(hz: u32) -> String {
 
 fn row(text: String, note: String, current: bool) -> MediaRow {
     MediaRow { text: text.into(), note: note.into(), current, ..Default::default() }
-}
-
-fn info(text: &str, note: &str) -> MediaRow {
-    MediaRow { text: text.into(), note: note.into(), info: true, ..Default::default() }
 }
 
 /// What an APRS symbol (table, code) is, for the common ones.
@@ -576,7 +572,7 @@ fn status(p: &Page, i: &In) -> (String, String, bool) {
             };
             (head, line, warn)
         }
-        Tab::Drm => (format!("DRM {}", mhz(p.drm_freq(i.last))), String::new(), false),
+        Tab::Drm => (format!("DRM {} kHz", p.drm_freq(i.last) / 1000), String::new(), false),
     }
 }
 
@@ -615,7 +611,7 @@ fn sonde_detail(x: &SondeHeard, pos: Option<(f64, f64)>, now: Instant) -> String
 fn drm_panel(p: &Page, i: &In) -> (String, String, String, String, bool) {
     let (s, v) = (i.settings, i.view);
     let hz = p.drm_freq(i.last);
-    let freq = format!("{} · medium wave", mhz(hz));
+    let freq = format!("{} kHz · medium wave", hz / 1000);
     let warn = |t: &str| (t.to_string(), String::new(), freq.clone(), String::new(), true);
     if !s.drm {
         return warn("DRM is off in Settings");
@@ -710,8 +706,8 @@ mod tests {
     use oneauto_radio::aprs::Station;
     use oneauto_radio::sonde::Fix;
 
-    const ISS_L1: &str = "1 25544U 98067A   24001.50000000  .00016717  00000-0  10270-3 0  9003";
-    const ISS_L2: &str = "2 25544  51.6400 247.4627 0006703 130.5360 325.0288 15.50000000 10009";
+    const ISS_L1: &str = "1 25544U 98067A   08264.51782528 -.00002182  00000-0 -11606-4 0  2927";
+    const ISS_L2: &str = "2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.72125391563537";
 
     fn input<'a>(s: &'a Settings, v: &'a RadioView, src: Option<Mode>) -> In<'a> {
         In { settings: s, view: v, source: src, last: Mode::Fm { hz: 98_300_000 }, now: Instant::now() }
@@ -810,8 +806,8 @@ mod tests {
     fn the_files_the_passes_and_the_sky_plot() {
         let m = media("passes", &[("weather.txt", &format!("ISS (ZARYA)\n{ISS_L1}\n{ISS_L2}\n")), ("notes.md", "x"), ("bad name.txt", "x")]);
         assert_eq!(read_files(&m).iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["weather"]);
-        // Epoch day 1.5 of 2024: noon on 1 January 2024 UTC.
-        let from = 1_704_110_400.0;
+        // The element set's own epoch: 20 September 2008, 12:25 UTC.
+        let from = 1_221_913_540.0;
         let c = compute(&m, "auto", (13.0, 80.0), from);
         assert_eq!((c.sats.len(), c.files), (1, 1));
         assert!(!c.passes.is_empty() && c.passes.windows(2).all(|w| w[0].aos <= w[1].aos));
@@ -847,7 +843,7 @@ mod tests {
     #[test]
     fn the_work_thread_makes_the_passes_once_the_clock_and_position_are_there() {
         let m = media("work", &[("a.txt", &format!("ISS\n{ISS_L1}\n{ISS_L2}\n"))]);
-        let from = 1_704_110_400.0;
+        let from = 1_221_913_540.0;
         let (s, v) = (Settings::default(), RadioView { position: Some((13.0, 80.0)), ..Default::default() });
         let mut p = Page { tab: Tab::Passes, media: Some(m.clone()), ..Page::new() };
         p.work(&input(&s, &v, None));
@@ -897,7 +893,7 @@ mod tests {
         let (_, text, ..) = drm_panel(&p, &input(&s, &v, drm));
         assert!(text.contains("xHE-AAC") && text.contains("no sound"), "{text}");
         p.drm_hz = 1_000_000;
-        assert!(drm_panel(&p, &input(&s, &v, drm)).2.starts_with("1000.000 MHz"));
+        assert!(drm_panel(&p, &input(&s, &v, drm)).2.starts_with("1000 kHz"));
     }
 
     #[test]
