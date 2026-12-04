@@ -255,3 +255,36 @@ pub struct View {
     /// An incident was saved in the last seconds.
     pub incident: bool,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audio::out::Card;
+
+    fn card(id: &str, capture: bool) -> Card {
+        Card { id: id.into(), driver: "USB-Audio".into(), name: id.into(), play: true, capture }
+    }
+
+    /// The dashcam's microphone is the Sound setting's, as the calls' microphone resolves it.
+    #[test]
+    fn the_microphone_is_the_sound_settings_card() {
+        let cards = [card("Dac", false), card("Mic", true), card("Cam", true)];
+        assert_eq!(mic_name(&cards, "card:Cam"), "plughw:CARD=Cam,DEV=0");
+        assert_eq!(mic_name(&cards, ""), "plughw:CARD=Mic,DEV=0", "automatic: the first that records");
+        assert_eq!(mic_name(&cards, "card:Gone"), "plughw:CARD=Mic,DEV=0", "unplugged: automatic");
+        assert_eq!(mic_name(&cards, "hw:2,0"), "hw:2,0", "named by hand in the file");
+        assert_eq!(mic_name(&[card("Dac", false)], ""), "default", "no card records");
+        for c in ["card:Cam", ""] {
+            assert!(oneauto_dashcam::pipeline::valid_audio(&mic_name(&cards, c)));
+        }
+    }
+
+    /// With no recorder (the dashcam is off) the page's buttons still answer in words, and nothing is created.
+    #[test]
+    fn buttons_answer_when_nothing_records() {
+        let mut d = DashRun::default();
+        assert!(d.apply(&DashCmd::Incident).unwrap_err().starts_with("Not recording"));
+        assert_eq!(d.flags(0), (false, false));
+        assert!(d.apply(&DashCmd::Delete("not a clip".into())).is_err());
+    }
+}

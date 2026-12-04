@@ -31,6 +31,7 @@ import { ControlsPage } from "controls.slint";
 import { VolumePill, NoticePill } from "overlay.slint";
 import { AboutPage } from "about.slint";
 import { MapsPage } from "maps.slint";
+import { DashcamPage, DashData, ClipRow, IncidentStrip } from "dashcam.slint";
 import { NavSearchPage } from "navsearch.slint";
 import { NavStopsPage } from "navstops.slint";
 import { NavStrip } from "guide.slint";
@@ -45,7 +46,7 @@ import { TouchCalPage, ModeTrialPanel } from "screen.slint";
 // f-maps: the Map page and its data.
 import { MapPage, MapData, MapMark } from "map.slint";
 
-export { Screen, PageKind, ButtonId, SettingRow, SettingOpt, SettingTile, Gauge, AppTile, HomeCard, StatusSlot, PairedPhone, NavLane, DspSlider, DspChoice, DspCol, RecentRow, MediaRow, MediaTile, KeyCap, Theme, Icons, Live, DriveData, DriveTile, TyreCell, DriveFig, SensorRow, MapData, MapMark, RadioData, ToolsData, EmergencyData }
+export { Screen, PageKind, ButtonId, SettingRow, SettingOpt, SettingTile, Gauge, AppTile, HomeCard, StatusSlot, PairedPhone, NavLane, DspSlider, DspChoice, DspCol, RecentRow, MediaRow, MediaTile, KeyCap, Theme, Icons, Live, DriveData, DriveTile, TyreCell, DriveFig, SensorRow, MapData, MapMark, RadioData, ToolsData, EmergencyData, DashData, ClipRow }
 
 export component App inherits Window {
     in property <Screen> screen: Screen.splash;
@@ -383,12 +384,13 @@ export component App inherits Window {
             : root.screen == Screen.media ? "Media" : root.screen == Screen.browse ? "Browse" : root.screen == Screen.now-playing ? "Now Playing"
             : root.screen == Screen.queue ? "Queue" : root.screen == Screen.library ? "Library" : root.screen == Screen.phone ? "Phone" : root.screen == Screen.vehicle ? "Vehicle"
             : root.screen == Screen.apps ? "Apps" : root.screen == Screen.drive ? DriveData.title : root.connect-page ? "Android Auto"
-            : root.screen == Screen.equaliser ? "Equaliser" : root.screen == Screen.speakers ? "Speakers" : root.screen == Screen.about ? "About" : root.screen == Screen.maps ? "Maps" : root.screen == Screen.nav-search ? "Navigate" : root.screen == Screen.nav-stops ? "Stops"
+            : root.screen == Screen.equaliser ? "Equaliser" : root.screen == Screen.speakers ? "Speakers" : root.screen == Screen.about ? "About" : root.screen == Screen.maps ? "Maps" : root.screen == Screen.dashcam ? "Dashcam" : root.screen == Screen.nav-search ? "Navigate" : root.screen == Screen.nav-stops ? "Stops"
             : root.screen == Screen.network ? "Network" : root.screen == Screen.messages ? "Messages" : root.screen == Screen.radio ? "Radio" : root.screen == Screen.radio-tools ? "Radio tools" : root.screen == Screen.emergency ? "Emergency" : "";
         phone: root.phone-connected ? Live.phone-name + (Live.phone-battery != "" ? " · " + Live.phone-battery : "") : "";
         audio: Live.audio-out;
         audio-mode: Live.audio-mode;
         slots: root.slots;
+        recording: DashData.recording;
         usb: Live.usb;
         wireless: Live.wireless;
         bluetooth: Live.bluetooth;
@@ -639,6 +641,16 @@ export component App inherits Window {
         check: root.maps-check;
         focused: root.focused;
         clicked(b) => { root.clicked(b); }
+    }
+    if root.shell && root.screen == Screen.dashcam: DashcamPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        focused: root.focused;
+        focused-row: root.focused-row;
+        clicked(b) => { root.clicked(b); }
+        row-clicked(i) => { root.row-clicked(i); }
     }
     if root.shell && root.screen == Screen.nav-search: NavSearchPage {
         x: root.cx;
@@ -1024,6 +1036,13 @@ export component App inherits Window {
     // screen, a call's panel included, until it is acknowledged (ui::set_drive leaves the projection for it).
     property <bool> alerts-shown: root.shell && !root.call-incoming && !root.overlay && !root.map;
     if root.alerts-shown && DriveData.strip-on: AlertStrip {
+        x: root.cx;
+        y: Theme.pad;
+        width: root.cw;
+        height: Theme.status-h;
+    }
+    // An incident saved (an impact, or Save incident now): the same row for a few seconds, below a drive alert.
+    if root.alerts-shown && !DriveData.strip-on && DashData.incident: IncidentStrip {
         x: root.cx;
         y: Theme.pad;
         width: root.cw;

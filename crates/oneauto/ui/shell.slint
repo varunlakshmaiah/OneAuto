@@ -122,6 +122,8 @@ export component StatusBar inherits Rectangle {
     // w1-dsp: "Bit-perfect" (the good colour) or "DSP" (the accent) after the audio's name; empty: nothing shown.
     in property <string> audio-mode;
     in property <[StatusSlot]> slots;
+    // The dashcam is recording: a red dot and REC.
+    in property <bool> recording;
     // Each link: 0 off, 1 on, 2 in use.
     in property <int> usb;
     in property <int> wireless;
@@ -214,6 +216,25 @@ export component StatusBar inherits Rectangle {
                 text: slot.text;
                 color: slot.ok ? Theme.ok : Theme.dim;
                 font-family: Theme.label-font;
+                font-size: Theme.t-s;
+                vertical-alignment: center;
+            }
+        }
+        if root.recording: HorizontalLayout {
+            spacing: 5px * Theme.u;
+            alignment: center;
+            Rectangle {
+                y: (root.height - self.height) / 2;
+                width: 12px * Theme.u;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: Theme.bad;
+            }
+            Text {
+                text: "REC";
+                color: Theme.bad;
+                font-family: Theme.label-font;
+                font-weight: 700;
                 font-size: Theme.t-s;
                 vertical-alignment: center;
             }

@@ -1,0 +1,353 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Apps › Dashcam (ui/dashcam.rs is its model; docs/design/cameras.md): Back and Save incident now on top; on the left what
+// the dashcam is doing in plain words (recording, off, storage needed, an error), the drive's free space and how much
+// footage it keeps; on the right the clips, newest first (when it started, about how long, a lock if protected), and under
+// them Play, Protect or Unprotect and Delete for the clip tapped (Delete asks first). A tall page: no bottom bar; every
+// target is Theme.tap high and draws the knob's focus outline. The status bar's red dot and the incident strip are here too.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId } from "types.slint";
+import { Btn, Glyph, Panel } from "parts.slint";
+import { ListView } from "media.slint";
+
+// One clip of the list: its name (when it started, in the unit's time zone), how long, protected or not, whether it is the
+// one being written now, whether it is the one tapped.
+export struct ClipRow { name: string, len: string, protected: bool, current: bool, selected: bool }
+
+export global DashData {
+    // The status bar's red dot, and the strip after an incident (a few seconds).
+    in property <bool> recording;
+    in property <bool> incident;
+    in property <string> incident-text;
+    // 0 calm, 1 recording, 2 a problem (no drive, full, failed).
+    in property <int> tone;
+    in property <string> title;
+    in property <string> body;
+    in property <string> space;
+    in property <[ClipRow]> rows;
+    in property <string> empty;
+    // Save incident now is offered (recording); a clip is tapped (Play, Protect and Delete work on it) and whether it is protected.
+    in property <bool> can-incident;
+    in property <bool> has-sel;
+    in property <bool> sel-protected;
+    // The delete question over the page: its title and the line under it (0: closed, 1: open).
+    in property <int> panel;
+    in property <string> panel-title;
+    in property <string> panel-note;
+}
+
+component ClipItem inherits Rectangle {
+    in property <ClipRow> item;
+    in property <bool> focused;
+    callback clicked;
+    property <length> inset: 3px;
+    property <length> pad: 14px * Theme.u;
+    Rectangle {
+        y: root.inset;
+        height: root.height - 2 * root.inset;
+        background: touch.pressed ? Theme.pressed : root.item.selected ? Theme.raised : Theme.panel;
+        border-radius: Theme.radius-s;
+        border-width: root.focused ? Theme.focus-w : root.item.selected ? max(2px, 2px * Theme.u) : Theme.border;
+        border-color: root.focused ? Theme.focus : root.item.selected ? Theme.accent : Theme.line;
+    }
+    property <length> flag-w: root.item.protected ? 34px * Theme.u : 0px;
+    Text {
+        x: root.pad;
+        y: root.height * 12%;
+        width: root.width - root.pad * 2 - root.flag-w;
+        height: root.height * 44%;
+        text: root.item.name;
+        color: root.item.current ? Theme.bad : Theme.text;
+        font-size: Theme.t-m;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Text {
+        x: root.pad;
+        y: root.height * 54%;
+        width: root.width - root.pad * 2 - root.flag-w;
+        height: root.height * 34%;
+        text: root.item.len + (root.item.protected ? " · protected" : "");
+        color: root.item.protected ? Theme.accent : Theme.faint;
+        font-size: Theme.t-xs;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+    if root.item.protected: Glyph {
+        x: root.width - root.pad - 22px * Theme.u;
+        y: (root.height - self.height) / 2;
+        width: 22px * Theme.u;
+        height: self.width;
+        source: Icons.lock;
+        tint: Theme.accent;
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// The clips, scrolled as the media lists are: the focused row kept in view.
+component ClipList inherits Rectangle {
+    in property <[ClipRow]> rows;
+    in property <length> row-height;
+    in property <int> focused-row: -1;
+    in property <string> empty;
+    callback clicked(int);
+    property <length> bar: 4px;
+    list := ListView {
+        width: root.width - root.bar * 2;
+        height: 100%;
+        for row[i] in root.rows: ClipItem {
+            height: root.row-height;
+            item: row;
+            focused: i == root.focused-row;
+            clicked => { root.clicked(i); }
+        }
+    }
+    if list.content-height > list.visible-height: Rectangle {
+        x: root.width - root.bar;
+        y: -list.content-y / list.content-height * root.height;
+        width: root.bar;
+        height: list.visible-height / list.content-height * root.height;
+        border-radius: root.bar / 2;
+        background: Theme.faint;
+    }
+    if root.rows.length == 0: Text {
+        x: root.width * 5%;
+        width: root.width * 90%;
+        height: 100%;
+        text: root.empty;
+        color: Theme.dim;
+        font-size: Theme.t-m;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    function show-focus() {
+        if root.focused-row >= 0 {
+            if root.focused-row * root.row-height < -list.content-y {
+                list.content-y = -root.focused-row * root.row-height;
+            } else if (root.focused-row + 1) * root.row-height > list.visible-height - list.content-y {
+                list.content-y = list.visible-height - (root.focused-row + 1) * root.row-height;
+            }
+        }
+    }
+    changed focused-row => { root.show-focus(); }
+}
+
+export component DashcamPage inherits Rectangle {
+    in property <ButtonId> focused;
+    in property <int> focused-row: -1;
+    callback clicked(ButtonId);
+    callback row-clicked(int);
+    property <length> g: Theme.gap;
+    property <length> h: Theme.tap;
+    property <length> p: 16px * Theme.u;
+    property <length> back-w: max(Theme.tap * 1.5, root.width * 15%);
+    property <length> inc-w: max(root.width * 34%, 200px * Theme.u);
+    property <length> lw: (root.width - root.g) * 38%;
+    property <length> py: root.h + root.g;
+    property <length> ph: root.height - root.py;
+    property <length> act-y: root.height - root.h;
+    property <color> tone: DashData.tone == 1 ? Theme.bad : DashData.tone == 2 ? Theme.warn : Theme.faint;
+    Btn {
+        x: 0;
+        y: 0;
+        width: root.back-w;
+        height: root.h;
+        label: "Back";
+        icon: Icons.back;
+        focused: root.focused == ButtonId.back;
+        clicked => { root.clicked(ButtonId.back); }
+    }
+    Btn {
+        x: root.width - self.width;
+        y: 0;
+        width: root.inc-w;
+        height: root.h;
+        label: "Save incident now";
+        primary: DashData.can-incident;
+        opacity: DashData.can-incident ? 1 : 0.5;
+        focused: root.focused == ButtonId.dash-incident;
+        clicked => { root.clicked(ButtonId.dash-incident); }
+    }
+    Panel {
+        x: 0;
+        y: root.py;
+        width: root.lw;
+        height: root.ph;
+        Rectangle {
+            x: root.p;
+            y: root.p + 6px * Theme.u;
+            width: 16px * Theme.u;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: root.tone;
+        }
+        Text {
+            x: root.p + 28px * Theme.u;
+            y: root.p - 4px * Theme.u;
+            width: parent.width - self.x - root.p;
+            height: 40px * Theme.u;
+            text: DashData.title;
+            color: Theme.text;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: Theme.t-l;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: root.p;
+            y: root.p + 44px * Theme.u;
+            width: parent.width - root.p * 2;
+            height: parent.height - self.y - root.p - 52px * Theme.u;
+            text: DashData.body;
+            color: Theme.dim;
+            font-size: Theme.t-s;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+        Text {
+            x: root.p;
+            y: parent.height - root.p - 48px * Theme.u;
+            width: parent.width - root.p * 2;
+            height: 48px * Theme.u;
+            text: DashData.space;
+            color: Theme.faint;
+            font-size: Theme.t-xs;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: bottom;
+        }
+    }
+    property <bool> sel: DashData.has-sel;
+    ClipList {
+        x: root.lw + root.g;
+        y: root.py;
+        width: root.width - self.x;
+        height: max(0px, Math.floor((root.ph - root.h - root.g) / root.h) * root.h);
+        rows: DashData.rows;
+        row-height: root.h;
+        empty: DashData.empty;
+        focused-row: root.focused == ButtonId.row ? root.focused-row : -1;
+        clicked(i) => { root.row-clicked(i); }
+    }
+    property <length> aw: (root.width - root.lw - root.g * 3) / 3;
+    Btn {
+        x: root.lw + root.g;
+        y: root.act-y;
+        width: root.aw;
+        height: root.h;
+        label: "Play";
+        icon: Icons.play;
+        primary: root.sel;
+        opacity: root.sel ? 1 : 0.5;
+        focused: root.focused == ButtonId.dash-play;
+        clicked => { root.clicked(ButtonId.dash-play); }
+    }
+    Btn {
+        x: root.lw + root.g * 2 + root.aw;
+        y: root.act-y;
+        width: root.aw;
+        height: root.h;
+        label: DashData.sel-protected ? "Unprotect" : "Protect";
+        opacity: root.sel ? 1 : 0.5;
+        focused: root.focused == ButtonId.dash-protect;
+        clicked => { root.clicked(ButtonId.dash-protect); }
+    }
+    Btn {
+        x: root.lw + root.g * 3 + root.aw * 2;
+        y: root.act-y;
+        width: root.aw;
+        height: root.h;
+        label: "Delete";
+        opacity: root.sel ? 1 : 0.5;
+        focused: root.focused == ButtonId.dash-delete;
+        clicked => { root.clicked(ButtonId.dash-delete); }
+    }
+
+    // Delete asks first: the whole page, taking every tap under it.
+    if DashData.panel > 0: Rectangle {
+        background: Theme.ground;
+        TouchArea { }
+    }
+    if DashData.panel > 0: Text {
+        x: root.width * 5%;
+        y: root.height * 12%;
+        width: root.width * 90%;
+        height: root.h;
+        text: DashData.panel-title;
+        color: Theme.text;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-xl;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if DashData.panel > 0: Text {
+        x: root.width * 5%;
+        y: root.height * 12% + root.h + root.g;
+        width: root.width * 90%;
+        height: root.h * 1.5;
+        text: DashData.panel-note;
+        color: Theme.dim;
+        font-size: Theme.t-m;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    property <length> bw: min(root.width * 34%, 300px * Theme.u);
+    property <length> by: root.height * 12% + root.h * 2.5 + root.g * 3;
+    if DashData.panel > 0: Btn {
+        x: root.width / 2 - root.bw - root.g / 2;
+        y: root.by;
+        width: root.bw;
+        height: root.h;
+        label: "Delete";
+        tone: Theme.bad;
+        focused: root.focused == ButtonId.dash-del-yes;
+        clicked => { root.clicked(ButtonId.dash-del-yes); }
+    }
+    if DashData.panel > 0: Btn {
+        x: root.width / 2 + root.g / 2;
+        y: root.by;
+        width: root.bw;
+        height: root.h;
+        label: "Keep it";
+        primary: true;
+        focused: root.focused == ButtonId.dash-del-no;
+        clicked => { root.clicked(ButtonId.dash-del-no); }
+    }
+}
+
+// After an incident is saved, in the alert strip's place (over the status bar's row), for a few seconds.
+export component IncidentStrip inherits Rectangle {
+    background: Theme.accent;
+    border-radius: Theme.race ? 0 : 12px * Theme.u;
+    HorizontalLayout {
+        padding-left: 16px * Theme.u;
+        padding-right: 16px * Theme.u;
+        spacing: 14px * Theme.u;
+        Text {
+            text: "▲ INCIDENT SAVED";
+            color: Theme.on-accent;
+            font-size: Theme.t-m;
+            font-weight: 700;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+        Text {
+            text: DashData.incident-text;
+            color: Theme.on-accent;
+            font-size: Theme.t-m;
+            font-weight: 500;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+    }
+    TouchArea { } // a tap on it reaches nothing under it
+}
