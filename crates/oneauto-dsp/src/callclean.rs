@@ -14,6 +14,8 @@
 
 use std::f32::consts::PI;
 
+use crate::mic_eq::{BANDS, MicEq};
+
 /// Echo path length the filter models.
 pub const AEC_MS: usize = 64;
 const FRAME: usize = 128;
@@ -38,6 +40,9 @@ const SUBS: usize = 4;
 const SPAN: usize = 40;
 
 pub struct CallCleaner {
+    rate: u32,
+    eq: MicEq,
+    eq_gains: [i8; BANDS],
     taps: usize,
     hp: f32,
     hp_x: f32,
@@ -83,6 +88,9 @@ impl CallCleaner {
             *t = (a.cos(), a.sin());
         }
         let mut c = Box::new(CallCleaner {
+            rate,
+            eq: MicEq::new(rate, &[0; BANDS]),
+            eq_gains: [0; BANDS],
             taps,
             hp: 1.0 - 2.0 * PI * 100.0 / rate as f32,
             hp_x: 0.0,
@@ -129,6 +137,15 @@ impl CallCleaner {
         self.gain.fill(1.0);
     }
 
+    /// The microphone's correction (`mic_eq`), applied before everything else. Nothing is rebuilt when it did not change;
+    /// it survives `reset` (it belongs to the microphone, not to the call).
+    pub fn set_mic_eq(&mut self, gains: &[i8; BANDS]) {
+        if *gains != self.eq_gains {
+            self.eq = MicEq::new(self.rate, gains);
+            self.eq_gains = *gains;
+        }
+    }
+
     /// Queues what is sent to the speakers (same rate as the mic). Never blocks; the oldest is dropped past `FAR_MAX`.
     pub fn far(&mut self, pcm: &[i16]) {
         let pcm = &pcm[pcm.len().saturating_sub(FAR_MAX)..];
@@ -144,7 +161,8 @@ impl CallCleaner {
     /// Cleans the mic's samples in place.
     pub fn process(&mut self, mic: &mut [i16]) {
         for m in mic {
-            let d = self.high_pass(*m as f32);
+            let x = if self.eq.is_flat() { *m as f32 } else { self.eq.run(*m as f32) };
+            let d = self.high_pass(x);
             let e = self.echo(d);
             *m = self.suppress(e).round().clamp(-32768.0, 32767.0) as i16;
         }
@@ -398,6 +416,19 @@ mod tests {
         let out = run(&mut c, &far, &mic);
         let erle = db(rms(&mic[n - 8000..]), rms(&out[n - 8000..]));
         assert!(erle >= 15.0, "ERLE {erle:.1} dB at 8 kHz");
+    }
+
+    #[test]
+    fn the_mic_eq_costs_next_to_nothing_and_changes_only_when_set() {
+        let (far, mut c) = (far_end(16000, 6), CallCleaner::new(16000));
+        c.set_mic_eq(&[3, -3, 2, 0, 4, -2, 0]);
+        let mic = echo_of(&far, 640);
+        let t = Instant::now();
+        let out = run(&mut c, &far, &mic);
+        assert!(t.elapsed().as_secs_f32() < 0.6, "1 s of audio with the mic EQ on");
+        assert!(out.iter().all(|v| v.is_finite()));
+        c.set_mic_eq(&[0; BANDS]);
+        assert!(c.eq.is_flat());
     }
 
     #[test]

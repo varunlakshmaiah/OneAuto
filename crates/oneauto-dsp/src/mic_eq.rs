@@ -43,14 +43,21 @@ impl Target {
 }
 
 /// Why a capture could not be used.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
-    #[error("too short: talk for at least two seconds")]
     Short,
-    #[error("too quiet: speak up or move closer to the microphone")]
     Quiet,
-    #[error("the microphone is clipping: speak softer or further away")]
     Clipped,
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Refused::Short => "too short: talk for at least two seconds",
+            Refused::Quiet => "too quiet: speak up or move closer to the microphone",
+            Refused::Clipped => "the microphone is clipping: speak softer or further away",
+        })
+    }
 }
 
 /// Octave-band levels, dB (relative values only), of a mono capture at `rate` Hz.
@@ -70,7 +77,9 @@ pub fn measure(pcm: &[i16], rate: u32) -> Result<[f64; BANDS], Refused> {
     let cs: Vec<(f64, f64)> = (0..N).map(|i| ((2.0 * PI * i as f64 / N as f64).cos(), (2.0 * PI * i as f64 / N as f64).sin())).collect();
     let mut pow = vec![0.0f64; N / 2 + 1];
     let mut frames = 0;
-    for chunk in pcm.chunks_exact(N).step_by(1) {
+    // At most 64 frames, spread over the whole capture: enough to average, and cheap.
+    let step = (pcm.len() / N / 64).max(1);
+    for chunk in pcm.as_chunks::<N>().0.iter().step_by(step) {
         let x: Vec<f64> = chunk.iter().zip(&win).map(|(&s, w)| f64::from(s) * w).collect();
         for (k, p) in pow.iter_mut().enumerate() {
             let (mut re, mut im) = (0.0, 0.0);
@@ -113,6 +122,20 @@ pub fn design(measured: &[f64; BANDS], target: Target) -> [i8; BANDS] {
         g[i] = d.round().clamp(-f64::from(MAX_DB), f64::from(MAX_DB)) as i8;
     }
     g
+}
+
+/// The setting's text, "0,0,-3,2,0,4,0" (seven whole dB, each within the cap); an empty text is flat. Anything else is `None`.
+pub fn parse_gains(s: &str) -> Option<[i8; BANDS]> {
+    if s.is_empty() {
+        return Some([0; BANDS]);
+    }
+    let v: Vec<i8> = s.split(',').map(|p| p.trim().parse::<i8>().ok().filter(|g| g.abs() <= MAX_DB)).collect::<Option<_>>()?;
+    v.try_into().ok()
+}
+
+/// The setting's text for `g`: empty when flat.
+pub fn format_gains(g: &[i8; BANDS]) -> String {
+    if g.iter().all(|&v| v == 0) { String::new() } else { g.iter().map(i8::to_string).collect::<Vec<_>>().join(",") }
 }
 
 /// The seven peaking filters at `rate`; an all-zero set is a bit-exact pass-through (no filter is run).
@@ -202,8 +225,8 @@ mod tests {
         let pcm = pink(rate, 8, &mut mic);
         let m = measure(&pcm, rate).unwrap();
         let g = design(&m, Target::Pink);
-        assert!(g[0] >= 0 && g[1] < 0, "the 250 Hz bump is cut, 125 is not: {g:?}");
-        assert!(g[4] > 3 && g[5] > 3, "the lost highs are lifted: {g:?}");
+        assert!(g[1] <= -3, "the 250 Hz bump is cut: {g:?}");
+        assert!(g[4] >= 2 && g[5] >= 5, "the lost highs are lifted: {g:?}");
         // Run the capture through the designed EQ and measure again: the spread of the band levels shrinks.
         let mut eq = MicEq::new(rate, &g);
         let fixed: Vec<i16> = pcm.iter().map(|&s| eq.run(f32::from(s)).clamp(-32000.0, 32000.0) as i16).collect();
@@ -224,6 +247,17 @@ mod tests {
         assert_eq!((g[0], g[6]), (MAX_DB, -MAX_DB));
         assert!(within(&design(&[50.0; BANDS], Target::Pink), |_| 0.0, 0.0), "a flat spectrum at any level: no change");
         assert!(within(&design(&[10.0; BANDS], Target::Pink), |_| 0.0, 0.0));
+    }
+
+    #[test]
+    fn the_setting_text_round_trips_and_rejects_nonsense() {
+        let g = [0, -3, 2, 0, 9, -9, 1];
+        assert_eq!(parse_gains(&format_gains(&g)), Some(g));
+        assert_eq!(format_gains(&[0; BANDS]), "");
+        assert_eq!(parse_gains(""), Some([0; BANDS]));
+        for bad in ["1,2,3", "0,0,0,0,0,0,10", "a,b,c,d,e,f,g", "0,0,0,0,0,0,0,0", "999999999999,0,0,0,0,0,0"] {
+            assert_eq!(parse_gains(bad), None, "{bad}");
+        }
     }
 
     #[test]

@@ -123,6 +123,9 @@ pub struct Settings {
     pub wifi_internet: bool,
     /// Echo cancellation and noise suppression on the mic during a Bluetooth call (oneauto-dsp `CallCleaner`); on by default.
     pub call_cleanup: bool,
+    /// The microphone's auto-EQ for calls: seven whole dB for 125 Hz to 8 kHz octaves ("0,0,-3,2,0,4,0"), set by the
+    /// calibration step; empty is flat (oneauto-dsp `mic_eq`).
+    pub call_mic_eq: String,
     /// N-2 (docs/design/ota-design.md D8): look for an update once a boot when the internet is reachable, and only say so on
     /// Home; off by default (the maintainer checks on the Software update page). Installing always needs a tap.
     pub update_check_online: bool,
@@ -572,6 +575,7 @@ impl Default for Settings {
             aa_layout: LayoutMode::default(),
             wifi_internet: false,
             call_cleanup: true,
+            call_mic_eq: String::new(),
             update_check_online: false,
             update_url: String::new(),
             external_dsp: Vec::new(),
@@ -705,6 +709,7 @@ pub fn load(path: &Path) -> Settings {
     flag("vehicle_connect_at_start", &mut s.vehicle_connect_at_start);
     flag("wifi_internet", &mut s.wifi_internet);
     flag("call_cleanup", &mut s.call_cleanup);
+    text("call_mic_eq", &|v| oneauto_dsp::mic_eq_parse(v).is_some(), &mut s.call_mic_eq);
     flag("update_check_online", &mut s.update_check_online);
     text("update_url", &|v| v.is_empty() || ((v.starts_with("https://") || v.starts_with("file:///")) && v.bytes().all(|b| b.is_ascii_graphic())), &mut s.update_url);
     match table.get("aa_layout").map(|v| v.as_str().and_then(LayoutMode::parse)) {

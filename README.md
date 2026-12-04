@@ -231,7 +231,7 @@ Planned work, roughly in order. Nothing here is built yet unless marked; contrib
 
 **Media and calls**
 - [ ] Styled subtitles and more software video codecs
-- [ ] Call audio: echo cancellation, noise suppression, microphone auto-EQ
+- [ ] Call audio: echo cancellation and noise suppression are in (0.16, synthetic signals only); microphone auto-EQ is partial in 0.19.0 (measurement, design and the `call_mic_eq` setting exist and are applied in calls; the guided tap-and-talk screen is not built), see [call audio](docs/user/call-audio.md)
 
 **Boot and platform**
 - [ ] Reach 6 s from power-on (now about 7.8 s): smaller kernel, then bootloader settings
