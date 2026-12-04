@@ -32,7 +32,11 @@ export ONEAUTO_DESCRIBE ONEAUTO_BUILD_DATE
 # --locked: build exactly what Cargo.lock pins (and never write it).
 # The package list is explicit on purpose: oneauto-mappack (the map pack tool, host only) is not in it and never goes
 # into the image; tools/test-br-app.sh pins this exact line.
-cargo build --locked --release --target aarch64-unknown-linux-gnu -p oneauto -p oneauto-storage -p oneauto-obd -p oneauto-net -p oneauto-update -p oneauto-sensors -p oneauto-can -p oneauto-mesh -p oneauto-radio -p oneauto-btaudio -p oneauto-mediad -p oneauto-mapread -p oneauto-screen -p oneauto-speech -p oneauto-navd
+# Only the dev image (out-dev) also gets oneauto-sandbox-probe (what the QEMU smoke's oneauto-sandbox-check reads a
+# helper's seccomp filters with); the car's line, files and size stay exactly as they were.
+probe=; [ "${out##*/}" != out-dev ] || probe=oneauto-sandbox-probe
+# shellcheck disable=SC2086  # $probe is empty or one package name
+cargo build --locked --release --target aarch64-unknown-linux-gnu -p oneauto -p oneauto-storage -p oneauto-obd -p oneauto-net -p oneauto-update -p oneauto-sensors -p oneauto-can -p oneauto-mesh -p oneauto-radio -p oneauto-btaudio -p oneauto-mediad -p oneauto-mapread -p oneauto-screen -p oneauto-speech -p oneauto-navd ${probe:+-p $probe}
 rel=$CARGO_TARGET_DIR/aarch64-unknown-linux-gnu/release
 
 # binary_needs_only_target_libs (plan review focus 4): no RPATH into the host or staging, every NEEDED library is in
@@ -69,9 +73,11 @@ gate "$rel/oneauto-hdmi"
 gate "$rel/oneauto-speechd"
 gate "$rel/oneauto-navd"
 gate "$rel/oneauto"
+[ -z "$probe" ] || gate "$rel/$probe"
 
 for d in usr/bin/oneauto usr/sbin/oneauto-storage usr/sbin/oneauto-obd usr/sbin/oneauto-net usr/sbin/oneauto-update usr/sbin/oneauto-sensors usr/sbin/oneauto-can usr/sbin/oneauto-mesh usr/sbin/oneauto-radio usr/sbin/oneauto-maps usr/sbin/oneauto-btaudio usr/sbin/oneauto-mediad usr/sbin/oneauto-hdmi usr/sbin/oneauto-speechd usr/sbin/oneauto-navd; do
   install -D -m0755 -s --strip-program="${cross}strip" "$rel/${d##*/}" "$out/oneauto-overlay/$d"
 done
+[ -z "$probe" ] || install -D -m0755 -s --strip-program="${cross}strip" "$rel/$probe" "$out/oneauto-overlay/usr/sbin/$probe"
 echo "build-br-app.sh: $out/oneauto-overlay/usr/bin/oneauto ($(wc -c <"$out/oneauto-overlay/usr/bin/oneauto") bytes;" \
   "needs ${libs//$'\n'/ } and $need), $out/oneauto-overlay/usr/sbin/oneauto-storage ($(wc -c <"$out/oneauto-overlay/usr/sbin/oneauto-storage") bytes)"

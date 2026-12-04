@@ -229,7 +229,7 @@ ONEAUTO_DEV_PUBKEY='ssh-ed25519 AAAAtest dev@bench' target "$tmp/car-key"
 diff -r --no-dereference -x fc-cache.args -x fc-cache.mtimes "$tmp/car" "$tmp/car-key" >"$tmp/diff" 2>&1 || fail "the dev key changed the car: $(cat "$tmp/diff")"
 cmp -s "$tmp/car/usr/bin/oneauto-run" "$launcher" || fail "post-build.sh changed the car's oneauto-run"
 cmp -s "$tmp/car/etc/inittab" "$inittab" || fail "post-build.sh changed the car's inittab"
-for f in root home etc/oneauto-dev usr/sbin/oneauto-wifi usr/sbin/oneauto-ap-test usr/sbin/oneauto-usb; do [ ! -e "$tmp/car/$f" ] || fail "the car image has /$f"; done
+for f in root home etc/oneauto-dev usr/sbin/oneauto-wifi usr/sbin/oneauto-ap-test usr/sbin/oneauto-usb usr/sbin/oneauto-sandbox-check usr/sbin/oneauto-sandbox-probe; do [ ! -e "$tmp/car/$f" ] || fail "the car image has /$f"; done
 # The AP test window's hooks are dev's copies only: the car's root scripts are the overlay's, byte for byte.
 for f in "$ov"/usr/sbin/*; do cmp -s "$f" "$tmp/car/usr/sbin/${f##*/}" || fail "post-build.sh changed the car's ${f##*/}"; done
 ! grep -rq 'oneauto-ap-test' "$tmp/car/usr" "$tmp/car/etc" || fail "the car image mentions oneauto-ap-test"
@@ -273,6 +273,7 @@ t=dev_usb_link # the USB-C link to a Mac: dev only, started by the late loader a
 # R142: oneauto-modules starts it (and loads its modules) after ui-up; init has no line for it.
 ! grep -q oneauto-usb "$tmp/dev/etc/inittab" || fail "init starts oneauto-usb itself"
 [ -x "$tmp/dev/usr/sbin/oneauto-usb" ] || fail "dev has no oneauto-usb"
+[ -x "$tmp/dev/usr/sbin/oneauto-sandbox-check" ] || fail "dev has no oneauto-sandbox-check"
 grep -qx '  "$sbin/oneauto-usb" &' "$tmp/dev/usr/sbin/oneauto-modules" || fail "dev's loader does not start oneauto-usb"
 [ "$(cat "$tmp/dev/etc/oneauto/modules")" = "$(cat $ov/etc/oneauto/modules $board/modules.dev)" ] ||
   fail "dev's module list is not the car's then modules.dev"

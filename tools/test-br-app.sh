@@ -23,7 +23,7 @@ cat >"$tmp/stub/cargo" <<EOF
 #!/bin/sh
 echo "\$@" >$tmp/cargo.args; env >$tmp/cargo.env; pwd >$tmp/cargo.pwd
 r=\$CARGO_TARGET_DIR/aarch64-unknown-linux-gnu/release
-mkdir -p "\$r" && for b in oneauto oneauto-storage oneauto-obd oneauto-net oneauto-update oneauto-sensors oneauto-can oneauto-mesh oneauto-radio oneauto-maps oneauto-btaudio oneauto-mediad oneauto-hdmi oneauto-speechd oneauto-navd; do echo elf >"\$r/\$b" && cp $tmp/elf/d "\$r/\$b.d" && cp $tmp/elf/V "\$r/\$b.V"; done
+mkdir -p "\$r" && for b in oneauto oneauto-storage oneauto-obd oneauto-net oneauto-update oneauto-sensors oneauto-can oneauto-mesh oneauto-radio oneauto-maps oneauto-btaudio oneauto-mediad oneauto-hdmi oneauto-speechd oneauto-navd oneauto-sandbox-probe; do echo elf >"\$r/\$b" && cp $tmp/elf/d "\$r/\$b.d" && cp $tmp/elf/V "\$r/\$b.V"; done
 [ ! -f $tmp/elf/storage.d ] || cp $tmp/elf/storage.d "\$r/oneauto-storage.d"
 EOF
 chmod +x "$out/host/bin/"* "$tmp/stub/cargo"
@@ -90,6 +90,15 @@ needed libc.so.6 libfoo.so.1 >"$tmp/elf/storage.d"
 grep -q 'oneauto-storage needs libfoo.so.1' "$tmp/log" || fail "no message naming the helper: $(cat "$tmp/log")"
 if [ -e "$sh" ] || [ -e "$ov" ]; then fail "installed although the helper's check failed"; fi
 rm -f "$tmp/elf/storage.d"
+echo "ok $t"
+
+t=sandbox_probe_in_dev_only # the car's cargo line and overlay are unchanged; out-dev adds the probe (QEMU smoke's sandbox checks)
+[ ! -e "$out/oneauto-overlay/usr/sbin/oneauto-sandbox-probe" ] || fail "the car overlay has the probe"
+grep -q sandbox-probe "$tmp/cargo.args" && fail "the car's cargo line names the probe"
+rm -rf "$tmp/out-dev"; cp -a "$out" "$tmp/out-dev"
+run "$tmp/out-dev" || fail "$(cat "$tmp/log")"
+grep -q -- '-p oneauto-navd -p oneauto-sandbox-probe$' "$tmp/cargo.args" || fail "cargo $(cat "$tmp/cargo.args")"
+[ "$(stat -c %a "$tmp/out-dev/oneauto-overlay/usr/sbin/oneauto-sandbox-probe" 2>/dev/null)" = 755 ] || fail "the dev overlay lacks the probe"
 echo "ok $t"
 
 t=needs_buildroot_first

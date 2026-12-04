@@ -677,6 +677,18 @@ if [ "$profile" = dev ]; then
   ! grep -q oneauto_net <<<"$o" || fail "a firewall table with no client interface: $o"
   grep -qaE -- "$nethelper" "$con" || fail "no 'network helper started' line ($con)"
   echo "ok $t: refused with Wi-Fi internet off at start-up (M2); then uid and gid 1003, no group, CapEff net_admin, net_raw, net_bind_service and sys_time (three ambient), no new privileges, seccomp on, /run/oneauto-net net:oneauto 0750, no radio in QEMU"
+  t=helper_sandboxes # the dev image's oneauto-sandbox-check (buildroot/board/oneauto/oneauto-sandbox-check, with
+  # oneauto-sandbox-probe): each restricted helper started by its request byte, then its uid and gid, capabilities,
+  # NoNewPrivs, seccomp mode 2, address-space limit, the verdicts of its seccomp filters on a network socket and an exec
+  # (read with ptrace from the process itself), OneAuto's uid connecting to its socket, and its still being alive. Helpers
+  # that need a device (sensors, radio, mesh) are SKIP in QEMU. The table goes to the log; any FAIL fails the smoke.
+  # shellcheck disable=SC2016  # expanded by the guest's shell
+  o=$(as_root 'oneauto-sandbox-check; echo "sandbox-rc: $?"' 300)
+  printf '%s\n' "$o" >"$w/dev-2.sandbox"
+  echo "$t:"; grep -E '^(SANDBOX-CHECK|PASS|FAIL|SKIP) ' <<<"$o" | sed 's/^/  /'
+  grep -qx 'sandbox-rc: 0' <<<"$o" || fail "a helper is not as restricted as its code says: $(grep -E '^FAIL ' <<<"$o" | head -n 5 | tr '\n' ';') ($w/dev-2.sandbox)"
+  [ "$(grep -c '^PASS ' <<<"$o")" -ge 60 ] || fail "too few sandbox checks ran: $(grep -c '^PASS ' <<<"$o") ($w/dev-2.sandbox)"
+  echo "ok $t: $(grep -E '^SANDBOX-CHECK  [0-9]' <<<"$o" | sed 's/^SANDBOX-CHECK  //')"
   t=reflash_keeps_media # R146: a file put on p4 (from the Mac in life; a root remount here), then the card reflashed
   o=$(as_root 'mount -o remount,rw /run/media/internal && echo m6-keep >/run/media/internal/keep.txt && sync && mount -o remount,ro /run/media/internal && cat /run/media/internal/keep.txt')
   grep -qx m6-keep <<<"$o" || fail "could not put a file on p4: $o"

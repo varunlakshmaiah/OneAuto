@@ -163,6 +163,8 @@ if [ "${2:-}" = dev ]; then
   # modules (modules.dev) follow the car's in the one module list.
   install -D -m 0755 "$board/oneauto-wifi" "$t/usr/sbin/oneauto-wifi"
   install -D -m 0755 "$board/oneauto-usb" "$t/usr/sbin/oneauto-usb"
+  # The QEMU smoke's per-helper sandbox checks (tools/qemu-smoke.sh); its probe binary comes from build-br-app.sh, dev only.
+  install -D -m 0755 "$board/oneauto-sandbox-check" "$t/usr/sbin/oneauto-sandbox-check"
   mkdir -p "$t/etc/oneauto" && cat "$board/rootfs-overlay/etc/oneauto/modules" "$board/modules.dev" >"$t/etc/oneauto/modules"
   # The timed AP test window (oneauto-ap-test on p1). oneauto-logcopy's one look at p1 at sysinit takes the test's file
   # too (its debug flag for this boot), and the loader's dev check the test's mark (its oneauto-ap for this boot).
