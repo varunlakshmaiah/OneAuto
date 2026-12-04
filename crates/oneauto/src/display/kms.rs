@@ -965,108 +965,6 @@ fn instant(at: Duration) -> Instant {
     now.checked_sub(mono.saturating_sub(at)).unwrap_or(now)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::io::Write;
-
-    #[test]
-    fn pick_card_takes_the_first_with_a_display_then_vc4() {
-        let card = |driver: &str, connected| CardInfo { driver: driver.into(), connected };
-        // The Pi 4: v3d only renders, vc4 drives HDMI, in either probe order.
-        assert_eq!(pick_card(&[("card0", card("v3d", false)), ("card1", card("vc4", true))]), Some("card1"));
-        assert_eq!(pick_card(&[("card0", card("vc4", true)), ("card1", card("v3d", false))]), Some("card0"));
-        // HDMI still coming up at boot: vc4 anyway, so opening it says what is missing.
-        assert_eq!(pick_card(&[("card0", card("v3d", false)), ("card1", card("vc4", false))]), Some("card1"));
-        // A display on another driver wins over an idle vc4.
-        assert_eq!(pick_card(&[("card0", card("vc4", false)), ("card1", card("udl", true))]), Some("card1"));
-        assert_eq!(pick_card(&[("card0", card("v3d", false))]), None);
-        assert_eq!(pick_card(&[]), None);
-    }
-
-    #[test]
-    fn layout_b_when_the_driver_rejects_a() {
-        let (primary, overlay) = (PlaneType::Primary, PlaneType::Overlay);
-        let plane = |kind, nv12, argb| PlaneCaps { kind, nv12, argb };
-        // vc4: a primary and overlays, all of them taking NV12 and ARGB8888.
-        let vc4 = [plane(primary, true, true), plane(overlay, true, true), plane(overlay, true, true)];
-        assert_eq!(choose_layout(&vc4, |_, _| true), Some((Layout::A, Roles { video: 0, ui: 1, black: None })));
-        let mut tried = Vec::new();
-        let rejects_a = choose_layout(&vc4, |layout, _| {
-            tried.push(layout);
-            layout == Layout::B
-        });
-        assert_eq!(rejects_a, Some((Layout::B, Roles { video: 1, ui: 2, black: Some(0) })));
-        assert_eq!(tried, [Layout::A, Layout::B]);
-        // No NV12 on the primary: B, without testing A.
-        let mut tried = Vec::new();
-        let planes = [plane(primary, false, true), plane(overlay, false, true), plane(overlay, true, false)];
-        let chosen = choose_layout(&planes, |layout, _| {
-            tried.push(layout);
-            true
-        });
-        assert_eq!(chosen, Some((Layout::B, Roles { video: 2, ui: 1, black: Some(0) })));
-        assert_eq!(tried, [Layout::B]);
-        // One overlay is not enough for B.
-        assert_eq!(choose_layout(&vc4[..2], |layout, _| layout == Layout::B), None);
-        // The cursor plane is the pointer's (R22), never the video's or the UI's.
-        let cursor = plane(PlaneType::Cursor, true, true);
-        assert_eq!(choose_layout(&[vc4[0], cursor, vc4[1]], |_, _| true), Some((Layout::A, Roles { video: 0, ui: 2, black: None })));
-        assert_eq!(choose_layout(&[vc4[0], cursor, vc4[1]], |layout, _| layout == Layout::B), None);
-        assert_eq!(choose_layout(&[], |_, _| true), None);
-    }
-
-    /// A cursor position the driver rejects costs neither the frame nor a display error (run.rs
-    /// counts one only when `commit` errs): the same commit goes out with the pointer hidden.
-    #[test]
-    fn cursor_rejection_retries_without_cursor_and_counts_no_error() {
-        let edge = Some(Some((1919, 1079)));
-        let mut m = CursorMove { pending: edge, rejected: false };
-        let mut tried = Vec::new();
-        let result = m.commit(|pos| {
-            tried.push(pos);
-            if pos == edge { Err("Invalid argument") } else { Ok(()) }
-        });
-        assert_eq!(result, Ok(()));
-        assert_eq!(tried, [edge, Some(None)], "the same commit again, the pointer hidden");
-        tried.clear();
-        m.commit(|pos| Ok::<_, &str>(tried.push(pos))).unwrap();
-        assert_eq!(tried, [None], "the next frame carries no stale move");
-        // A failed retry is a display error; the move waits for the next commit.
-        m.pending = Some(Some((5, 5)));
-        assert_eq!(m.commit(|_| Err("No such device")), Err("No such device"));
-        assert_eq!(m.pending, Some(Some((5, 5))));
-        // Only a shown cursor is retried without it.
-        let mut n = 0;
-        for pending in [None, Some(None)] {
-            m.pending = pending;
-            assert!(m.commit(|_| Err::<(), _>({ n += 1; "Invalid argument" })).is_err());
-        }
-        assert_eq!(n, 2);
-    }
-
-    #[test]
-    fn poll_readable_times_out_on_a_silent_fd() {
-        let (reader, _writer) = io::pipe().unwrap();
-        let start = Instant::now();
-        assert!(!poll_readable(&reader, Duration::from_millis(50)).unwrap());
-        assert!(start.elapsed() >= Duration::from_millis(50), "{:?}", start.elapsed());
-    }
-
-    #[test]
-    fn poll_readable_returns_when_data_arrives() {
-        let (reader, mut writer) = io::pipe().unwrap();
-        let start = Instant::now();
-        let write = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(20));
-            writer.write_all(b"x").unwrap();
-        });
-        assert!(poll_readable(&reader, Duration::from_secs(5)).unwrap());
-        assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
-        write.join().unwrap();
-    }
-}
-
 /// What `Display::second_ctx` hands the second output's thread.
 pub struct SecondCtx {
     card: File,
@@ -1182,3 +1080,106 @@ impl SecondOutput {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn pick_card_takes_the_first_with_a_display_then_vc4() {
+        let card = |driver: &str, connected| CardInfo { driver: driver.into(), connected };
+        // The Pi 4: v3d only renders, vc4 drives HDMI, in either probe order.
+        assert_eq!(pick_card(&[("card0", card("v3d", false)), ("card1", card("vc4", true))]), Some("card1"));
+        assert_eq!(pick_card(&[("card0", card("vc4", true)), ("card1", card("v3d", false))]), Some("card0"));
+        // HDMI still coming up at boot: vc4 anyway, so opening it says what is missing.
+        assert_eq!(pick_card(&[("card0", card("v3d", false)), ("card1", card("vc4", false))]), Some("card1"));
+        // A display on another driver wins over an idle vc4.
+        assert_eq!(pick_card(&[("card0", card("vc4", false)), ("card1", card("udl", true))]), Some("card1"));
+        assert_eq!(pick_card(&[("card0", card("v3d", false))]), None);
+        assert_eq!(pick_card(&[]), None);
+    }
+
+    #[test]
+    fn layout_b_when_the_driver_rejects_a() {
+        let (primary, overlay) = (PlaneType::Primary, PlaneType::Overlay);
+        let plane = |kind, nv12, argb| PlaneCaps { kind, nv12, argb };
+        // vc4: a primary and overlays, all of them taking NV12 and ARGB8888.
+        let vc4 = [plane(primary, true, true), plane(overlay, true, true), plane(overlay, true, true)];
+        assert_eq!(choose_layout(&vc4, |_, _| true), Some((Layout::A, Roles { video: 0, ui: 1, black: None })));
+        let mut tried = Vec::new();
+        let rejects_a = choose_layout(&vc4, |layout, _| {
+            tried.push(layout);
+            layout == Layout::B
+        });
+        assert_eq!(rejects_a, Some((Layout::B, Roles { video: 1, ui: 2, black: Some(0) })));
+        assert_eq!(tried, [Layout::A, Layout::B]);
+        // No NV12 on the primary: B, without testing A.
+        let mut tried = Vec::new();
+        let planes = [plane(primary, false, true), plane(overlay, false, true), plane(overlay, true, false)];
+        let chosen = choose_layout(&planes, |layout, _| {
+            tried.push(layout);
+            true
+        });
+        assert_eq!(chosen, Some((Layout::B, Roles { video: 2, ui: 1, black: Some(0) })));
+        assert_eq!(tried, [Layout::B]);
+        // One overlay is not enough for B.
+        assert_eq!(choose_layout(&vc4[..2], |layout, _| layout == Layout::B), None);
+        // The cursor plane is the pointer's (R22), never the video's or the UI's.
+        let cursor = plane(PlaneType::Cursor, true, true);
+        assert_eq!(choose_layout(&[vc4[0], cursor, vc4[1]], |_, _| true), Some((Layout::A, Roles { video: 0, ui: 2, black: None })));
+        assert_eq!(choose_layout(&[vc4[0], cursor, vc4[1]], |layout, _| layout == Layout::B), None);
+        assert_eq!(choose_layout(&[], |_, _| true), None);
+    }
+
+    /// A cursor position the driver rejects costs neither the frame nor a display error (run.rs
+    /// counts one only when `commit` errs): the same commit goes out with the pointer hidden.
+    #[test]
+    fn cursor_rejection_retries_without_cursor_and_counts_no_error() {
+        let edge = Some(Some((1919, 1079)));
+        let mut m = CursorMove { pending: edge, rejected: false };
+        let mut tried = Vec::new();
+        let result = m.commit(|pos| {
+            tried.push(pos);
+            if pos == edge { Err("Invalid argument") } else { Ok(()) }
+        });
+        assert_eq!(result, Ok(()));
+        assert_eq!(tried, [edge, Some(None)], "the same commit again, the pointer hidden");
+        tried.clear();
+        m.commit(|pos| Ok::<_, &str>(tried.push(pos))).unwrap();
+        assert_eq!(tried, [None], "the next frame carries no stale move");
+        // A failed retry is a display error; the move waits for the next commit.
+        m.pending = Some(Some((5, 5)));
+        assert_eq!(m.commit(|_| Err("No such device")), Err("No such device"));
+        assert_eq!(m.pending, Some(Some((5, 5))));
+        // Only a shown cursor is retried without it.
+        let mut n = 0;
+        for pending in [None, Some(None)] {
+            m.pending = pending;
+            assert!(m.commit(|_| Err::<(), _>({ n += 1; "Invalid argument" })).is_err());
+        }
+        assert_eq!(n, 2);
+    }
+
+    #[test]
+    fn poll_readable_times_out_on_a_silent_fd() {
+        let (reader, _writer) = io::pipe().unwrap();
+        let start = Instant::now();
+        assert!(!poll_readable(&reader, Duration::from_millis(50)).unwrap());
+        assert!(start.elapsed() >= Duration::from_millis(50), "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn poll_readable_returns_when_data_arrives() {
+        let (reader, mut writer) = io::pipe().unwrap();
+        let start = Instant::now();
+        let write = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            writer.write_all(b"x").unwrap();
+        });
+        assert!(poll_readable(&reader, Duration::from_secs(5)).unwrap());
+        assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+        write.join().unwrap();
+    }
+}
+
