@@ -53,17 +53,53 @@ JustBoom; Audio Injector; Allo Boss; generic I2S DAC), with each board's ALSA ca
 Overlay names are from the public Raspberry Pi firmware README, **unverified against the pinned firmware**: post-image.sh fails
 the build if one is missing, which is the check.
 
-## USB drive mode (designed, not built)
+## USB drive mode (software complete, simulated)
 
-The Pi 4's USB-C port is also its power input and the only OTG port. It can be a USB device (`dtoverlay=dwc2,dr_mode=peripheral`,
-configfs `mass_storage` on p4), but a laptop's VBUS then feeds the Pi's 5 V rail in parallel with the car supply. Honest wiring:
-use it on the bench with the laptop as the only supply, or a data-only cable (VBUS cut). Needs: car kernel gadget options
-(`USB_GADGET`, `USB_CONFIGFS`, mass storage; the car kernel has none today and `test-br-config.sh` asserts that), the three
-modules in the late-module list, a root helper on a power request byte (`z`, free at the time of writing) that unmounts
-`/run/media/internal` (refusing while anything holds it, while recording or while an update writes), exposes p4 read-write, and
-on eject or unplug runs a read-only `fsck.exfat -n`, remounts and asks the library to rescan.
+Kernel: the car now has the gadget core built in and `dwc2` (peripheral only), `libcomposite` and `usb_f_mass_storage` as
+modules (test-br-config's old "no gadget" assertion was changed on purpose). Module loading is locked after boot, so they
+cannot load "on demand" at runtime: `oneauto-modules` loads them after the first frame **only when config.txt put the port in
+device mode** (the USB-C boot option, `dtoverlay=dwc2,dr_mode=peripheral`); a default boot loads none. Hence the restart.
+
+Root action: `oneauto-storage-mode` (started by oneauto-power's request byte `z`, ended by `l`; state in
+`/run/oneauto-late/storage-mode`). OneAuto stops the player first (UiAction::Hw StorageStart sends Stop). Root refuses without
+device mode or while an update installs/trials, stops the map/music helpers (they restart on use), unmounts p4 (busy: says so),
+builds a configfs gadget with p4's block device as one removable read-write LUN, waits for Eject, cable removal, a stop or 10
+minutes with nobody, takes the gadget down (unbind; no rmmod, loading is locked), runs `fsck.exfat -n` (read only, never
+repairs), and re-mounts through `oneauto-storage internal`; the media and map lists rescan on the mount change they already
+watch. Tested with a fake configfs/sysfs tree (test-storage-mode.sh) and test-power.sh; the QEMU smoke harness cannot do it
+(no dwc2 controller in the machine model), so it is untested against a real gadget.
+
+## Hardware pages (Devices)
+
+`ui/hardware.rs` + `hardware.rs`: Hardware options (booted from, root slot, display, board, USB-C), USB drive mode with
+warnings and a status screen, second screen. Placed on the Devices page (after the device kinds) instead of a new Settings
+group so the Settings row tables and indices stay put; deviation from "Settings > Storage".
+
+## Audio board at runtime
+
+`audio/out.rs`: `Kind::Board` (a card `is_board_card` knows, never a USB or HDMI card), first in `auto`, opened on `hw:` with the
+usual plughw fallback; on open its mixer control from the table (`unity_control`, board id from boot-options) is set to 0 dB.
+The DSP stage and the software volume run on whatever device opened, so they apply to the board unchanged. Not run on a board.
+
+## Second screen
+
+One process, two outputs: the display thread owns the main KMS display; `SecondOutput` (kms.rs) takes another connected
+connector, a free CRTC and a free plane on a dup of the same DRM file (same master) and commits synchronously without flip
+events, from its own thread (`display/second.rs`) with its own Slint window (`ui/second.slint`, same core and colours; the
+globals are per window) at 10 Hz. The display thread feeds it text from the UI's models and, for the mirror, the last frame
+(scaled in software; the video plane is not mirrored). Rotation and dim are applied to the pixels. It starts only after the
+first frame, when the mode is not Off and sysfs shows a second connected connector; unplugging ends it and it retries every
+5 s. Chosen because a second Slint window on its own thread and a plain buffer scan-out costs the main thread nothing and
+needs no change to its plane layout. Not done: the camera picture (needs a second video plane or software conversion), hotplug
+events (polled), a plane/CRTC check on a real Pi 4 (HVS limits unknown). Tested: connector choice with a fake sysfs, rotate/dim/
+mirror maths, headless renders of every view in all five cores.
+
+## Rotating the main screen: not offered
+
+Slint's software renderer could rotate the UI, but the video, camera and cursor planes are placed by the hardware in
+screen coordinates and every touch region and the calibration would need mirroring; unverifiable without the panel. A panel
+mounted upside down uses its own flip. The second screen is rotated (software, its own picture only).
 
 ## Not done
 
-Second HDMI/DSI output, the Devices-page rows for all of this (the options file has no writer yet), the ALSA card kind and 0 dB
-call in `audio/out.rs` (the table and `is_board_card`/`unity_control` are done and tested), USB drive mode.
+Camera picture on the second screen, main-screen rotation, any run on hardware.

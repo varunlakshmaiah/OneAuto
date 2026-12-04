@@ -121,7 +121,7 @@ impl Second {
     pub fn sanitize(&mut self) -> bool {
         let before = self.clone();
         self.brightness = self.brightness.clamp(10, 100);
-        if self.rotation % 90 != 0 || self.rotation >= 360 {
+        if !self.rotation.is_multiple_of(90) || self.rotation >= 360 {
             self.rotation = 0;
         }
         *self != before
