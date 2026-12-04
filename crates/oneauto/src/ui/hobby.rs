@@ -78,6 +78,8 @@ pub struct Page {
     pub media: Option<PathBuf>,
     /// The clock, Unix seconds, when it is set by a real source; None: it is not.
     pub clock: Option<f64>,
+    /// A clock fixed by a test or a render (Unix seconds): it stands in for the system's.
+    pub fixed: Option<f64>,
     pub computed: Option<Computed>,
     /// The mode last asked for to follow a setting changed under a tuned mode (not asked again until it differs).
     pub asked: Option<Mode>,
@@ -161,12 +163,11 @@ pub fn read_files(media: &Path) -> Vec<(String, String)> {
         for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
             let p = e.path();
             let stem = p.file_stem().and_then(|n| n.to_str()).filter(|n| crate::settings::valid_tle(n) && *n != "auto").map(str::to_string);
-            if let (Some(stem), true) = (stem, p.extension().is_some_and(|x| x.eq_ignore_ascii_case("txt"))) {
-                if let Ok(b) = oneauto_data::read(&p, 256 * 1024)
-                    && !out.iter().any(|o: &(String, String)| o.0 == stem)
-                {
-                    out.push((stem, String::from_utf8_lossy(&b).into_owned()));
-                }
+            if let (Some(stem), true) = (stem, p.extension().is_some_and(|x| x.eq_ignore_ascii_case("txt")))
+                && let Ok(b) = oneauto_data::read(&p, 256 * 1024)
+                && !out.iter().any(|o: &(String, String)| o.0 == stem)
+            {
+                out.push((stem, String::from_utf8_lossy(&b).into_owned()));
             }
         }
     }
@@ -243,7 +244,10 @@ pub fn setting_text(b: ButtonId, s: &Settings) -> (String, String) {
     }
 }
 
-pub fn setting_choices(b: ButtonId, s: &Settings, files: &[String]) -> Option<(Vec<(String, String)>, Option<usize>)> {
+/// A setting's sheet: the lines (name, note) and the one now.
+pub type Choices = (Vec<(String, String)>, Option<usize>);
+
+pub fn setting_choices(b: ButtonId, s: &Settings, files: &[String]) -> Option<Choices> {
     Some(match b {
         ButtonId::AprsRegion => {
             let l = aprs_list(s.aprs_hz);
@@ -329,8 +333,8 @@ impl Page {
                         text += &format!(" · {}", st.comment);
                     }
                     let note = match from_here(pos, st.lat, st.lon) {
-                        Some((d, _)) => format!("{d} · {}", ago(a.at, i.now)),
-                        None => ago(a.at, i.now),
+                        Some((d, _)) => format!("{d} · {}", age_text(i.now.saturating_duration_since(a.at))),
+                        None => age_text(i.now.saturating_duration_since(a.at)),
                     };
                     row(text, note, self.picked.as_deref() == Some(st.call.as_str()))
                 })
@@ -342,7 +346,7 @@ impl Page {
                 .map(|s| {
                     let f = &s.fix;
                     let text = format!("{} · {} · {}", f.serial, units.fmt_alt(f.alt_m), climb(f.climb));
-                    let note = from_here(pos, f.lat, f.lon).map_or_else(|| ago(s.at, i.now), |(d, _)| format!("{d} · {}", ago(s.at, i.now)));
+                    let note = from_here(pos, f.lat, f.lon).map_or_else(|| age_text(i.now.saturating_duration_since(s.at)), |(d, _)| format!("{d} · {}", age_text(i.now.saturating_duration_since(s.at))));
                     row(text, note, self.picked.as_deref() == Some(f.serial.as_str()))
                 })
                 .collect(),
@@ -687,10 +691,12 @@ pub fn sync(app: &app::App, p: &Page, i: &In) {
     d.set_sky_line(sk.line.into());
     d.set_sky_now(sk.now.is_some());
     let (nx, ny) = sk.now.unwrap_or((50.0, 50.0));
-    (d.set_sky_x(nx as f32), d.set_sky_y(ny as f32));
+    d.set_sky_x(nx as f32);
+    d.set_sky_y(ny as f32);
     d.set_sky_aos(sk.aos.is_some());
     let (ax, ay) = sk.aos.unwrap_or((50.0, 50.0));
-    (d.set_aos_x(ax as f32), d.set_aos_y(ay as f32));
+    d.set_aos_x(ax as f32);
+    d.set_aos_y(ay as f32);
     let (a, b, c, e, w) = if p.tab == Tab::Drm { drm_panel(p, i) } else { Default::default() };
     d.set_drm_head(a.into());
     d.set_drm_text(b.into());
@@ -729,7 +735,7 @@ mod tests {
         let (s, v) = (Settings::default(), view());
         let mut p = Page::new();
         let rows = p.rows(&input(&s, &v, None));
-        assert_eq!((rows[0].text.as_str(), rows[0].note.as_str()), ("VU2ABC-9 · car · Test 73", "11.1 km N · 0 s ago"));
+        assert_eq!((rows[0].text.as_str(), rows[0].note.as_str()), ("VU2ABC-9 · car · Test 73", "11.1 km N · 0 s"));
         assert_eq!(rows[1].text.as_str(), "VU3XYZ · digipeater");
         // A tap picks one: its details are the status lines; a second tap lets go.
         p.tap(0, &input(&s, &v, None));
@@ -744,7 +750,7 @@ mod tests {
         assert_eq!(rows[0].text.as_str(), "T1234567 · 12345 m · -4.5 m/s");
         // No position: no distance, said.
         let v2 = RadioView { position: None, ..v.clone() };
-        assert!(p.rows(&input(&s, &v2, None))[0].note.as_str().ends_with("ago") && !p.rows(&input(&s, &v2, None))[0].note.contains(" N "));
+        assert!(p.rows(&input(&s, &v2, None))[0].note.as_str() == "0 s" && !p.rows(&input(&s, &v2, None))[0].note.contains(" N "));
     }
 
     #[test]

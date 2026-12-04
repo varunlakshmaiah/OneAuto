@@ -277,7 +277,7 @@ export component MapPage inherits Rectangle {
         }
     }
     // Top right: the layers, each on or off.
-    property <length> chip-w: root.t * 1.2;
+    property <length> chip-w: root.t * 1.1;
     // (Not while a route is made or followed: the page is for the route then.)
     for name[i] in ["Aircraft", "Vessels", "Mesh", "APRS", "Sondes", "Track"]: Btn {
         visible: !root.navigating;

@@ -71,6 +71,8 @@ const LAYER_KEYS: [ButtonId; 6] = [ButtonId::MapAircraft, ButtonId::MapVessels, 
 const KINDS: [Kind; 5] = [Kind::Aircraft, Kind::Vessel, Kind::Node, Kind::Station, Kind::Sonde];
 /// A radiosonde's trail: its last positions, at most this many (one a second while it is heard).
 const TRAIL: usize = 90;
+/// A sonde's id and its trail (latitude, longitude, unused), newest last.
+type Trail = (String, Vec<(f64, f64, i64)>);
 /// The layer a kind is under (the index in `hidden`).
 fn layer_of(k: Kind) -> usize {
     match k {
@@ -238,7 +240,7 @@ pub struct Map {
     targets: Vec<Target>,
     targets_at: Option<Instant>,
     /// Each sonde's trail (by id), newest last.
-    trails: Vec<(String, Vec<(f64, f64, i64)>)>,
+    trails: Vec<Trail>,
     /// Offline navigation (ui::navigate): the route, the destination and the next manoeuvre to draw; a route to fit
     /// on the page when its view exists.
     nav: Overlay,

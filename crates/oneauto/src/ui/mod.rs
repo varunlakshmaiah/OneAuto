@@ -3488,7 +3488,7 @@ impl Ui {
             let mut v = self.view.borrow_mut();
             v.hobby.scan();
             if s == Screen::Hobby {
-                v.hobby.clock = hobby::clock_set(std::path::Path::new(crate::clock::SOURCE_PATH));
+                v.hobby.clock = v.hobby.fixed.or_else(|| hobby::clock_set(std::path::Path::new(crate::clock::SOURCE_PATH)));
                 (v.hobby.picked, v.hobby_at) = (None, None);
             }
         }
@@ -3647,6 +3647,31 @@ impl Ui {
         }
     }
 
+    /// f-radio hobby modes, for the tests and the renders: the media partition's mount point and a fixed clock (Unix
+    /// seconds) for the satellite predictions, and the Hobby page's tab.
+    pub fn set_hobby_demo(&mut self, media: PathBuf, clock: f64, tab: hobby::Tab) {
+        let mut v = self.view.borrow_mut();
+        (v.hobby.media, v.hobby.fixed, v.hobby.clock, v.hobby.tab, v.hobby.pass) = (Some(media), Some(clock), Some(clock), tab, 0);
+        v.hobby.computed = None;
+        v.hobby.scan();
+    }
+
+    /// The predictor's work waited for (at most 60 s), then the page drawn: for the tests and the renders.
+    pub fn hobby_settle(&mut self) {
+        let end = Instant::now() + Duration::from_secs(60);
+        loop {
+            {
+                let g = &mut *self.view.borrow_mut();
+                g.hobby.work(&hobby::In { settings: &g.settings, view: &g.radio.view, source: g.radio.source, last: g.radio.settings.last, now: Instant::now() });
+                if g.hobby.tab != hobby::Tab::Passes || (!g.hobby.busy() && g.hobby.computed.is_some()) || Instant::now() > end {
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        self.sync_hobby();
+    }
+
     /// f-radio hobby modes: the Hobby page drawn from what the radio last said.
     fn sync_hobby(&self) {
         let v = self.view.borrow();
@@ -3677,7 +3702,7 @@ impl Ui {
             return;
         }
         v.hobby_at = Some(now);
-        v.hobby.clock = hobby::clock_set(std::path::Path::new(crate::clock::SOURCE_PATH));
+        v.hobby.clock = v.hobby.fixed.or_else(|| hobby::clock_set(std::path::Path::new(crate::clock::SOURCE_PATH)));
         v.hobby.work(&hobby::In { settings: &v.settings, view: &v.radio.view, source: v.radio.source, last: v.radio.settings.last, now });
         drop(g);
         self.sync_hobby();

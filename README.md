@@ -220,7 +220,7 @@ Planned work, roughly in order. Nothing here is built yet unless marked; contrib
 
 **Radio**
 - [~] DRM digital radio decoder (0.19.0: Dream's console build packaged and run as the radio's helper; builds and runs in a container, no DRM signal was available to test decoding; not on a Pi)
-- [~] Hobby decoding (0.19.0, software complete, simulated, untested on hardware): APRS and RS41 radiosonde decoders in the radio process, offline satellite passes (SGP4); the Hobby page and map layers are not built yet; lightning is not done (see docs/user/radio-hobby.md)
+- [~] Hobby decoding (0.19.0, software complete, simulated, untested on hardware): APRS and RS41 radiosonde decoders in the radio process, offline satellite passes (SGP4); the Hobby page (Radio > Tools > Hobby: APRS, sondes, passes with a sky plot, DRM), Settings rows and the APRS and sonde map layers are in; lightning is not done (see docs/user/radio-hobby.md)
 - [ ] Amateur transceiver support, for licensed operators
 
 **Car and controls**

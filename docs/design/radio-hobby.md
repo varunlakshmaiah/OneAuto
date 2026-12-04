@@ -31,8 +31,15 @@ Dream 2.1.1. Plumbing: I/Q in as 48 kHz 16-bit stereo through a FIFO (`-c 5 -f i
   bit order, the mask's alignment and the RS codeword order (both orders are tried).
 - SGP4: near-Earth, WGS-72; verified against Vallado's vectors (satellite 00005 at 0 and 360 minutes).
 
+## The pages (ui/hobby.rs, ui/hobby.slint)
+
+One screen with four tabs, reached from Radio tools. It reads the radio's events through `RadioView` (APRS and sonde
+lists with when they were heard, frame counts, DRM's status). Settings (`aprs_hz`, `sonde_hz`, `tle`, `drm`) live in the
+settings file; while an APRS or sonde mode is tuned, a changed setting retunes it. The passes are computed on a thread
+(SGP4, 24 h, 200 satellites at most) when the Passes tab is open and the clock and position exist, and again after 10
+minutes or 50 km. The map layers read the same lists (`hobby_targets`); a sonde's trail is kept by the map. Dream's
+coding column decides the xHE-AAC message; its wording on a real signal is unverified.
+
 ## Not built
 
-The Hobby page (APRS stations, sondes, passes with a sky plot, DRM status), map layers (the map's layer toggles are
-three fixed kinds), Settings rows for the APRS region and the TLE path, `Cmd` settings persistence. The protocol
-events (`aprs`, `sonde`, `frames`, `drm`) are the interface for them.
+Lightning; the map layers do not make the radio sweep for APRS or sondes (one tuner: they show what the modes heard).

@@ -3391,15 +3391,9 @@ fn radio_tile_page_and_keys() {
     assert_eq!(press(&mut ui, &[[UiKey::Next; 2].as_slice(), &[UiKey::Enter]].concat()), [UiAction::SetSetting(SettingChange::AprsHz(144_390_000))], "the next region");
     assert_eq!(press(&mut ui, &[[UiKey::Prev; 5].as_slice(), &[UiKey::Enter]].concat()), [], "the Sondes tab");
     assert_eq!(press(&mut ui, &[[UiKey::Next; 3].as_slice(), &[UiKey::Enter]].concat()), [UiAction::Radio(RadioCmd::Tune(Mode::Sonde { hz: 403_000_000 }))], "Listen, on Sondes");
-    ui.set_screen(Screen::Home);
-    ui.set_screen(Screen::Hobby);
-    tap(&mut ui, 1, 1);
-    assert_eq!(press(&mut ui, &[[UiKey::Next; 4].as_slice(), &[UiKey::Enter]].concat()), [], "the Passes tab");
+    assert_eq!(press(&mut ui, &[[UiKey::Prev; 2].as_slice(), &[UiKey::Enter]].concat()), [], "the Passes tab");
     assert_eq!(press(&mut ui, &[[UiKey::Next; 2].as_slice(), &[UiKey::Enter]].concat()), [], "Passes: the step keys only (no Listen), no passes yet");
-    ui.set_screen(Screen::Home);
-    ui.set_screen(Screen::Hobby);
-    tap(&mut ui, 1, 1);
-    assert_eq!(press(&mut ui, &[UiKey::Next, UiKey::Enter]), [UiAction::OpenRadioTools(98_300_000)], "Back");
+    assert_eq!(press(&mut ui, &[[UiKey::Prev; 5].as_slice(), &[UiKey::Enter]].concat()), [UiAction::OpenRadioTools(98_300_000)], "Back");
     // Apps › Emergency: a group off asks for the licence first.
     ui.set_screen(Screen::Emergency);
     assert!(find(&mut ui, w, h, &UiAction::Radio(RadioCmd::Squelch)).is_some(), "the squelch");

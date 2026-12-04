@@ -102,7 +102,7 @@ pub fn parse_screen(raw: &str) -> Option<Status> {
             if is_service {
                 if st.label.is_empty() || f[0].trim_start().starts_with('>') {
                     st.label = safe(f[2], 16);
-                    st.codec = safe(&f[3..].join(" "), 24);
+                    st.codec = safe(&f[3..].iter().map(|x| x.trim()).collect::<Vec<_>>().join(" "), 24);
                 }
             } else if !l.trim().is_empty() {
                 msg.push(l.trim().to_string());
