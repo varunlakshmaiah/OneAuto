@@ -40,7 +40,7 @@ const fn app(id: &'static str, name: &'static str, icon: &'static str, open: But
 
 /// What `int` has today, in the Apps page's order. A later feature adds its line here (and its card's text in
 /// `ui::home_cards`), and Home, Apps and the pinned slot take it without a redesign.
-pub const APPS: [AppInfo; 11] = [
+pub const APPS: [AppInfo; 12] = [
     app("auto", "Android Auto", "auto", ButtonId::Connect, Screen::Connect, Some(Card::Nav), false),
     app("music", "Music", "media", ButtonId::Music, Screen::Media, Some(Card::NowPlaying), false),
     app("phone", "Phone", "phone", ButtonId::Phone, Screen::Phone, Some(Card::Small), false),
@@ -51,6 +51,8 @@ pub const APPS: [AppInfo; 11] = [
     app("map", "Map", "map", ButtonId::Map, Screen::Map, None, true),
     // f-install: the reverse camera's picture by hand (reverse shows it by itself); it says how to add a camera.
     app("camera", "Camera", "camera", ButtonId::Camera, Screen::Camera, None, true),
+    // The dashcam: clips, free space, Save incident now.
+    app("dashcam", "Dashcam", "camera", ButtonId::DashcamPage, Screen::Dashcam, None, false),
     // f-mesh: the off-grid mesh messenger.
     app("messages", "Messages", "wireless", ButtonId::Messages, Screen::Messages, None, false),
     // f-radio: the emergency and off-grid receiver.
@@ -108,7 +110,7 @@ mod tests {
             assert!(!a.name.is_empty() && !a.icon.is_empty());
         }
         let ids: Vec<&str> = APPS.iter().map(|a| a.id).collect();
-        assert_eq!(ids, ["auto", "music", "phone", "vehicle", "drive", "map", "camera", "messages", "emergency", "settings", "diagnostics"], "what int has today");
+        assert_eq!(ids, ["auto", "music", "phone", "vehicle", "drive", "map", "camera", "dashcam", "messages", "emergency", "settings", "diagnostics"], "what int has today");
         assert_eq!(APPS.iter().filter(|a| a.card == Some(Card::Nav)).count(), 1);
         assert_eq!(APPS.iter().filter(|a| a.card == Some(Card::NowPlaying)).count(), 1);
     }
@@ -125,7 +127,7 @@ mod tests {
     #[test]
     fn listed_only_when_usable() {
         let names = |phone, w: &WirelessState| listed(phone, w).iter().map(|a| a.id).collect::<Vec<_>>();
-        let all = ["auto", "music", "phone", "vehicle", "drive", "map", "camera", "messages", "emergency", "settings", "diagnostics"];
+        let all = ["auto", "music", "phone", "vehicle", "drive", "map", "camera", "dashcam", "messages", "emergency", "settings", "diagnostics"];
         assert_eq!(names(true, &WirelessState::Off), all, "a phone on the cable");
         assert_eq!(names(false, &WirelessState::Ready), all, "one can pair");
         for w in [WirelessState::Off, WirelessState::NoAdapter, WirelessState::Unavailable, WirelessState::Failed("x".into())] {

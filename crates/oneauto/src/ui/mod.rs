@@ -5697,7 +5697,18 @@ mod tests {
                 vec!["Controls | keys, remotes, knobs and the steering wheel's buttons | false | link".into()],
                 vec!["Demo drive: off | a synthetic drive in place of the car and the sensors | false".into(), "Test alert | the strip, the block and the takeover, once | false | link".into()],
                 vec!["Coolant alert: 105 °C | the takeover from 7 °C more | true".into(), "Battery alert: below 11.8 V |  | true".into(), "Tyre alert: below 1.90 bar | a puncture below 70 % of it | true".into()],
-                vec!["Reverse camera | its picture now; set it up under Devices | false | link".into()],
+                vec![
+                    "Reverse camera | its picture now; set it up under Devices | false | link".into(),
+                    "Dashcam | clips, free space, Save incident now | false | link".into(),
+                    "Record with the ignition: off | needs a USB drive or SSD named OneAutoCam | false".into(),
+                    "Dashcam camera: Automatic |  | false".into(),
+                ],
+                vec![
+                    "Clip length: 1 min | a power cut costs about the last second | false".into(),
+                    "Storage cap: 32 GB | the oldest unprotected clips go first | false".into(),
+                    "Incident sensitivity: 2.5 G | an impact over this protects the clip | false".into(),
+                    "Record sound: off | off by default: the microphone chosen under Sound; check the law where you drive | false".into(),
+                ],
                 vec!["Grace period: 5:00 | from ignition off to the end | true".into(), "At its end: power off | low voltage always powers off | false".into(), "Bench mode: off | resets at boot | false".into()],
                 vec!["Restart | the Pi starts again; Android Auto reconnects | false | link".into(), "Power off | a clean shutdown; the Pi waits for power again | false | link".into(), "Power button: off | tap: screen off or on; hold 2 s: power off; wiring in docs/user/power-button-wiring.md | false".into()],
                 vec!["Software update | check for and install a new version | false | link".into()],
@@ -5719,7 +5730,7 @@ mod tests {
              "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources", "Call clean-up: on", "Voice prompts: on", "Voice volume: 80 %",
              "Pair phone", "Wireless: off", "After unplugging: reconnect wirelessly", "Video: 1080p", "DPI: 200", "Android Auto layout: strip",
              "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages", "Maps", "Speed limit alert: off",
-             "Devices", "Sensors and tyres", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera",
+             "Devices", "Sensors and tyres", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera", "Dashcam", "Record with the ignition: off", "Dashcam camera: Automatic", "Clip length: 1 min", "Storage cap: 32 GB", "Incident sensitivity: 2.5 G", "Record sound: off",
              "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Restart", "Power off", "Power button: off", "Software update", "Time zone: UTC", "Clock: 24 hour", "Date: Day, month", "Performance: off", "Diagnostics", "About", "Save a support bundle"]
         );
     }

@@ -16,7 +16,7 @@ use crate::settings::{Analog, DriveChange, SettingChange, Settings};
 use crate::vehicle::drive::DriveCmd;
 
 /// Each kind: its id (the settings' and the sensor process's), its name, and what the wizard says while it looks.
-pub const KINDS: [(&str, &str, &str); 18] = [
+pub const KINDS: [(&str, &str, &str); 19] = [
     ("obd", "OBD-II adapter", "an OBD-II adapter"),
     ("imu", "Motion sensor", "a motion sensor"),
     ("gnss", "GNSS receiver", "a GNSS receiver"),
@@ -30,6 +30,8 @@ pub const KINDS: [(&str, &str, &str); 18] = [
     ("adc", "Analogue inputs (ADS1115)", "an ADS1115"),
     // f-install: the reverse camera (oneauto-camera): a USB camera or composite-video capture stick, or the test pattern.
     ("camera", "Reverse camera", "a camera"),
+    // The dashcam: the same cameras (a CSI one too) and the drive labelled OneAutoCam; set up on its panel.
+    ("dashcam", "Dashcam", "a dashcam camera and drive"),
     // f-install: the display itself: touch calibration, night by the clock.
     ("screen", "Display and touch", "the display"),
     // vehnet (ui::vehnet): the CAN interfaces, the maintainer's sensor bus and the canbox.
@@ -80,6 +82,9 @@ pub struct Info {
     pub clock: String,
     /// f-install: the V4L2 nodes that can capture (sysfs, oneauto_camera::capture_devices): path and name.
     pub cameras: Vec<(String, String)>,
+    /// A CSI camera (the Unicam node is in sysfs) and the dashcam drive (labelled OneAutoCam) are there.
+    pub csi: bool,
+    pub dash_drive: bool,
     /// f-install: the display's mode as opened ("1024x600@60").
     pub display: String,
     /// Today's sunrise and sunset in local minutes at the last known position; `None` without one, or where the sun does not set.
@@ -151,6 +156,7 @@ pub fn added(s: &Settings, id: &str) -> bool {
         "obd" => s.vehicle_connect_at_start,
         "sound" | "knob" | "screen" | "sensorbus" | "mesh" => true,
         "camera" => s.camera.added(),
+        "dashcam" => s.dashcam.enabled,
         _ => s.drive.has(id),
     }
 }
@@ -168,8 +174,14 @@ pub fn detected(i: &Info, id: &str) -> Option<(bool, String)> {
         "knob" if !i.knobs.is_empty() => Some((true, format!("Seen: {}", i.knobs.join(", ")))),
         "knob" => Some((false, "no key pressed on a knob or keypad yet: press one".into())),
         "screen" => Some((true, if i.display.is_empty() { "the display is starting".into() } else { format!("{}, the shell at its own size", i.display) })),
-        "camera" if !i.cameras.is_empty() => Some((true, i.cameras.iter().map(|c| format!("{} at {}", c.1, c.0)).collect::<Vec<_>>().join(", "))),
-        "camera" => Some((false, "no USB camera or composite-video capture stick that can capture; the test pattern is on its panel".into())),
+        "camera" | "dashcam" if i.csi || !i.cameras.is_empty() => {
+            let mut found: Vec<String> = i.cameras.iter().map(|c| format!("{} at {}", c.1, c.0)).collect();
+            if i.csi {
+                found.insert(0, "CSI camera on the ribbon cable".into());
+            }
+            Some((true, found.join(", ")))
+        }
+        "camera" | "dashcam" => Some((false, "no CSI or USB camera or composite-video capture stick that can capture (a CSI camera needs its overlay line in config.txt); the test pattern is on its panel".into())),
         "can" | "sensorbus" | "canbox" => super::vehnet::detected(i, id),
         _ => i.detected(sensor_of(id)?).map(|(f, t)| (f, t.to_string())),
     }
@@ -189,6 +201,11 @@ pub fn state(i: &Info, s: &Settings, id: &str) -> (State, String) {
     let (ok, why) = match id {
         "obd" => (i.obd_live, i.obd.clone()),
         "sound" | "knob" | "screen" | "mesh" | "hdmi" => (found.as_ref().is_some_and(|f| f.0), found.map(|f| f.1).unwrap_or_default()),
+        "dashcam" => match (found.as_ref().is_some_and(|f| f.0), i.dash_drive) {
+            (true, true) => (true, "camera and drive found".into()),
+            (true, false) => (false, "camera found; no drive labelled OneAutoCam (ext4 or FAT32) is plugged in".into()),
+            (false, _) => (false, "no camera found".into()),
+        },
         "camera" if s.camera.device == oneauto_camera::TEST => (true, "the test pattern (the simulator)".into()),
         "camera" => (i.cameras.iter().any(|c| c.0 == s.camera.device), format!("{}: {}", s.camera.device, if i.cameras.iter().any(|c| c.0 == s.camera.device) { "plugged in" } else { "not plugged in" })),
         "can" | "sensorbus" | "canbox" => return super::vehnet::state(i, s, id),
@@ -299,7 +316,7 @@ fn step(i: &Info, k: usize, since: Instant, now: Instant) -> (Option<bool>, Stri
 /// Add all found adds these when found: not the GPIO roles (a pin always reads something: the maintainer checks the level
 /// changes with the key first), and not what is always there.
 fn auto_add(id: &str) -> bool {
-    !matches!(id, "power" | "body" | "sound" | "knob" | "camera" | "screen" | "sensorbus" | "mesh" | "hdmi")
+    !matches!(id, "power" | "body" | "sound" | "knob" | "camera" | "dashcam" | "screen" | "sensorbus" | "mesh" | "hdmi")
 }
 
 /// The changes Add all found makes: each device found and not yet added; nothing already added is touched.
@@ -386,6 +403,7 @@ fn panel(k: usize, i: &Info, s: &Settings) -> (Vec<Row>, String, &'static str) {
         "sound" => rows.push(row("Open Output and microphone", "", Go::OpenAudio)),
         "knob" => rows.push(row("Open Controls: learn its keys", "", Go::OpenControls)),
         "camera" => rows.extend(camera_choice(i, s)),
+        "dashcam" => rows.extend(dashcam_rows(i, s)),
         "screen" => rows.extend(screen_rows(s, i)),
         "sensorbus" => {}
         "mesh" => rows.push(row("Open Messages: the radio's set-up, name and region", "", Go::OpenMessages)),
@@ -591,14 +609,34 @@ fn screen_rows(s: &Settings, i: &Info) -> Vec<Row> {
 
 /// f-install: the camera's choice: each capture device found, the test pattern, or none.
 fn camera_choice(i: &Info, s: &Settings) -> Vec<Row> {
-    use oneauto_camera::{Change, TEST};
+    use oneauto_camera::{AUTO, CSI, Change, TEST};
     let set = |d: &str| Go::Set(SettingChange::Camera(Change::Device(d.into())));
     let mut rows: Vec<Row> = i.cameras.iter().map(|(p, n)| row(format!("Use {n} ({p})"), if s.camera.device == *p { "In use" } else { "" }, set(p))).collect();
+    rows.push(row(format!("Use the CSI camera{}", if i.csi { "" } else { " (none found)" }), if s.camera.device == CSI { "In use" } else { "" }, set(CSI)));
+    rows.push(row("Use automatic: the CSI camera, else the first USB one", if s.camera.device == AUTO { "In use" } else { "" }, set(AUTO)));
     rows.push(row("Use the test pattern (the simulator)", if s.camera.device == TEST { "In use" } else { "" }, set(TEST)));
     if s.camera.added() {
         rows.push(row("Remove the camera", "Reverse shows nothing then", set("")));
         rows.push(row("Preview: the picture with its guides", "", Go::Preview));
     }
+    rows
+}
+
+/// The dashcam's panel: on or off, its camera (CSI, automatic or USB), and the page.
+fn dashcam_rows(i: &Info, s: &Settings) -> Vec<Row> {
+    use oneauto_dashcam::Change;
+    let d = &s.dashcam;
+    let set = |c| Go::Set(SettingChange::Dashcam(c));
+    let mut rows = vec![
+        row(format!("Record with the ignition: {}", if d.enabled { "on" } else { "off" }), "Change", set(Change::Enabled(!d.enabled))),
+        row("Open the Dashcam page: clips and free space", "", Go::Ui(Box::new(super::UiAction::OpenDashcam))),
+        row(format!("Camera: {}", d.camera), "In use", Go::Nothing),
+    ];
+    rows.push(row(format!("Use the CSI camera{}", if i.csi { "" } else { " (none found)" }), if d.camera == oneauto_camera::CSI { "In use" } else { "" }, set(Change::Camera(oneauto_camera::CSI.into()))));
+    rows.push(row("Use automatic: the CSI camera, else the first USB one", if d.camera == oneauto_camera::AUTO { "In use" } else { "" }, set(Change::Camera(oneauto_camera::AUTO.into()))));
+    rows.extend(i.cameras.iter().map(|(p, n)| row(format!("Use {n} ({p})"), if d.camera == *p { "In use" } else { "" }, set(Change::Camera(p.clone())))));
+    rows.push(info(if i.dash_drive { "Drive: labelled OneAutoCam, plugged in" } else { "Drive: none. Plug in a USB drive or SSD named OneAutoCam, ext4 or FAT32; nothing is formatted or erased" }, ""));
+    rows.push(info("Clip length, storage cap, incident sensitivity and sound: Settings › Vehicle › Dashcam recording", ""));
     rows
 }
 

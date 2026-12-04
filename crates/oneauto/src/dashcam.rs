@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use oneauto_camera::cam::{Camera, Frame};
 use oneauto_dashcam::Settings;
 use oneauto_dashcam::recorder::{Encoder, Event, Namer, Recorder, State, Telemetry};
-use oneauto_dashcam::store::UsbDrive;
+use oneauto_dashcam::store::{Drive, UsbDrive};
 
 /// The microphone's ALSA name when sound is on: the card chosen under Settings > Sound > Microphone (`mic`, as the
 /// calls' microphone resolves it: a device named by hand in the file as it is, "card:<id>" while that card is plugged in
@@ -187,21 +187,24 @@ impl DashRun {
             }
             None => {
                 let drive = UsbDrive::real();
-                let root = oneauto_dashcam::store::Drive::root(&drive);
+                let root = drive.root();
                 let clips = root.as_deref().map(oneauto_dashcam::store::list).unwrap_or_default();
-                View { settings: s.clone(), state: State::Idle, current: None, drive: root.is_some(), free: oneauto_dashcam::store::Drive::free(&drive).filter(|_| root.is_some()), clips, incident: false }
+                View { settings: s.clone(), state: State::Idle, current: None, drive: root.is_some(), free: drive.free().filter(|_| root.is_some()), clips, incident: false }
             }
         }
     }
 
     /// The page's buttons. Ok is a short line for the toast, Err the reason in plain words.
     pub fn apply(&mut self, c: &DashCmd) -> Result<String, String> {
-        let root = || oneauto_dashcam::store::Drive::root(&UsbDrive::real()).ok_or_else(|| "The dashcam drive is not plugged in".to_string());
+        let root = || UsbDrive::real().root().ok_or_else(|| "The dashcam drive is not plugged in".to_string());
         match c {
-            DashCmd::Incident => match self.rec.as_mut() {
-                Some(r) if r.mark_incident() => Ok("Incident saved: this clip and the one before it are protected".into()),
-                _ => Err("Not recording: there is nothing to save".into()),
-            },
+            DashCmd::Incident => {
+                if self.rec.as_mut().is_some_and(Recorder::mark_incident) {
+                    Ok("Incident saved: this clip and the one before it are protected".into())
+                } else {
+                    Err("Not recording: there is nothing to save".into())
+                }
+            }
             DashCmd::Protect(stem, on) => {
                 match &self.rec {
                     Some(r) => r.protect(stem, *on),

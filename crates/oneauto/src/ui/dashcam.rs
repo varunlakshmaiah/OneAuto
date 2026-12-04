@@ -177,7 +177,7 @@ mod tests {
         let m = model(Some(&view(State::Recording)), None, false, &|_| 0, u24());
         assert_eq!((m.title.as_str(), m.tone, m.can_incident), ("Recording", 1, true));
         assert!(m.body.contains("2.5 G") && m.body.contains("1 min"), "{}", m.body);
-        assert!(m.space.contains("100.0 GB free") && m.space.contains("room for about 12.7 h") && m.space.contains("cap 32 GB"), "{}", m.space);
+        assert!(m.space.contains("100.0 GB free") && m.space.contains("room for about 13 h") && m.space.contains("cap 32 GB"), "{}", m.space);
         let flagged = View { incident: true, ..view(State::Recording) };
         assert_eq!(model(Some(&flagged), None, false, &|_| 0, u24()).title, "Recording · incident saved");
         let none = View { drive: false, free: None, clips: vec![], ..view(State::NoDrive) };
