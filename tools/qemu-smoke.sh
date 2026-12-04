@@ -31,7 +31,8 @@
 # Task 13: dev times gst::init on both boots (R158) and decodes the CI's audio fixtures from p4 with the image's
 # GStreamer (media_check_on_image; tools/make-media-fixtures.sh into the volume's /build/media-fixtures first). Both:
 # the media thread starts only after SPLASH_WAIT, QEMU having no display (media_thread_after_first_frame), and
-# ONEAUTO_M5_STARTED (the base image's car start on the same host) gates the car's first start (G1).
+# ONEAUTO_M5_STARTED (the base image's car start on the same host) gates the car's first start (G1), and
+# ONEAUTO_BOOT_BUDGET (default 8 s) caps it outright (boot_budget).
 # Consoles and cards are kept in /build/smoke/<profile> in the oneauto-br volume, or $ONEAUTO_BR_VOLUME's as in br.sh.
 # Tested by tools/test-qemu-smoke.sh.
 # Usage: tools/qemu-smoke.sh [car|dev]   (after tools/br.sh build [dev])
@@ -42,7 +43,7 @@ if [ "${BR_INNER:-}" != 1 ]; then
   docker build -q -t "$image" -f "$root/tools/docker/Dockerfile.buildroot" "$root/tools/docker" >/dev/null
   # shellcheck disable=SC2086  # ONEAUTO_DOCKER_ARGS and ONEAUTO_NICE are word lists (tools/ci.sh)
   exec docker run --rm --name "oneauto-qemu-smoke-$$" ${ONEAUTO_DOCKER_ARGS:-} -v "${ONEAUTO_BR_VOLUME:-oneauto-br}:/build" -v "$root/tools/qemu-smoke.sh:/usr/local/bin/qemu-smoke.sh:ro" \
-    -e BR_INNER=1 -e ONEAUTO_M5_STARTED -e ONEAUTO_SMOKE_SLACK -e ONEAUTO_OLD_IMAGE "$image" ${ONEAUTO_NICE:-} qemu-smoke.sh "$@"
+    -e BR_INNER=1 -e ONEAUTO_M5_STARTED -e ONEAUTO_SMOKE_SLACK -e ONEAUTO_BOOT_BUDGET -e ONEAUTO_OLD_IMAGE "$image" ${ONEAUTO_NICE:-} qemu-smoke.sh "$@"
 fi
 
 # What OneAuto prints (main.rs, display/kms.rs and run.rs, settings.rs; tools/test-qemu-smoke.sh checks them).
@@ -977,6 +978,12 @@ else
   else
     echo "SKIP $t: oneauto started at ${x1}s; set ONEAUTO_M5_STARTED to M5's median on this host to compare"
   fi
+  t=boot_budget # G1's guard: "oneauto started N s after boot" (QEMU has no display, so the first frame is the hardware
+  # check's: docs/dev/boot-times.md, tools/soak.sh) must stay inside a budget. M5's image started at 4.52 s under TCG on the quiet Mac
+  # and the Pi's is 2.80 s; the default 8 s fails a real regression (a new always-on process or boot-path work) and
+  # not host noise. ONEAUTO_BOOT_BUDGET tightens or widens it for this host.
+  within 0 "$x1" "${ONEAUTO_BOOT_BUDGET:-8}" || fail "oneauto started at ${x1}s after boot, over the ${ONEAUTO_BOOT_BUDGET:-8} s budget"
+  echo "ok $t: ${x1}s of the ${ONEAUTO_BOOT_BUDGET:-8} s budget"
   carup car-2 2
   t=second_boot_reuses_registry
   within "$x1" "$x" "$slack" || fail "the second boot started OneAuto at ${x}s, the first at ${x1}s"
