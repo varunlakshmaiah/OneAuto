@@ -210,7 +210,7 @@ Planned work, roughly in order. Nothing here is built yet unless marked; contrib
 - [ ] ADS-B and AIS decoders in the image, so aircraft and ships appear on the map (the radio modes and map layers exist)
 - [ ] Track Day: 0–100 km/h and quarter-mile timers, stored tracks and a results log (the lap timer exists)
 - [ ] Decode local AAC and opt-in mSBC calls in a restricted process, like Bluetooth music
-- [ ] UI polish: draggable sliders; Editorial and Mosaic navigation beside Android Auto
+- [x] UI polish: draggable sliders (0.19.0: the drive alert sliders now drag, the others already did; Loudness stays a stepper) and the next turn beside Android Auto in Editorial and Mosaic (already worked; renders added for all five cores)
 
 **Navigation and maps**
 - [x] Offline turn-by-turn navigation: place search, routing, spoken directions, rerouting (0.18.0: software-complete, tested on the simulator only, not yet on real roads)
@@ -230,13 +230,13 @@ Planned work, roughly in order. Nothing here is built yet unless marked; contrib
 - [ ] A printable enclosure and mounting design
 
 **Media and calls**
-- [ ] Styled subtitles and more software video codecs
+- [ ] Styled subtitles (0.19.0: ASS/SSA basic subset, tested with hostile files and renders) and more software video codecs (VP9, MPEG-2 and MPEG-4 are already in; AV1 via dav1d not added: needs a new package and plugin that could not be verified without a build)
 - [ ] Call audio: echo cancellation and noise suppression are in (0.16, synthetic signals only); microphone auto-EQ is partial in 0.19.0 (measurement, design and the `call_mic_eq` setting exist and are applied in calls; the guided tap-and-talk screen is not built), see [call audio](docs/user/call-audio.md)
 
 **Boot and platform**
 - [ ] Reach 6 s from power-on (now about 7.8 s): smaller kernel, then bootloader settings
 - [ ] Wake on ignition
-- [ ] A desktop UI simulator for trying screens without a Pi
+- [ ] A desktop UI simulator for trying screens without a Pi (partial in 0.19.0: `tools/sim.sh` renders every screen to PNGs in Docker, see [simulator](docs/user/simulator.md); no live window)
 
 **Using more of the Raspberry Pi 4** ([full table and plan](docs/dev/pi4-capabilities.md))
 - [ ] Monitor brightness and power over HDMI DDC/CI and CEC, so night mode dims HDMI screens
