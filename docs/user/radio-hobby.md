@@ -1,0 +1,41 @@
+# Hobby radio: what to buy and what works
+
+Status (0.19.0): software complete in the radio process, tested with simulated signals only. The Hobby page of the
+display and the map layers are not built yet, so today the decoders answer on the radio's protocol (modes `aprs`,
+`sonde`, `drm`) and the Radio page's tuning. Nothing has been tried on a Pi or with a real signal.
+
+## One tuner
+
+The RTL-SDR is one tuner. A mode switch stops the previous decoder first (about 0.7 s), tyre sensors take the dongle at
+the gaps as before. Nothing here runs until you open a radio mode.
+
+## Hardware by mode
+
+| Mode | Frequency | Antenna | Notes |
+|---|---|---|---|
+| DRM30 (All India Radio) | medium wave 531 to 1602 kHz, shortwave bands | The RTL-SDR V4 receives HF directly (no upconverter needed); a long wire or an active loop away from the car's electrics, not the car's FM antenna | The decoder needs a signal 10 dB or more above the noise; AM-band noise from the car is the main problem. AIR's DRM services may be xHE-AAC, which Dream 2.1.1 does not decode (AAC-LC and older only). |
+| APRS | 144.390 (Americas), 144.800 (Europe, Africa), 145.175 (Australia), 144.640 (Japan), 145.825 (the ISS, and India) | A quarter-wave whip or a 2 m dipole, vertical | The frequency is a setting with these presets. The ISS is audible only during passes (below), with a good antenna. Receive only: nothing is transmitted. |
+| Radiosondes (RS41) | 400 to 406 MHz (about 403 MHz in India; IMD flies several types) | A 70 cm quarter-wave or a discone, outdoors | Only Vaisala RS41 is decoded. RS92, DFM, M10 and IMD's own sondes are not. Bias tee off. |
+| Satellite passes | none (prediction only) | none | Needs `satellites.tle` on the media partition and a GNSS fix; see below. |
+
+Bias tee: leave it off for all of these unless your antenna is an active one that needs it (it is a setting of the
+dongle, not of OneAuto). The V4's HF input is automatic below 28 MHz.
+
+## Satellite passes
+
+Put a file `satellites.tle` (two- or three-line element sets, as CelesTrak publishes them, at most 256 KB and 200
+satellites) on the media partition from your laptop. Elements older than about two weeks drift: refresh them now and
+then. The unit predicts the next passes for its GNSS position and clock with SGP4, offline. Deep-space satellites
+(period over 225 minutes) are skipped.
+
+## Lightning
+
+Not implemented. An RTL-SDR cannot receive the VLF/LF sferics lightning detectors use (it starts near 500 kHz, and
+the V4 down to about 10 kHz only through a noisy direct-sampling path); impulse noise on an AM or VHF channel is
+indistinguishable from ignition and switching noise in a car. A detector that cannot tell them apart would be a fake.
+
+## Troubleshooting
+
+- "Dream is not installed; the signal is measured only": the image was built without the dream package.
+- Nothing decodes: check the signal level on the Radio page; adjust the general gain; fit a proper antenna.
+- Sondes: a decoded frame needs its CRC to pass; weak signals give "frames heard" above "decoded".
