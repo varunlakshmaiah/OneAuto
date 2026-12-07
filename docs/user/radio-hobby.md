@@ -2,7 +2,7 @@
 
 Status (0.19.0): software complete in the radio process, tested with simulated signals only. The Hobby page
 (Radio, Tools, Hobby) has a tab each for APRS, sondes, passes and DRM; Listen tunes the tab's mode and the two keys
-next to it step the region, the sonde frequency, DRM's frequency or the pass shown. Settings, Connections, Hobby radio
+next to it step the region, the sonde frequency (10 kHz a press, sondes sit on a 10 kHz raster; Settings' list jumps 0.5 MHz), DRM's frequency or the pass shown. Settings, Connections, Hobby radio
 hold the APRS region (a custom frequency goes in settings.toml as `aprs_hz`), the sonde frequency, the TLE file and DRM
 on or off. The Map's layer keys show APRS stations and radiosondes (with a trail). Nothing has been tried on a Pi or
 with a real signal.

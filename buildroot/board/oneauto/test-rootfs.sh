@@ -69,6 +69,8 @@ target() {
   # 0.19.0: dream (C++) and faad2's command-line decoder, which post-build.sh removes.
   echo "libstdc++.so.6" >"$1/usr/bin/dream"
   : >"$1/usr/bin/faad"
+  # faad2's DRM library, which dream dlopen()s by its unversioned name (libfaad_drm.so): it must survive post-build.sh.
+  : >"$1/usr/lib/libfaad_drm.so.2"; ln -sf libfaad_drm.so.2 "$1/usr/lib/libfaad_drm.so"
   # exfatprogs' tools (package/exfatprogs).
   mkdir -p "$1/usr/sbin"
   for f in mkfs.exfat fsck.exfat tune.exfat exfatlabel dump.exfat exfat2img; do : >"$1/usr/sbin/$f"; done
@@ -895,8 +897,11 @@ for p in car dev; do
     'libgstaiff.so libgstapetag.so libgstapp.so libgstasf.so libgstaudioconvert.so libgstaudioparsers.so libgstaudioresample.so libgstavi.so libgstcoreelements.so libgstflv.so libgstid3demux.so libgstisomp4.so libgstlibav.so libgstmatroska.so libgstmpegpsdemux.so libgstmpegtsdemux.so libgstogg.so libgstpbtypes.so libgstplayback.so libgsttypefindfunctions.so libgstv4l2codecs.so libgstvideo4linux2.so libgstvideoconvertscale.so libgstvideoparsersbad.so libgstvorbis.so libgstwavparse.so' ] ||
     fail "$p: plugins left: $(ls "$tmp/$p/usr/lib/gstreamer-1.0")"
   [ "$(LC_COLLATE=C; cd "$tmp/$p/usr/lib" && echo lib*)" = \
-    'libgstbase-1.0.so.0 libgstbase-1.0.so.0.2413.0 libgstcodecs-1.0.so.0 libgstreamer-1.0.so.0.2413.0 libstdc++.so.6 libstdc++.so.6.0.33' ] ||
+    'libfaad_drm.so libfaad_drm.so.2 libgstbase-1.0.so.0 libgstbase-1.0.so.0.2413.0 libgstcodecs-1.0.so.0 libgstreamer-1.0.so.0.2413.0 libstdc++.so.6 libstdc++.so.6.0.33' ] ||
     fail "$p: libraries left: $(ls "$tmp/$p/usr/lib")"
+  # 0.19.0: Dream's AAC decoder is faad2's libfaad_drm, opened by that name: a working link to the versioned file stays.
+  [ -L "$tmp/$p/usr/lib/libfaad_drm.so" ] || fail "$p: no libfaad_drm.so link for dream"
+  [ -e "$tmp/$p/usr/lib/libfaad_drm.so" ] || fail "$p: libfaad_drm.so points nowhere"
   # dbus-daemon and dbus-uuidgen run the system bus (Task 9); dev keeps dbus-send and dbus-monitor for triage.
   # 0.15.0: readsb and AIS-catcher, which oneauto-radio runs, stay (C collation: AIS-catcher sorts first).
   tools='AIS-catcher dbus-daemon dbus-uuidgen dream oneauto oneauto-run readsb'

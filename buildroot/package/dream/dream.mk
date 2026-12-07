@@ -28,6 +28,14 @@ define DREAM_BUILD_CMDS
 		LDFLAGS="$(TARGET_LDFLAGS)" sh $(DREAM_PKGDIR)/dream-build.sh $(@D) $(DREAM_PKGDIR)/sources.txt
 endef
 
+# Dream dlopen()s "libfaad2_drm.so", then "libfaad_drm.so", then "libfaad.so.2" (src/sourcedecoders/aac_codec.cpp), and
+# only the DRM build decodes DRM audio. faad2 2.11.1 (Buildroot 2025.02, cmake) builds and installs libfaad_drm with
+# its shared library; the name Dream asks for is the unversioned one, so the build stops if that is not in the target.
+define DREAM_CHECK_FAAD_DRM
+	[ -e $(TARGET_DIR)/usr/lib/libfaad_drm.so ] || { echo "dream: faad2 installed no libfaad_drm.so (DRM audio would not decode)" >&2; exit 1; }
+endef
+DREAM_POST_INSTALL_TARGET_HOOKS += DREAM_CHECK_FAAD_DRM
+
 define DREAM_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/dream $(TARGET_DIR)/usr/bin/dream
 endef

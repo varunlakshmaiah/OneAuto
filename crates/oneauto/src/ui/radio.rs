@@ -350,7 +350,7 @@ pub fn sync_emergency(app: &app::App, p: &Page) {
         format!("{f} {unit} {demod}")
     }).into());
     let here = tuned.is_some_and(|m| m.hz() == Some(v.hz));
-    d.set_signal(if here && v.level != 0.0 { format!("{:.0} dB over the noise", v.snr) } else { String::new() }.into());
+    d.set_signal(if here && v.level != 0.0 && v.snr >= 0.0 { format!("{:.0} dB over the noise", v.snr) } else { String::new() }.into());
     d.set_open(here && v.open);
     d.set_squelch(if p.settings.squelch == 0 { "Sq open".to_string() } else { format!("Sq {}", p.settings.squelch) }.into());
     d.set_scanning(v.chan_scan);

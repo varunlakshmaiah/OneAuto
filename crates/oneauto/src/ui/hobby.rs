@@ -38,8 +38,10 @@ pub const REDRAW: Duration = Duration::from_secs(2);
 const DRM_STEP: u32 = 9_000;
 const DRM_RANGE: (u32, u32) = (531_000, 1_602_000);
 const DRM_DEFAULT: u32 = 1_368_000;
-/// The radiosonde frequency's steps.
+/// The radiosonde frequency's steps: the Settings sheet's coarse list, and the page's keys (sondes sit on a 10 kHz
+/// raster: one at 403.23 MHz is never heard from a 0.5 MHz list).
 const SONDE_STEP: u32 = 500_000;
+const SONDE_FINE: u32 = 10_000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -153,27 +155,34 @@ fn ago(at: Instant, now: Instant) -> String {
     format!("{} ago", age_text(now.saturating_duration_since(at)))
 }
 
-/// The element files in the media partition's `tle` folders: (name without `.txt`, text), the names sorted, links and
-/// large files refused (`oneauto_data::read`), at most 16 files.
-pub fn read_files(media: &Path) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(media).into_iter().flatten().flatten().map(|e| e.path().join(TLE_DIR)).collect();
+/// At most this many element files, folders and directory entries are looked at (a drive with thousands of files must
+/// not stall the display thread that opens the page).
+const MAX_TLE_FILES: usize = 16;
+const MAX_TLE_DIRS: usize = 16;
+const MAX_TLE_ENTRIES: usize = 512;
+
+/// The element files' names (without `.txt`) and paths in the media partition's `tle` folders, sorted by name, the
+/// first folder's winning a name: only names are read here, at most `MAX_TLE_ENTRIES` a folder.
+pub fn list_files(media: &Path) -> Vec<(String, PathBuf)> {
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(media).into_iter().flatten().flatten().take(MAX_TLE_DIRS).map(|e| e.path().join(TLE_DIR)).collect();
     dirs.sort();
+    let mut found = std::collections::BTreeMap::new();
     for d in dirs {
-        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+        for e in std::fs::read_dir(d).into_iter().flatten().flatten().take(MAX_TLE_ENTRIES) {
             let p = e.path();
             let stem = p.file_stem().and_then(|n| n.to_str()).filter(|n| crate::settings::valid_tle(n) && *n != "auto").map(str::to_string);
-            if let (Some(stem), true) = (stem, p.extension().is_some_and(|x| x.eq_ignore_ascii_case("txt")))
-                && let Ok(b) = oneauto_data::read(&p, 256 * 1024)
-                && !out.iter().any(|o: &(String, String)| o.0 == stem)
-            {
-                out.push((stem, String::from_utf8_lossy(&b).into_owned()));
+            if let (Some(stem), true) = (stem, p.extension().is_some_and(|x| x.eq_ignore_ascii_case("txt"))) {
+                found.entry(stem).or_insert(p);
             }
         }
     }
-    out.sort_by(|a, b| a.0.cmp(&b.0));
-    out.truncate(16);
-    out
+    found.into_iter().take(MAX_TLE_FILES).collect()
+}
+
+/// The element files in the media partition's `tle` folders: (name without `.txt`, text), the names sorted, links and
+/// large files refused (`oneauto_data::read`), at most 16 files (only those are read).
+pub fn read_files(media: &Path) -> Vec<(String, String)> {
+    list_files(media).into_iter().filter_map(|(n, p)| oneauto_data::read(&p, 256 * 1024).ok().map(|b| (n, String::from_utf8_lossy(&b).into_owned()))).collect()
 }
 
 /// The predictor: the files (all, or the setting's), their satellites, and the passes from `pos` after `from`.
@@ -186,6 +195,8 @@ pub fn compute(media: &Path, sel: &str, pos: (f64, f64), from: f64) -> Computed 
             sats.extend(sat::parse_tles(text));
         }
     }
+    // One element set a satellite, none stale (a month old): the same satellite in two files is one.
+    let mut sats = sat::prune(sats, from);
     sats.truncate(sat::MAX_SATS);
     let passes = sat::passes(&sats, pos.0, pos.1, 0.0, from, HOURS, MIN_EL, MAX_PASSES);
     Computed { sats, passes, at: from, pos, sel: sel.into(), files: n }
@@ -208,7 +219,8 @@ pub fn aprs_name(hz: u32) -> (String, String) {
     }
 }
 
-/// The radiosonde frequencies: every 0.5 MHz from 400 to 406, and the one set if it is between.
+/// The Settings sheet's radiosonde frequencies: every 0.5 MHz from 400 to 406, and the one set if it is between
+/// (the Sondes page's keys step 10 kHz).
 pub fn sonde_list(hz: u32) -> Vec<u32> {
     let mut l: Vec<u32> = (0..).map(|k| SONDE_HZ.0 + k * SONDE_STEP).take_while(|f| *f <= SONDE_HZ.1).collect();
     if !l.contains(&hz) {
@@ -299,7 +311,7 @@ impl Page {
 
     /// The element files' names, read again.
     pub fn scan(&mut self) {
-        self.files = read_files(&self.media()).into_iter().map(|f| f.0).collect();
+        self.files = list_files(&self.media()).into_iter().map(|f| f.0).collect();
     }
 
     /// The Radio page's last medium-wave station, else a default, until the keys move it.
@@ -398,7 +410,10 @@ impl Page {
                 Some(UiAction::Radio(if i.source == Some(m) { RadioCmd::Stop } else { RadioCmd::Tune(m) }))
             }
             (ButtonId::HobbyDown | ButtonId::HobbyUp, Tab::Aprs) => setting_step(ButtonId::AprsRegion, s, &self.files, if up { 1 } else { -1 }).map(UiAction::SetSetting),
-            (ButtonId::HobbyDown | ButtonId::HobbyUp, Tab::Sonde) => setting_step(ButtonId::SondeFreq, s, &self.files, if up { 1 } else { -1 }).map(UiAction::SetSetting),
+            (ButtonId::HobbyDown | ButtonId::HobbyUp, Tab::Sonde) => {
+                let hz = if up { s.sonde_hz.saturating_add(SONDE_FINE) } else { s.sonde_hz.saturating_sub(SONDE_FINE) };
+                Some(UiAction::SetSetting(SettingChange::SondeHz(hz.clamp(SONDE_HZ.0, SONDE_HZ.1))))
+            }
             (ButtonId::HobbyDown | ButtonId::HobbyUp, Tab::Drm) => {
                 let hz = self.drm_freq(last);
                 let hz = if up { hz + DRM_STEP } else { hz.saturating_sub(DRM_STEP) }.clamp(DRM_RANGE.0, DRM_RANGE.1);
@@ -450,8 +465,14 @@ impl Page {
         if due {
             let (media, sel) = (self.media(), i.settings.tle.clone());
             let (tx, rx) = channel();
-            // shortcut: a thread a start, not a pool: at most one at a time, a few seconds for 200 satellites.
-            if std::thread::Builder::new().name("passes".into()).spawn(move || drop(tx.send(compute(&media, &sel, pos, now)))).is_ok() {
+            // shortcut: a thread a start, not a pool: at most one at a time, a few seconds for 200 satellites; at
+            // the lowest priority, so the display and Android Auto go first.
+            let work = move || {
+                #[cfg(target_os = "linux")]
+                crate::media::scan::lower_priority();
+                drop(tx.send(compute(&media, &sel, pos, now)));
+            };
+            if std::thread::Builder::new().name("passes".into()).spawn(work).is_ok() {
                 self.job = Some(rx);
             }
         }
@@ -604,7 +625,7 @@ fn aprs_detail(a: &AprsHeard, pos: Option<(f64, f64)>, now: Instant) -> String {
 
 fn sonde_detail(x: &SondeHeard, pos: Option<(f64, f64)>, now: Instant) -> String {
     let (f, u) = (&x.fix, crate::units::cur());
-    let mut s = format!("{} · {} · {} · {} · C/N {:.0} dB · {} satellites · {}", u.fmt_coords(f.lat, f.lon), u.fmt_alt(f.alt_m), climb(f.climb), mhz(x.hz), x.snr, f.sats, ago(x.at, now));
+    let mut s = format!("{} · {} · {} · {} {} · {} satellites · {}", u.fmt_coords(f.lat, f.lon), u.fmt_alt(f.alt_m), climb(f.climb), mhz(x.hz), if x.snr >= 0.0 { format!(" · C/N {:.0} dB", x.snr) } else { String::new() }, f.sats, ago(x.at, now));
     if let Some((d, b)) = from_here(pos, f.lat, f.lon) {
         s += &format!(" · {d} ({b:.0}°)");
     }
@@ -765,10 +786,14 @@ mod tests {
         let custom = Settings { aprs_hz: 144_950_000, ..Settings::default() };
         assert_eq!(aprs_name(custom.aprs_hz).0, "Custom");
         assert_eq!(p.press(ButtonId::HobbyUp, &input(&custom, &v, None)), Some(UiAction::SetSetting(SettingChange::AprsHz(145_825_000))));
-        // Sondes: half a megahertz at a time inside the band.
+        // Sondes: ten kilohertz a key (their raster), clamped to the band; the sheet's list is coarse.
         p.press(ButtonId::HobbySonde, &input(&s, &v, None));
         assert_eq!(p.press(ButtonId::HobbyListen, &input(&s, &v, None)), Some(UiAction::Radio(RadioCmd::Tune(Mode::Sonde { hz: 403_000_000 }))));
-        assert_eq!(p.press(ButtonId::HobbyUp, &input(&s, &v, None)), Some(UiAction::SetSetting(SettingChange::SondeHz(403_500_000))));
+        assert_eq!(p.press(ButtonId::HobbyUp, &input(&s, &v, None)), Some(UiAction::SetSetting(SettingChange::SondeHz(403_010_000))));
+        let at_end = Settings { sonde_hz: 406_000_000, ..Default::default() };
+        assert_eq!(p.press(ButtonId::HobbyUp, &input(&at_end, &v, None)), Some(UiAction::SetSetting(SettingChange::SondeHz(406_000_000))));
+        let odd = Settings { sonde_hz: 403_230_000, ..Default::default() };
+        assert_eq!(p.press(ButtonId::HobbyDown, &input(&odd, &v, None)), Some(UiAction::SetSetting(SettingChange::SondeHz(403_220_000))), "a 403.23 MHz sonde is reachable");
         assert_eq!(sonde_list(401_250_000).iter().filter(|h| **h == 401_250_000).count(), 1);
         // DRM: the frequency in nine-kilohertz steps; off in Settings, Listen does nothing.
         p.press(ButtonId::HobbyDrm, &input(&s, &v, None));
@@ -844,6 +869,32 @@ mod tests {
         p.clock = Some(from);
         assert!(status(&p, &input(&s, &v, None)).1.contains("No element file"));
         let _ = (std::fs::remove_dir_all(m), std::fs::remove_dir_all(none));
+    }
+
+    #[test]
+    fn thousands_of_files_are_listed_by_name_and_only_sixteen_are_read() {
+        let d = media("many", &[]);
+        for i in 0..1500 {
+            std::fs::write(d.join("sd1/tle").join(format!("f{i:04}.txt")), "x").unwrap();
+        }
+        let l = list_files(&d);
+        assert_eq!(l.len(), MAX_TLE_FILES);
+        assert!(l.windows(2).all(|w| w[0].0 < w[1].0), "sorted");
+        assert_eq!(read_files(&d).len(), MAX_TLE_FILES);
+        let mut p = Page { media: Some(d.clone()), ..Page::new() };
+        p.scan();
+        assert_eq!(p.files.len(), MAX_TLE_FILES);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn stale_and_repeated_element_sets_are_dropped() {
+        // The same ISS set in two files, and a month on: nothing is predicted from it.
+        let m = media("stale", &[("a.txt", &format!("ISS\n{ISS_L1}\n{ISS_L2}\n")), ("b.txt", &format!("ISS\n{ISS_L1}\n{ISS_L2}\n"))]);
+        let from = 1_221_913_540.0;
+        assert_eq!(compute(&m, "auto", (13.0, 80.0), from).sats.len(), 1, "one satellite");
+        assert!(compute(&m, "auto", (13.0, 80.0), from + 40.0 * 86_400.0).sats.is_empty(), "40 days old");
+        let _ = std::fs::remove_dir_all(m);
     }
 
     #[test]

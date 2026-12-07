@@ -20,6 +20,18 @@ Dream's own transmitter needs faac's DRM encoder, which was not built. xHE-AAC (
 Dream 2.1.1. Plumbing: I/Q in as 48 kHz 16-bit stereo through a FIFO (`-c 5 -f in.iq48`), audio out through a FIFO
 (`-w out.wav`), status screen on stdout (the package patches ConsoleIO's tty to /dev/stdout).
 
+Limits and supervision (review fixes, 2026-12): the radio opens both FIFOs itself (read-write, non-blocking), so a Dream
+that dies before opening them leaves no thread blocked; every helper thread polls a stop flag, and each Dream start
+has its own id (a late line of an earlier one is dropped). The WAV header is parsed (RIFF/fmt/data) and must say 48 kHz
+16-bit stereo, else the decoder is stopped with a fault. Dream runs at nice 19 with `MALLOC_ARENA_MAX=2`, and is killed
+when it draws no status screen for 20 s (a hang or a busy loop); the Radio then says "decoder stopped" (not "not
+installed") and a re-tune starts it again. There is no CPU-time limit: listening for hours is its job. Address-space
+limit 256 MB: measured natively (aarch64 Debian container, the package's own source list and flags, glibc 2.41) with
+`ulimit -v` of 24, 32, 48, 64, 96, 128, 256 MB and none, fed 12 MB of noise I/Q for 12 s: it ran at every limit with VmPeak
+17.5 MB and VmHWM 11 MB, so 256 MB is about 14 times what idle decoding needs. A locked signal's decoding buffers
+were not measured (no DRM signal exists here), which is why the margin is wide. The same run showed Dream loads
+`libfaad_drm.so` by that unversioned name only (`libfaad_drm.so.2` alone gives "No usable FAAD2 aac decoder library").
+
 ## Decoders
 
 - APRS: narrow FM, the general receiver's audio with the squelch open; correlators for 1200/2200 Hz over a bit, a clock
