@@ -57,12 +57,10 @@ has "$dev" BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y BR2_PACKAGE_BLUEZ5_UTILS_MONITOR=y 
 ! grep -q 'linux-dev' "$car" || fail "the car defconfig has the dev kernel fragment"
 # The dev kernel: linux.fragment with linux-dev.fragment over it (Buildroot merges them in that order; check-kernel dev
 # checks the result with merge-fragment.awk). The radios are the car's modules (R111), so dev adds only packet sockets,
-# the signed regulatory.db (R104), and the USB-C gadget (oneauto-usb), with bcm2711's other configfs functions off.
+# the signed regulatory.db (R104), and the NCM function of the USB-C gadget (oneauto-usb; the gadget set is the car's, below).
 kd=$board/linux-dev.fragment
-gadget_off=$(for f in SERIAL ACM OBEX ECM ECM_SUBSET RNDIS EEM MASS_STORAGE F_LB_SS F_FS F_UAC1 F_UAC2 F_MIDI F_MIDI2 F_HID F_UVC F_PRINTER; do
-  printf '# CONFIG_USB_CONFIGFS_%s is not set ' "$f"; done)
-[ "$(grep -E '^(# )?CONFIG_' "$kd" | tr '\n' ' ')" = "CONFIG_PACKET=y CONFIG_BCMGENET=y CONFIG_CFG80211_REQUIRE_SIGNED_REGDB=y CONFIG_CFG80211_USE_KERNEL_REGDB_KEYS=y CONFIG_CRYPTO_SHA256=y CONFIG_USB_GADGET=y CONFIG_USB_DWC2=m CONFIG_USB_DWC2_PERIPHERAL=y CONFIG_USB_ROLE_SWITCH=y CONFIG_USB_CONFIGFS=m CONFIG_USB_CONFIGFS_NCM=y $gadget_off" ] ||
-  fail "$kd sets more than packet sockets, Ethernet, the signed regulatory.db and the USB gadget: $(grep -E '^(# )?CONFIG_' "$kd")"
+[ "$(grep -E '^(# )?CONFIG_' "$kd" | tr '\n' ' ')" = "CONFIG_PACKET=y CONFIG_BCMGENET=y CONFIG_CFG80211_REQUIRE_SIGNED_REGDB=y CONFIG_CFG80211_USE_KERNEL_REGDB_KEYS=y CONFIG_CRYPTO_SHA256=y CONFIG_USB_CONFIGFS_NCM=y " ] ||
+  fail "$kd sets more than packet sockets, Ethernet, the signed regulatory.db and the NCM function (the gadget set is the car's): $(grep -E '^(# )?CONFIG_' "$kd")"
 # R104: regulatory.db (signed) loads with the kernel's keys; oneauto-wifi reads it again with iw once cfg80211 is in.
 # N-1: the car's wpa_supplicant has SAE now; dev's wifi.txt client keeps the WPA2 configuration it was verified with
 # (its WPA3-only status still says so), and Settings' Network page joins WPA3.
@@ -114,13 +112,17 @@ echo "ok $t"
 t=kernel_partition_parsers_built_in # R147: a drive's MBR or GPT (Mac drives) is read as it appears
 for f in "$frag" "$tmp/kdev"; do has "$f" CONFIG_MSDOS_PARTITION=y CONFIG_EFI_PARTITION=y; done
 echo "ok $t"
-t=dev_usb_gadget # the USB-C port as a network link to a Mac, dev only, nothing of it before ui-up
-# Car: no gadget support, the OTG controller built in but off in the DT (no dtoverlay=dwc2).
-has "$frag" '# CONFIG_USB_GADGET is not set' CONFIG_USB_DWC2=y
-! grep -q dwc2 $board/config.txt || fail "the car's config.txt turns the USB-C port on"
-# Dev: the controller (peripheral only) and NCM are modules, in modules.dev, which no car list names.
-has "$tmp/kdev" CONFIG_USB_GADGET=y CONFIG_USB_DWC2=m CONFIG_USB_DWC2_PERIPHERAL=y CONFIG_USB_CONFIGFS=m CONFIG_USB_CONFIGFS_NCM=y
-[ "$(grep -v '^#' $board/modules.dev | tr '\n' ' ')" = '!dwc2 !libcomposite !u_ether !usb_f_ncm ' ] || fail "modules.dev: $(cat $board/modules.dev)"
+t=usb_gadget_modules # USB drive mode (the car) and the USB-C network link (dev): modules, loaded only with dtoverlay=dwc2
+# The gadget set is the car's, as modules: the core built in, the controller (peripheral only), configfs and mass storage
+# loadable, bcm2711's other configfs functions off. Deliberately changed from 0.18, which had no gadget support at all.
+has "$frag" CONFIG_USB_GADGET=y CONFIG_USB_DWC2=m CONFIG_USB_DWC2_PERIPHERAL=y CONFIG_USB_CONFIGFS=m CONFIG_USB_CONFIGFS_MASS_STORAGE=y '# CONFIG_USB_CONFIGFS_NCM is not set'
+gadget_off=$(for f in SERIAL ACM OBEX NCM ECM ECM_SUBSET RNDIS EEM F_LB_SS F_FS F_UAC1 F_UAC2 F_MIDI F_MIDI2 F_HID F_UVC F_PRINTER; do printf '# CONFIG_USB_CONFIGFS_%s is not set ' "$f"; done)
+[ "$(grep -E 'CONFIG_USB_CONFIGFS_' "$frag" | grep -v 'CONFIG_USB_CONFIGFS_MASS_STORAGE=y' | tr '\n' ' ')" = "$gadget_off" ] || fail "$frag: a configfs function beyond mass storage: $(grep CONFIGFS_ "$frag")"
+! grep -v '^#' $board/config.txt | grep -q dwc2 || fail "the car's config.txt turns the USB-C port on (it is a boot option)"
+# The dev kernel adds NCM; modules.dev has only dev's two; the car's list has the gadget set, never loaded from the list.
+has "$tmp/kdev" CONFIG_USB_GADGET=y CONFIG_USB_DWC2=m CONFIG_USB_DWC2_PERIPHERAL=y CONFIG_USB_CONFIGFS=m CONFIG_USB_CONFIGFS_NCM=y CONFIG_USB_CONFIGFS_MASS_STORAGE=y
+[ "$(grep -v '^#' $board/modules.dev | tr '\n' ' ')" = '!u_ether !usb_f_ncm ' ] || fail "modules.dev: $(cat $board/modules.dev)"
+[ "$(tail -n 3 $board/rootfs-overlay/etc/oneauto/modules | tr '\n' ' ')" = '!dwc2 !libcomposite !usb_f_mass_storage ' ] || fail "the car's module list has no gadget set"
 grep -v '^#' $board/modules.dev | tr -d '!' | while read -r m; do ! grep -qx "!\?$m" $board/rootfs-overlay/etc/oneauto/modules || fail "the car's list has $m"; done
 has $board/config-dev.txt '[all]' enable_uart=1 dtoverlay=dwc2,dr_mode=peripheral
 # check-kernel dev audits the DT with dev's lines, and counts modules.dev among the kernel's modules; the audit lets
@@ -179,11 +181,36 @@ t=v4l2codecs_package_patches_present_and_named # R153: v4l2codecs built again wi
 pk=buildroot/package/gst1-v4l2codecs
 p1=$pk/0001-v4l2codecs-map-NC12-to-DRM-NV12-SAND128.patch p2=$pk/0002-v4l2codecs-find-devices-without-gudev.patch
 for f in $pk/Config.in $pk/gst1-v4l2codecs.mk $pk/gst1-v4l2codecs.hash "$p1" "$p2"; do [ -f "$f" ] || fail "$f missing"; done
-[ "$(find $pk -name '*.patch' | wc -l)" = 2 ] || fail "patches other than 0001 and 0002: $(find $pk -name '*.patch')"
+[ "$(find $pk -name '*.patch' | wc -l | tr -d ' ')" = 2 ] || fail "patches other than 0001 and 0002: $(find $pk -name '*.patch')"
 grep -qxF 'source "$BR2_EXTERNAL_ONEAUTO_PATH/package/gst1-v4l2codecs/Config.in"' buildroot/Config.in || fail "buildroot/Config.in does not source it"
 has "$car" BR2_PACKAGE_GST1_V4L2CODECS=y
 ! grep -q '^BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_V4L2CODECS=y' "$car" || fail "the stock v4l2codecs (udev's) is on"
 grep -qx gst1-v4l2codecs $board/car-packages.txt || fail "car-packages.txt lacks gst1-v4l2codecs"
+# Cameras (docs/design/cameras.md): libcamera for the Pi 4 only, the dashcam's muxer and sink, the sensors' modules loaded
+# only on a device-tree sensor, and the camera overlays an owner option (off) in config.txt.
+for s in BR2_PACKAGE_LIBCAMERA BR2_PACKAGE_LIBCAMERA_PIPELINE_RPI_VC4 BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_MULTIFILE BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_MPEGTSMUX; do
+  has buildroot/configs/oneauto_rpi4_defconfig "$s=y"
+done
+for o in imx219 imx477 imx708; do
+  grep -qx "#dtoverlay=$o" $board/config.txt || fail "config.txt: the $o overlay is not an owner option"
+  ! grep -qx "dtoverlay=$o" $board/config.txt || fail "config.txt turns the $o camera on in every image"
+  grep -qx "!$o" $board/rootfs-overlay/etc/oneauto/modules || fail "modules lacks !$o"
+  grep -qx "CONFIG_VIDEO_${o^^}=m" $board/linux.fragment || fail "linux.fragment lacks $o"
+done
+grep -qx 'camera_auto_detect=0' $board/config.txt || fail "camera_auto_detect is not off by default"
+grep -q "find \"\$proc/device-tree\"" $board/rootfs-overlay/usr/sbin/oneauto-modules || fail "oneauto-modules loads the CSI modules without a sensor in the device tree"
+# post-image.sh: ONEAUTO_CSI_OVERLAY turns one overlay on, anything else is refused.
+pi=$(mktemp -d)
+mkdir -p "$pi/rpi-firmware"
+case_text=$(sed -n '/^case "\${ONEAUTO_CSI_OVERLAY/,/^esac/p' $board/post-image.sh)
+for o in imx219 imx708; do
+  cp $board/config.txt "$pi/rpi-firmware/config.txt"
+  env ONEAUTO_CSI_OVERLAY=$o sh -ec "set -- '$pi'; $case_text"
+  grep -qx "dtoverlay=$o" "$pi/rpi-firmware/config.txt" || fail "ONEAUTO_CSI_OVERLAY=$o did not turn it on"
+  [ "$(grep -c '^dtoverlay=imx' "$pi/rpi-firmware/config.txt")" = 1 ] || fail "ONEAUTO_CSI_OVERLAY=$o turned another on"
+done
+env ONEAUTO_CSI_OVERLAY=evil sh -ec "set -- '$pi'; $case_text" 2>/dev/null && fail "a bad ONEAUTO_CSI_OVERLAY was accepted"
+rm -rf "$pi"
 # devices: rtl_433 on the rtl-sdr-blog fork (pinned, hashed), and no DVB driver to claim the stick first.
 grep -qx 'override LIBRTLSDR_SITE = $(call github,rtlsdrblog,rtl-sdr-blog,$(LIBRTLSDR_VERSION))' $board/pins.mk || fail "librtlsdr is not the rtl-sdr-blog fork"
 grep -q "librtlsdr-$(sed -n 's/^override LIBRTLSDR_VERSION = //p' $board/pins.mk).tar.gz" $board/patches/librtlsdr/librtlsdr.hash || fail "the fork's tarball has no hash"
@@ -206,6 +233,20 @@ grep -q -- "-DAPI=OFF -DWEBVIEWER=OFF" buildroot/package/ais-catcher/ais-catcher
 grep -q "DISABLE_INTERACTIVE=yes" buildroot/package/readsb/readsb.mk || fail "readsb is not built without its screen"
 grep -qx 'pub const ADSB: &str = "/usr/bin/readsb";' crates/oneauto-radio/src/arbiter.rs || fail "the radio does not run /usr/bin/readsb"
 grep -qx 'pub const AIS: &str = "/usr/bin/AIS-catcher";' crates/oneauto-radio/src/arbiter.rs || fail "the radio does not run /usr/bin/AIS-catcher"
+# 0.19.0: the DRM decoder: Dream's console build (no Qt: its qmake is not used), pinned and hashed, its status screen on
+# stdout, faad2 (whose DRM library it loads) and fftw as car packages, the program at the path oneauto-radio runs.
+d=buildroot/package/dream
+for f in Config.in dream.mk dream.hash dream-build.sh sources.txt; do [ -f "$d/$f" ] || fail "$d/$f missing"; done
+grep -qxF 'source "$BR2_EXTERNAL_ONEAUTO_PATH/package/dream/Config.in"' buildroot/Config.in || fail "buildroot/Config.in does not source dream"
+has buildroot/configs/oneauto_rpi4_defconfig "BR2_PACKAGE_DREAM=y"
+for p in dream faad2 fftw-double; do grep -qx $p $board/car-packages.txt || fail "car-packages.txt lacks $p"; done
+grep -qx 'DREAM_VERSION = 2.1.1' $d/dream.mk || fail "dream is not pinned"
+grep -qE '^sha256  [0-9a-f]{64}  dream-2\.1\.1-svn808\.tar\.gz$' $d/dream.hash || fail "dream's tarball has no hash"
+grep -qx 'DREAM_LICENSE = GPL-2.0+' $d/dream.mk || fail "dream has no licence"
+grep -q 'TTY_DEVICE "/dev/stdout"' $d/dream.mk || fail "dream's screen does not go to stdout"
+! grep -q 'GUI-QT/[A-Za-z]*\.cpp' <(grep -v 'GUI-QT/main.cpp' $d/sources.txt) || fail "dream's source list has GUI code"
+grep -qx 'pub const DREAM: &str = "/usr/bin/dream";' crates/oneauto-radio/src/drm.rs || fail "the radio does not run /usr/bin/dream"
+grep -q 'usr/bin/faad$' $board/post-build.sh || fail "post-build.sh keeps faad2's command-line decoder"
 # 0.18.0: the speech engine, pinned to a release and hashed, built without the extras (audio output, sonic, mbrola,
 # speech-player, async threads), the library alone on the target, with the legal files hashed for legal-info.
 d=buildroot/package/espeak-ng
@@ -366,9 +407,10 @@ echo "ok $t"
 t=gst_audio_plugins_on # M6 Task 9 (R140): only the plugins OneAuto's pipelines use: AA's appsrc ! h264parse !
 # v4l2h264dec ! appsink, and local audio's containers, parsers, tags, parsebin and decodebin, conversion and Vorbis;
 # Task 16 (R152): local video's containers (Matroska and WebM, AVI, FLV, MPEG-TS and -PS) and videoconvert; no Theora (R115)
-# 0.12 (f-install): the reverse camera's videotestsrc (its simulator) and videofilter's videoflip (mirror and turn)
+# 0.12 (f-install): the reverse camera's videotestsrc (its simulator) and videofilter's videoflip (mirror and turn);
+# cameras: the dashcam's splitmuxsink (multifile), mpegtsmux, ALSA source and AAC encoder
 got=$(grep -E '^BR2_PACKAGE_GST1_PLUGINS_[A-Z]+_PLUGIN_[A-Z0-9_]+=y' "$car" | LC_ALL=C sort | tr '\n' ' ')
-want='BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_AIFF=y BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_MPEGDEMUX=y BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_MPEGTSDEMUX=y BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VIDEOPARSERS=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_APP=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_AUDIOCONVERT=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_AUDIORESAMPLE=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_OGG=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_PLAYBACK=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_TYPEFIND=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VIDEOCONVERTSCALE=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VIDEOTESTSRC=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VORBIS=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_APETAG=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_AUDIOPARSERS=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_AVI=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_FLV=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_ID3DEMUX=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_ISOMP4=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_MATROSKA=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_V4L2=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_V4L2_PROBE=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_VIDEOFILTER=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_WAVPARSE=y BR2_PACKAGE_GST1_PLUGINS_UGLY_PLUGIN_ASFDEMUX=y '
+want='BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_AIFF=y BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_MPEGDEMUX=y BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_MPEGTSDEMUX=y BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_MPEGTSMUX=y BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VIDEOPARSERS=y BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VOAACENC=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_ALSA=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_APP=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_AUDIOCONVERT=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_AUDIORESAMPLE=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_OGG=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_PLAYBACK=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_TYPEFIND=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VIDEOCONVERTSCALE=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VIDEOTESTSRC=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VORBIS=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_APETAG=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_AUDIOPARSERS=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_AVI=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_FLV=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_ID3DEMUX=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_ISOMP4=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_MATROSKA=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_MULTIFILE=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_V4L2=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_V4L2_PROBE=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_VIDEOFILTER=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_WAVPARSE=y BR2_PACKAGE_GST1_PLUGINS_UGLY_PLUGIN_ASFDEMUX=y '
 [ "$got" = "$want" ] || fail "GStreamer plugins: $got"
 has "$car" BR2_PACKAGE_GST1_PLUGINS_UGLY=y BR2_PACKAGE_GST1_LIBAV=y
 # No libopus: Opus is FFmpeg's avdec_opus.
@@ -455,6 +497,11 @@ has "$car" BR2_PACKAGE_EXFATPROGS=y
 grep -qx exfatprogs $board/car-packages.txt || fail "car-packages.txt lacks exfatprogs"
 echo "ok $t"
 
+t=car_has_fsck_fat_only # M16 (cameras review): fsck.fat before the dashcam's FAT drive is mounted read-write; nothing else of dosfstools
+has "$car" BR2_PACKAGE_DOSFSTOOLS=y BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT=y '# BR2_PACKAGE_DOSFSTOOLS_MKFS_FAT is not set' '# BR2_PACKAGE_DOSFSTOOLS_FATLABEL is not set'
+grep -qx dosfstools $board/car-packages.txt || fail "car-packages.txt lacks dosfstools"
+echo "ok $t"
+
 t=dev_defconfig_merge # R79(b): the awk br.sh config dev runs, on the real files
 before=$(cksum <"$car")
 awk -f $board/merge-fragment.awk "$car" "$dev" >"$tmp/dev_defconfig"
@@ -511,10 +558,10 @@ has "$frag" '# CONFIG_VT is not set' \
   CONFIG_DRM=y CONFIG_DRM_VC4=y CONFIG_I2C_BRCMSTB=y CONFIG_MEDIA_CEC_SUPPORT=y CONFIG_CEC_CORE=y CONFIG_DRM_VC4_HDMI_CEC=y '# CONFIG_DRM_V3D is not set' CONFIG_SENSORS_RASPBERRYPI_HWMON=y \
   CONFIG_MEDIA_SUPPORT=y CONFIG_MEDIA_CONTROLLER=y CONFIG_VIDEO_DEV=y CONFIG_VIDEO_CODEC_BCM2835=y \
   CONFIG_BCM2835_VCHIQ=y CONFIG_BCM2835_VCHIQ_MMAL=y CONFIG_BCM_VC_SM_CMA=y \
-  '# CONFIG_VIDEO_BCM2835 is not set' '# CONFIG_VIDEO_BCM2835_UNICAM is not set' \
-  '# CONFIG_VIDEO_BCM2835_UNICAM_LEGACY is not set' '# CONFIG_VIDEO_ISP_BCM2835 is not set' \
+  '# CONFIG_VIDEO_BCM2835 is not set' \
+  '# CONFIG_VIDEO_BCM2835_UNICAM_LEGACY is not set' \
   CONFIG_SND=y CONFIG_SND_SOC=y CONFIG_SND_BCM2835=y CONFIG_SND_USB_AUDIO=y \
-  CONFIG_PCIE_BRCMSTB=y CONFIG_USB_XHCI_HCD=y CONFIG_USB_XHCI_PCI=y CONFIG_RESET_RASPBERRYPI=y CONFIG_USB_DWC2=y \
+  CONFIG_PCIE_BRCMSTB=y CONFIG_USB_XHCI_HCD=y CONFIG_USB_XHCI_PCI=y CONFIG_RESET_RASPBERRYPI=y \
   CONFIG_HID_GENERIC=y CONFIG_USB_HID=y CONFIG_HID_MULTITOUCH=y CONFIG_INPUT_EVDEV=y \
   CONFIG_DMABUF_HEAPS=y CONFIG_DMABUF_HEAPS_CMA=y \
   CONFIG_SQUASHFS=y CONFIG_SQUASHFS_LZ4=y CONFIG_EXT4_FS=y CONFIG_DEVTMPFS=y CONFIG_DEVTMPFS_MOUNT=y
@@ -530,12 +577,12 @@ echo "ok $t"
 t=kernel_fragment_drops_unused_builtins # m4c K1: bcm2711_defconfig's =y drivers OneAuto never uses
 # USB storage and SCSI came back as M6's late modules (kernel_media_drivers_are_modules), USB capture as 0.12's (the
 # reverse camera: CONFIG_MEDIA_USB_SUPPORT=y, its drivers late modules, no DVB core).
-for c in VIRTUALIZATION NFS_FS NFSD IP_PNP F2FS_FS MD BLK_DEV_NVME USB_GADGET USB_DWC3 USB_USBNET \
+for c in VIRTUALIZATION NFS_FS NFSD IP_PNP F2FS_FS MD BLK_DEV_NVME USB_DWC3 USB_USBNET \
   USB_LAN78XX ANDROID_BINDER_IPC RC_CORE MEDIA_PCI_SUPPORT INPUT_JOYSTICK BCMGENET DVB_CORE; do
   has "$frag" "# CONFIG_$c is not set"
 done
 # Any touch panel stays. Ethernet is the dev image's only (its 0.19 s synchronous probe is off the car's boot).
-! grep -qE '^# CONFIG_(INPUT_TOUCHSCREEN|USB_DWC2|HID_MULTITOUCH) is not set' "$frag" || fail "$frag drops a driver that stays"
+! grep -qE '^# CONFIG_(INPUT_TOUCHSCREEN|USB_DWC2|USB_GADGET|HID_MULTITOUCH) is not set' "$frag" || fail "$frag drops a driver that stays"
 has $board/linux-dev.fragment CONFIG_BCMGENET=y
 echo "ok $t"
 
@@ -621,6 +668,11 @@ t=dev_console_on_ttyS0 # R127: Bluetooth has the PL011, so dev's serial console 
 # br.sh build runs post-image.sh twice on one config.txt.
 (cd "$tmp/br" && BINARIES_DIR="$tmp/img" HOST_DIR="$tmp/host" sh "$OLDPWD/$board/post-image.sh" "$tmp/img" dev) || fail "post-image.sh dev again"
 cmp -s "$tmp/img/rpi-firmware/config.txt" "$tmp/config.dev" || fail "a second post-image.sh dev changed config.txt"
+# B7: a command line past the firmware's 511 bytes fails the build (a copy of the board with a long cmdline.txt).
+mkdir -p "$tmp/board2" && cp $board/{post-image.sh,config.txt,config-dev.txt,genimage.cfg,oneauto-mmcnr.dtso} "$tmp/board2/"
+{ cat $board/cmdline.txt; printf ' x=%0500d\n' 0; } | tr -d '\n' >"$tmp/board2/cmdline.txt"
+! (cd "$tmp/br" && BINARIES_DIR="$tmp/img" HOST_DIR="$tmp/host" sh "$tmp/board2/post-image.sh" "$tmp/img") >"$tmp/out" 2>&1 || fail "a 500+ byte cmdline.txt passes post-image.sh"
+grep -q 'the firmware stops at 511' "$tmp/out" || fail "$(cat "$tmp/out")"
 # The getty follows the kernel console: ttyS0 on the Pi, ttyAMA0 in QEMU (qemu-smoke.sh's console= comes last).
 has $board/inittab.dev 'console::respawn:/sbin/getty -L console 115200 vt100'
 ! grep -qE '^[^#]*getty.*ttyAMA0' $board/inittab.dev || fail "inittab.dev still has a getty on ttyAMA0"
@@ -701,4 +753,48 @@ grep -qF 'make -s -C "$src" O="$out" "$p-dirclean"' "$br" || fail "br.sh does no
 [ "$(sed -n '/^kernel() {/,/^}/p' "$br" | grep -c '^  patches_fresh$')" = 1 ] || fail "kernel does not check the patches"
 p=buildroot/board/oneauto/patches/linux/0001-hwmon-raspberrypi-the-throttled-flags-in-sysfs.patch
 grep -qF '+static DEVICE_ATTR_RO(throttled);' "$p" || fail "no throttled attribute patch for the kernel"
+echo "ok $t"
+
+t=fast_kernel_is_opt_in # docs/design/boot-6s.md: linux-fast.fragment and the fast boot files only when asked for
+kf=$board/linux-fast.fragment
+[ -f "$kf" ] || fail "no $kf"
+! grep -q 'linux-fast' "$car" "$dev" || fail "a defconfig names linux-fast.fragment"
+grep -qF '[ "${ONEAUTO_FAST_KERNEL:-0}" != 1 ] || extra_kernel+=(linux-fast.fragment)' "$br" || fail "br.sh adds the fast fragment unconditionally"
+grep -qF '[ "${ONEAUTO_FAST_KERNEL:-0}" != 1 ] || sfx=$sfx-fastkernel' "$br" || fail "a fast-kernel build does not use its own output"
+grep -qF '[ "${ONEAUTO_FAST_BOOT:-0}" != 1 ] || sfx=$sfx-fastboot' "$br" || fail "a fast-boot build shares the fast-kernel output"
+grep -qF 'name=$name$sfx' "$br" || fail "an opt-in build's release would overwrite the default release files"
+# Every line is a symbol line or a comment, and no comment names a symbol (merge_config greps comments too).
+! grep -vE '^(CONFIG_[A-Z0-9_]+=[ym]|#.*|)$' "$kf" || fail "$kf has a line that is neither a symbol nor a comment"
+! grep -E '^#.*CONFIG_' "$kf" | grep -vE '^# CONFIG_[A-Z0-9_]+ is not set$' || fail "a comment in $kf names a symbol"
+# It trims; it does not turn off anything the image needs: no symbol it unsets is set by linux.fragment, and it sets none of the
+# car's "is not set" lines.
+# shellcheck disable=SC2013
+for s in $(sed -n 's/^# \(CONFIG_[A-Z0-9_]*\) is not set$/\1/p' "$kf"); do ! grep -q "^$s=" "$frag" || fail "linux.fragment sets $s, which linux-fast.fragment unsets"; done
+# shellcheck disable=SC2013
+for s in $(sed -n 's/^\(CONFIG_[A-Z0-9_]*\)=.*/\1/p' "$kf"); do ! grep -q "^# $s is not set" "$frag" || fail "linux-fast.fragment sets $s, which linux.fragment unsets"; done
+for s in CONFIG_MODULES CONFIG_DRM_VC4 CONFIG_SND_BCM2835 CONFIG_SQUASHFS CONFIG_EXT4_FS CONFIG_USB_XHCI_HCD CONFIG_BCM2835_WDT CONFIG_SECCOMP CONFIG_NET CONFIG_INET CONFIG_UNIX CONFIG_BT; do
+  ! grep -q "^# $s is not set" "$kf" || fail "linux-fast.fragment turns off $s"
+done
+awk -f $board/merge-fragment.awk "$frag" "$kf" >"$tmp/kfast"
+has "$tmp/kfast" CONFIG_CC_OPTIMIZE_FOR_SIZE=y '# CONFIG_COMPAT is not set' CONFIG_DRM_VC4=y CONFIG_MODULES=y
+sh $board/check-config.sh "$tmp/kfast" "$tmp/kfast" >"$tmp/out" 2>&1 || fail "the merged fast fragment contradicts itself: $(cat "$tmp/out")"
+# post-image.sh: the fast boot lines are inside the switch, and the default boot files carry none of them.
+grep -qF 'if [ "${ONEAUTO_FAST_BOOT:-0}" = 1 ]; then' $board/post-image.sh || fail "post-image.sh has no ONEAUTO_FAST_BOOT switch"
+! grep -q 'Image.gz\|rcupdate' $board/config.txt $board/cmdline.txt || fail "the default boot files carry the fast profile"
+echo "ok $t"
+
+t=gpu_is_opt_in # docs/design/boot-6s.md section 7: no Mesa, EGL or GPU kernel driver in the default or dev image
+gf=buildroot/configs/oneauto_gpu.fragment
+# shellcheck disable=SC2015
+[ -f "$gf" ] && [ -f $board/linux-gpu.fragment ] || fail "no GPU fragments"
+! grep -qE '^BR2_PACKAGE_(MESA3D|LIBGBM|LIBEGL|LIBGLES|LIBGL|LIBGLVND|LIBDRM_V3D|WAYLAND)[A-Z0-9_]*=' "$car" "$dev" || fail "the car or dev defconfig has a GPU package"
+! grep -q 'oneauto_gpu\|linux-gpu' "$car" "$dev" || fail "a defconfig names the GPU fragments"
+has "$gf" BR2_PACKAGE_MESA3D=y BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_V3D=y BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_VC4=y BR2_PACKAGE_MESA3D_OPENGL_EGL=y BR2_PACKAGE_MESA3D_OPENGL_ES=y
+has $board/linux-gpu.fragment CONFIG_DRM_V3D=y
+has "$frag" '# CONFIG_DRM_V3D is not set'
+grep -qF '[ "${ONEAUTO_GPU:-0}" != 1 ] || extra_kernel+=(linux-gpu.fragment)' "$br" || fail "br.sh adds the GPU kernel fragment unconditionally"
+grep -qF '[ "${ONEAUTO_GPU:-0}" != 1 ] || sfx=$sfx-gpu' "$br" || fail "a GPU build does not use its own output"
+# The merged GPU defconfig is the car's plus Mesa, and still passes the car denylist.
+awk -f $board/merge-fragment.awk "$car" "$gf" >"$tmp/gpudef"
+sh $board/check-config.sh "$tmp/gpudef" "$tmp/gpudef" car >"$tmp/out" 2>&1 || fail "the GPU defconfig breaks the car rules: $(cat "$tmp/out")"
 echo "ok $t"

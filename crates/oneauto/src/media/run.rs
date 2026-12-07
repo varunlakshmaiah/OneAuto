@@ -34,7 +34,7 @@ use super::queue::QItem;
 use super::resume::{BAD_PATH, BadFiles, RESUME_PATH, RUN_DIR, Resume, clear_crash_marker, load_resume, save_resume, take_crash_marker, write_crash_marker};
 use super::scan::scan;
 use super::sources::{MountWatch, Source, notes, sources};
-use super::subs::{Cues, external_for, parse_ass_text, parse_srt};
+use super::subs::{Cues, external_for, parse_srt};
 use crate::audio::{AudioSink, MediaClock, OutShared, device_rate};
 use crate::boot::monotonic_us;
 use crate::outbox::Outbox;
@@ -200,7 +200,7 @@ fn read_cues(path: &Path) -> Cues {
         log::warn!("media: subtitles {}: {e}", path.display());
     }
     let ass = path.extension().is_some_and(|x| x.eq_ignore_ascii_case("ass") || x.eq_ignore_ascii_case("ssa"));
-    if ass { parse_ass_text(&bytes) } else { parse_srt(&bytes) }.into()
+    if ass { super::ass::parse_ass_styled(&bytes).into() } else { parse_srt(&bytes).into() }
 }
 
 pub struct Media {
@@ -722,7 +722,8 @@ impl Media {
     }
 
     fn open(&mut self, item: &QItem, start_ms: u64, offset_us: u64, subtitle: Option<usize>) -> Result<Playing, MediaError> {
-        let root = self.sources.iter().find(|s| s.id == item.source).map(|s| s.root.clone());
+        // The dashcam's clips are played from the Dashcam page only: its drive is no source (media::sources).
+        let root = if item.source == super::sources::DASHCAM { Some(super::sources::dashcam_root()) } else { self.sources.iter().find(|s| s.id == item.source).map(|s| s.root.clone()) };
         let root = root.ok_or_else(|| MediaError(format!("{} isn't mounted", item.source)))?;
         // resume.toml is on the data partition, but read as untrusted: a path is inside its source.
         if item.rel.components().any(|c| !matches!(c, Component::Normal(_))) {

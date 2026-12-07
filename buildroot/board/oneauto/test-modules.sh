@@ -18,13 +18,13 @@ t=setup
 fail() { echo "FAIL $t: $*" >&2; exit 1; }
 [ -x "$script" ] || fail "$script missing or not executable"
 grep -q '^#!/bin/sh' "$script" || fail "not a /bin/sh script"
-paths='kmsg=/dev/kmsg run=/run dev=/dev etc=/etc proc=/proc list=/etc/oneauto/modules sbin=/usr/sbin wait=0.1 backstop=90'
+paths='kmsg=/dev/kmsg run=/run dev=/dev etc=/etc proc=/proc data=/var/lib/oneauto list=/etc/oneauto/modules sbin=/usr/sbin wait=0.1 backstop=90'
 [ "$(grep -cxF "$paths" "$script")" = 1 ] || fail "the script's paths line is not '$paths'"
 # The poll is a read with a timeout on a FIFO; here it calls the sleep stand-in, which makes ui-up appear.
 pause='pause() { read -r -t "$1" _ <&3 2>/dev/null; r=$?; if [ $r != 1 ] || [ ! -p "$run/oneauto-modules.wait" ]; then sleep "$1"; fi; }'
 [ "$(grep -cxF "$pause" "$script")" = 1 ] || fail "the script's pause is not '$pause'"
 # The backstop's sleep never ends here (the sleep stand-in fails on "never"); backstop_locks_the_car makes it fire.
-sed -e "s|^$paths\$|kmsg=$tmp/kmsg run=$tmp/run dev=$tmp/dev etc=$tmp/etc proc=$tmp/proc list=$list sbin=$tmp/sbin wait=0 backstop=never|" \
+sed -e "s|^$paths\$|kmsg=$tmp/kmsg run=$tmp/run dev=$tmp/dev etc=$tmp/etc proc=$tmp/proc data=$tmp/data list=$list sbin=$tmp/sbin wait=0 backstop=never|" \
   -e 's|^pause() .*|pause() { sleep "$1"; }|' "$script" >"$tmp/script"
 
 mkdir "$tmp/bin" "$tmp/sbin"
@@ -114,7 +114,7 @@ mnt=$tmp/run/oneauto-late/p1
 
 t=modules_loader_waits_for_ui_up_first # G1: nothing before the first frame, and the wait forks nothing
 # The first lines that aren't a comment, a variable or a function are the wait's FIFO, then the wait for ui-up.
-first=$(grep -vE '^[[:space:]]*(#|$)|^[a-z_]+=[^ ]*( [a-z_]+=[^ ]*)*$|^[a-z_]+\(\) ' "$script" | head -n 2 | tr '\n' '|')
+first=$(grep -vE '^[[:space:]]*(#|$)|^[a-z_]+=[^ ]*( [a-z_]+=[^ ]*)*$|^[a-z_]+\(\) ' "$script" | sed -n 1,2p | tr '\n' '|')
 [ "$first" = 'mkfifo -m 0600 "$run/oneauto-modules.wait" 2>/dev/null && exec 3<>"$run/oneauto-modules.wait"|while [ $i -lt 300 ] && [ ! -e "$run/oneauto/ui-up" ]; do pause "$wait"; i=$((i + 1)); done|' ] ||
   fail "the first commands are not the wait for ui-up: $first"
 go 'wireless=off country=GB'
@@ -123,6 +123,25 @@ logged ui-up
 # The backstop, the only other thing in the background besides the two helpers, starts after the wait too.
 b=$(grep -n 'sleep "$backstop"' "$script" | cut -d: -f1) w=$(grep -n 'pause "$wait"' "$script" | cut -d: -f1)
 [ -n "$b" ] && [ "$b" -gt "$w" ] || fail "the backstop starts before the wait for ui-up"
+echo "ok $t"
+
+t=spidev_only_for_a_ring_that_is_on # vehicle parts: the default image loads no module for it
+go 'wireless=off country=GB'
+case " $(mods)" in *" spidev "*) fail "spidev loaded with no parts file: $(mods)" ;; esac
+for parts in '0 0 0 0 0 0' '19 26 21 24 0 0' 'junk' '1 2 3 4 11 0'; do
+  boot 'wireless=off country=GB'
+  mkdir -p "$tmp/data" && echo "$parts" >"$tmp/data/parts"
+  run
+  case " $(mods)" in *" spidev "*) fail "spidev loaded for '$parts': $(mods)" ;; esac
+done
+boot 'wireless=off country=GB'
+mkdir -p "$tmp/data" && echo '0 0 0 0 1 0' >"$tmp/data/parts"
+run
+case " $(mods)" in *" spidev "*) ;; *) fail "spidev not loaded for a ring that is on: $(mods)" ;; esac
+logged 'ring module loaded'
+grep -qxF "setpriv --nnp chpst -u oneauto:oneauto head -c 64 $tmp/data/parts" "$tmp/log" || fail "the parts file was not read as oneauto, 64 bytes"
+locked || fail "module loading was left open"
+rm -rf "$tmp/data"
 echo "ok $t"
 
 t=storage_modules_load_with_wireless_off
@@ -320,17 +339,19 @@ t=late_state_root_owned # R142, the M4b rule: root's state never in /run/oneauto
 grep -qF 'mkdir -m 0755 "$late"' "$script" || fail "/run/oneauto-late is not made 0755"
 echo "ok $t"
 
-t=dev_usb_gadget_modules_with_dwc2 # the dev image's USB-C link: its modules only with dtoverlay=dwc2, then oneauto-usb
-gadget='dwc2 libcomposite u_ether usb_f_ncm '
-[ "$(grep -v '^#' $board/modules.dev | tr '\n' ' ')" = '!dwc2 !libcomposite !u_ether !usb_f_ncm ' ] || fail "modules.dev is not the gadget set, by name: $(cat $board/modules.dev)"
+t=usb_gadget_modules_with_dwc2 # USB drive mode and the dev image's USB-C link: their modules only with dtoverlay=dwc2
+gadget='dwc2 libcomposite usb_f_mass_storage '
+[ "$(grep -v '^#' $board/modules.dev | tr '\n' ' ')" = '!u_ether !usb_f_ncm ' ] || fail "modules.dev is not dev's gadget set, by name: $(cat $board/modules.dev)"
 DWC2=1 go 'wireless=off country=GB' dev
-[ "$(mods)" = "$late${wifi/brcmfmac /$fw}$gadget$hevc" ] || fail "dev with dwc2: $(mods)"
+[ "$(mods)" = "$late${wifi/brcmfmac /$fw}${gadget}u_ether usb_f_ncm $hevc" ] || fail "dev with dwc2: $(mods)"
 logged 'USB gadget modules loaded (dtoverlay=dwc2)'
 [ "$(grep '^oneauto-usb ' "$tmp/log")" = 'oneauto-usb  ready locked' ] || fail "oneauto-usb: $(grep '^oneauto-usb' "$tmp/log" || echo none)"
 go 'wireless=off country=GB' dev
 [ "$(mods)" = "$late${wifi/brcmfmac /$fw}$hevc" ] || fail "dev without dwc2: $(mods)"
 grep -q '^oneauto-usb ' "$tmp/log" || fail "oneauto-usb not started without dwc2 (it says why itself)"
 DWC2=1 go 'wireless=on country=GB'
+[ "$(mods)" = "$late$radios$gadget$hevc" ] || fail "the car with dwc2 (USB drive mode) loaded: $(mods)"
+go 'wireless=on country=GB'
 [ "$(mods)" = "$late$radios$hevc" ] || fail "the car loaded: $(mods)"
 ! grep -q '^oneauto-usb ' "$tmp/log" || fail "the car started oneauto-usb"
 echo "ok $t"

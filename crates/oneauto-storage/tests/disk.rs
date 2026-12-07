@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use oneauto_storage::run::{Disk, Sys, card_of, hotplug, internal};
+use oneauto_storage::run::{Disk, Sys, card_of, forget, hotplug, internal, pair};
 use oneauto_storage::sys::{BlockDisk, MOUNT_FLAGS};
 use oneauto_storage::*;
 
@@ -111,6 +111,12 @@ struct Fake {
     asked: bool,
     /// /etc/oneauto/usb-filesystems (S-H1); None: the image's default.
     usb_fs: Option<String>,
+    /// The paired dashcam drive's volume id (root's state), the note of an unpaired labelled one, and whether fsck.fat finds damage.
+    paired: RefCell<String>,
+    candidate: RefCell<String>,
+    fsck_bad: bool,
+    /// The disk "/" is on, when the test says (a USB SSD boot); None: the data partition's mount's.
+    boot: Option<String>,
 }
 
 impl Fake {
@@ -177,6 +183,11 @@ impl Sys for Fake {
         self.mounted.borrow_mut().push((dev.display().to_string(), at.display().to_string()));
         Ok(())
     }
+    fn mount_rw(&self, dev: &Path, at: &Path, fstype: &str, data: &str) -> io::Result<()> {
+        self.call(format!("mount-rw {} {} {fstype} {data}", dev.display(), at.display()));
+        self.mounted.borrow_mut().push((dev.display().to_string(), at.display().to_string()));
+        Ok(())
+    }
     fn umount_detach(&self, at: &Path) -> io::Result<()> {
         self.call(format!("umount {}", at.display()));
         self.mounted.borrow_mut().retain(|(_, a)| Path::new(a) != at);
@@ -195,6 +206,9 @@ impl Sys for Fake {
         }
         s
     }
+    fn boot_disk(&self) -> Option<String> {
+        self.boot.clone().or_else(|| card_of(&self.mounts()))
+    }
     fn read_sys(&self, path: &str) -> io::Result<String> {
         self.sysfs.borrow().get(path).cloned().ok_or(io::ErrorKind::NotFound.into())
     }
@@ -204,6 +218,25 @@ impl Sys for Fake {
     }
     fn format_asked(&self) -> bool {
         self.asked
+    }
+    fn fsck_fat(&self, dev: &Path) -> bool {
+        self.call(format!("fsck {}", dev.display()));
+        !self.fsck_bad
+    }
+    fn paired(&self) -> String {
+        self.paired.borrow().clone()
+    }
+    fn set_paired(&self, id: Option<&str>) -> io::Result<()> {
+        self.call(format!("paired {}", id.unwrap_or("-")));
+        *self.paired.borrow_mut() = id.unwrap_or("").to_string();
+        Ok(())
+    }
+    fn set_candidate(&self, text: Option<&str>) {
+        self.call(format!("candidate {}", text.unwrap_or("-")));
+        *self.candidate.borrow_mut() = text.unwrap_or("").to_string();
+    }
+    fn candidate(&self) -> String {
+        self.candidate.borrow().clone()
     }
     fn usb_filesystems(&self) -> String {
         self.usb_fs.clone().unwrap_or_else(|| "exfat vfat ntfs ext4".into())
@@ -574,9 +607,10 @@ fn unreadable_area_is_never_formatted() {
 fn card_from_data_mount() {
     let m = "/dev/root / squashfs ro 0 0\n/dev/mmcblk1p5 /var/lib/oneauto ext4 rw,noatime 0 0\n";
     assert_eq!(card_of(m).as_deref(), Some("mmcblk1"));
+    assert_eq!(card_of("/dev/sda5 /var/lib/oneauto ext4 rw 0 0").as_deref(), Some("sda"), "a USB SSD boot");
     for bad in [
         "",
-        "/dev/sda5 /var/lib/oneauto ext4 rw 0 0",
+        "/dev/sda4 /var/lib/oneauto ext4 rw 0 0",
         "/dev/mmcblk0p3 /var/lib/oneauto ext4 rw 0 0",
         "/dev/mmcblk0p6 /var/lib/oneauto ext4 rw 0 0",
         "/dev/mmcblk0p5 /mnt ext4 rw 0 0",
@@ -816,4 +850,160 @@ fn hotplug_random_env_never_panics() {
         }
         let _ = hotplug(&e, &f);
     }
+}
+
+// ---- the dashcam's drive ----
+
+/// The volume id of the filesystem image `t`, as the helper reads it.
+fn id_of(t: &Tmp) -> String {
+    let mut head = vec![0; 64 * 1024];
+    File::open(&t.0).unwrap().read_exact(&mut head).unwrap();
+    sniff(&head).1.unwrap()
+}
+
+/// A Fake with these nodes, and `paired` the drive the owner paired (its volume id in root's state).
+fn cam_fake(nodes: &[(&str, &Tmp)], paired: Option<&Tmp>) -> Fake {
+    let f = with_nodes(nodes);
+    if let Some(p) = paired {
+        *f.paired.borrow_mut() = id_of(p);
+    }
+    f
+}
+
+/// A drive labelled OneAutoCam (FAT or ext4) is mounted read-write at its own place only when it is the one the owner
+/// paired (M5 of the cameras review): a stranger's stick with that label is read-only like any other, and noted for the
+/// page. Any other label, exFAT with that label (not read), or a second paired drive is mounted read-only.
+#[test]
+fn the_paired_dashcam_drive_is_mounted_read_write_and_only_it() {
+    let v = volume("camvfat", 64, &["mkfs.vfat", "-F", "32", "-n", "ONEAUTOCAM", "-i", "1234ABCD"]);
+    let f = cam_fake(&[("sdb1", &v)], Some(&v));
+    hotplug(&add("sdb1", "partition"), &f).unwrap();
+    let ops = f.ops();
+    assert!(ops.contains(&format!("fsck {}", v.0.display())), "a FAT drive is checked before it is written: {ops:?}");
+    assert!(ops.contains(&format!("mount-rw {} /run/media/dashcam vfat uid=1001,gid=1001,fmask=0117,dmask=0007,utf8,shortname=mixed,flush", v.0.display())), "{ops:?}");
+    assert!(f.logs().contains("read-write: the dashcam's drive"));
+    // ext4, with the journal replayed; the label's case does not matter.
+    let e = volume("camext4", 64, &["mke2fs", "-q", "-t", "ext4", "-L", "oneautocam", "-F"]);
+    let f = cam_fake(&[("sdb2", &e)], Some(&e));
+    hotplug(&add("sdb2", "partition"), &f).unwrap();
+    assert_eq!(f.ops()[1], format!("mount-rw {} /run/media/dashcam ext4 commit=1,errors=remount-ro", e.0.display()));
+    assert!(!f.ops().iter().any(|o| o.starts_with("fsck")), "ext4's journal is replayed by the mount, no fsck.fat");
+    // Another label, or an exFAT drive: read-only.
+    let o = volume("camother", 64, &["mkfs.vfat", "-F", "32", "-n", "ONEAUTOCAM2", "-i", "1234ABCD"]);
+    let f = cam_fake(&[("sdb3", &o)], Some(&o));
+    hotplug(&add("sdb3", "partition"), &f).unwrap();
+    assert!(f.ops()[1].starts_with("mount ") && !f.ops()[1].contains("dashcam"), "{:?}", f.ops());
+    let x = volume("camexfat", 64, &["mkfs.exfat", "-L", "OneAutoCam"]);
+    let f = cam_fake(&[("sdb4", &x)], Some(&x));
+    hotplug(&add("sdb4", "partition"), &f).unwrap();
+    assert!(f.ops()[1].starts_with("mount "), "exFAT is not offered for recording: {:?}", f.ops());
+    // A second one while the first is there (both with the paired id, say a cloned stick): only the first.
+    let w = volume("camvfat2", 64, &["mkfs.vfat", "-F", "32", "-n", "ONEAUTOCAM", "-i", "1234ABCD"]);
+    let f = cam_fake(&[("sdb1", &v), ("sdc1", &w)], Some(&v));
+    hotplug(&add("sdb1", "partition"), &f).unwrap();
+    hotplug(&add("sdc1", "partition"), &f).unwrap();
+    let ops = f.ops();
+    assert!(ops.iter().filter(|o| o.starts_with("mount-rw")).count() == 1 && ops.iter().any(|o| o.starts_with("mount ") && o.contains("/run/media/usb-")), "{ops:?}");
+    // The setting that leaves ext4 out leaves the dashcam's ext4 drive out too.
+    let f = Fake { usb_fs: Some("exfat vfat".into()), ..cam_fake(&[("sdb2", &e)], Some(&e)) };
+    hotplug(&add("sdb2", "partition"), &f).unwrap();
+    assert!(!f.ops().iter().any(|o| o.starts_with("mount")), "{:?}", f.ops());
+}
+
+/// M5: a labelled drive that is not paired (nothing paired, or another drive's id) is only read, noted with its size for
+/// the page, and the note goes when it is unplugged.
+#[test]
+fn a_labelled_stick_nobody_paired_is_read_only_and_offered() {
+    let v = volume("camstranger", 64, &["mkfs.vfat", "-F", "32", "-n", "ONEAUTOCAM", "-i", "1234ABCD"]);
+    for paired in ["", "5678-abcd"] {
+        let f = with_nodes(&[("sdb1", &v)]);
+        *f.paired.borrow_mut() = paired.into();
+        f.sysfs.borrow_mut().insert("sdb1/size".into(), "131072".into());
+        hotplug(&add("sdb1", "partition"), &f).unwrap();
+        let ops = f.ops();
+        assert!(!ops.iter().any(|o| o.starts_with("mount-rw") || o.starts_with("fsck")), "{paired:?}: {ops:?}");
+        assert!(ops.iter().any(|o| o.starts_with("mount ") && o.contains("/run/media/usb-1234-abcd")), "mounted read-only like any stick: {ops:?}");
+        assert_eq!(f.candidate.borrow().as_str(), "sdb1 FAT 1234-abcd 67108864", "{paired:?}");
+        // Unplugged: the offer goes.
+        f.mounted.borrow_mut().iter_mut().for_each(|m| m.0 = "/dev/sdb1".into());
+        hotplug(&env(&[("ACTION", "remove"), ("MDEV", "sdb1"), ("DEVTYPE", "partition")]), &f).unwrap();
+        assert_eq!(f.candidate.borrow().as_str(), "");
+    }
+}
+
+/// "Use this drive": root's `pair` takes the drive it noted itself (the page cannot name one), checks it is still that
+/// volume, records its id, and mounts it read-write; the drive paired before goes back to read-only. "Forget drive" removes
+/// the pairing and the drive is read-only again, offered again.
+#[test]
+fn pairing_and_forgetting_the_dashcam_drive() {
+    let v = volume("campair", 64, &["mkfs.vfat", "-F", "32", "-n", "ONEAUTOCAM", "-i", "1234ABCD"]);
+    let f = with_nodes(&[("sdb1", &v)]);
+    f.sysfs.borrow_mut().insert("sdb1/size".into(), "131072".into());
+    assert!(pair(&f).unwrap_err().contains("no drive labelled"), "nothing to pair before a drive is plugged in");
+    hotplug(&add("sdb1", "partition"), &f).unwrap();
+    f.mounted.borrow_mut().iter_mut().for_each(|m| m.0 = "/dev/sdb1".into());
+    pair(&f).unwrap();
+    assert_eq!(f.paired.borrow().as_str(), "1234-abcd");
+    let ops = f.ops();
+    assert!(ops.iter().any(|o| o.starts_with("mount-rw") && o.contains("/run/media/dashcam")), "{ops:?}");
+    assert!(ops.contains(&"umount /run/media/usb-1234-abcd".to_string()), "out of its read-only mount first: {ops:?}");
+    assert_eq!(f.candidate.borrow().as_str(), "", "no longer waiting");
+    // Forget: the pairing is gone, the drive is unmounted from the dashcam's place and read again as any stick.
+    f.mounted.borrow_mut().iter_mut().for_each(|m| m.0 = "/dev/sdb1".into());
+    forget(&f).unwrap();
+    assert_eq!(f.paired.borrow().as_str(), "");
+    assert!(f.ops().iter().any(|o| o == "umount /run/media/dashcam"));
+    assert_eq!(f.candidate.borrow().as_str(), "sdb1 FAT 1234-abcd 67108864", "offered again");
+    // A note for a stick that was swapped for another since is refused, and dropped.
+    let other = volume("camswap", 64, &["mkfs.vfat", "-F", "32", "-n", "ONEAUTOCAM", "-i", "9999EEEE"]);
+    let g = with_nodes(&[("sdb1", &other)]);
+    *g.candidate.borrow_mut() = "sdb1 FAT 1234-abcd 67108864".into();
+    assert!(pair(&g).unwrap_err().contains("not the drive that was noted"));
+    assert_eq!((g.paired.borrow().as_str(), g.candidate.borrow().as_str()), ("", ""));
+    // Notes that are not a drive are refused: root takes nothing from a file it did not write, and names no path.
+    for bad in ["sdb1 FAT ../../x 1", "mmcblk0p4 FAT 1234-abcd 1", "sdb1 FAT 1234-abcd", "../sdb1 FAT 1234-abcd 1"] {
+        let h = with_nodes(&[("sdb1", &v)]);
+        *h.candidate.borrow_mut() = bad.into();
+        assert!(pair(&h).is_err(), "{bad:?}");
+        assert!(h.paired.borrow().is_empty());
+    }
+}
+
+/// M16: a FAT drive fsck.fat cannot make clean is not written to.
+#[test]
+fn a_damaged_fat_drive_is_not_mounted_read_write() {
+    let v = volume("camfsck", 64, &["mkfs.vfat", "-F", "32", "-n", "ONEAUTOCAM", "-i", "1234ABCD"]);
+    let f = Fake { fsck_bad: true, ..cam_fake(&[("sdb1", &v)], Some(&v)) };
+    hotplug(&add("sdb1", "partition"), &f).unwrap();
+    let ops = f.ops();
+    assert!(!ops.iter().any(|o| o.starts_with("mount-rw")), "{ops:?}");
+    assert!(ops.iter().any(|o| o.starts_with("mount ")), "still readable: {ops:?}");
+    assert!(f.logs().contains("fsck.fat found damage"));
+}
+
+#[test]
+fn unplugging_the_dashcam_drive_unmounts_it() {
+    let f = Fake::default();
+    for (d, a) in [("/dev/sdb1", "/run/media/dashcam"), ("/dev/sdc1", "/run/media/usb-aaaa-bbbb")] {
+        f.mounted.borrow_mut().push((d.into(), a.into()));
+    }
+    hotplug(&env(&[("ACTION", "remove"), ("MDEV", "sdb1"), ("DEVTYPE", "partition")]), &f).unwrap();
+    assert_eq!(f.ops(), ["umount /run/media/dashcam", "note sdb1 -"]);
+    assert_eq!(f.mounted.borrow().len(), 1);
+}
+
+/// docs/design/storage.md: a unit booted from a USB SSD (root on sda6): sda and its partitions are the boot disk, never a
+/// drive under /run/media/usb-*; any other sd disk still is.
+#[test]
+fn hotplug_leaves_the_boot_ssd_alone() {
+    let v = volume("ssd-p1", 64, &["mkfs.vfat", "-i", "1234ABCD"]);
+    let f = Fake { boot: Some("sda".into()), nodes: [("sda1".to_string(), v.0.clone())].into(), ..Fake::default() };
+    for (dev, t) in [("sda", "disk"), ("sda1", "partition"), ("sda4", "partition")] {
+        hotplug(&add(dev, t), &f).unwrap();
+    }
+    assert!(f.ops().is_empty(), "{:?}", f.ops());
+    assert!(f.logs().contains("sda1: the boot disk, not a USB drive"));
+    let g = Fake { boot: Some("sda".into()), nodes: [("sdb1".to_string(), v.0.clone())].into(), ..Fake::default() };
+    hotplug(&add("sdb1", "partition"), &g).unwrap();
+    assert!(g.ops().iter().any(|o| o.starts_with("mount ")), "a second USB drive still mounts: {:?}", g.ops());
 }

@@ -1,0 +1,5 @@
+# Computed locally (2026-12-04) from the tarball downloaded from sourceforge.net/projects/drm/files/dream/2.1.1, and
+# checked on 2026-12-07 against the SHA-256 that SourceForge shows for dream-2.1.1-svn808.tar.gz on that page (the same
+# value). The COPYING hash is of the file inside the tarball. SourceForge publishes no signature; Dream has no other release channel.
+sha256  417734a197ed596a08e75363c304be9b4595f2f21581bc64fec47c49f733bb05  dream-2.1.1-svn808.tar.gz
+sha256  67f82e045cf7acfef853ea0f426575a8359161a0a325e19f02b529a87c4b6c34  COPYING

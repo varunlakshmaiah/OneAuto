@@ -36,11 +36,21 @@ CONFIG_BCM2835_VCHIQ=y
 CONFIG_BCM2835_VCHIQ_MMAL=y
 CONFIG_BCM_VC_SM_CMA=y
 CONFIG_VIDEO_CODEC_BCM2835=y
-# No camera, Unicam or ISP.
+# CSI cameras (docs/design/cameras.md): Unicam (the CSI-2 receiver), the ISP node libcamera's VC4 pipeline uses, the
+# sensors of Camera Module 2 (imx219), HQ (imx477) and 3 (imx708) with its focus motor (dw9807), and the I2C mux the
+# camera's control bus is behind: late modules, loaded only when config.txt's overlay put a sensor in the device tree.
+CONFIG_MEDIA_CAMERA_SUPPORT=y
+CONFIG_VIDEO_V4L2_SUBDEV_API=y
+CONFIG_I2C_MUX=m
+CONFIG_I2C_MUX_PINCTRL=m
+CONFIG_VIDEO_BCM2835_UNICAM=m
+CONFIG_VIDEO_ISP_BCM2835=m
+CONFIG_VIDEO_IMX219=m
+CONFIG_VIDEO_IMX477=m
+CONFIG_VIDEO_IMX708=m
+CONFIG_VIDEO_DW9807_VCM=m
 # CONFIG_VIDEO_BCM2835 is not set
-# CONFIG_VIDEO_BCM2835_UNICAM is not set
 # CONFIG_VIDEO_BCM2835_UNICAM_LEGACY is not set
-# CONFIG_VIDEO_ISP_BCM2835 is not set
 # M6 (R153): the HEVC block, a V4L2 stateless decoder (/dev/video19, /dev/media*), as a late module: rpi-hevc-dec.
 # It selects the request API (a bool in the media core, so a few KB in the Image), and VIDEOBUF2_DMA_CONTIG and
 # V4L2_MEM2MEM_DEV, which bcm2835-codec has built in already.
@@ -49,13 +59,12 @@ CONFIG_DMABUF_HEAPS=y
 CONFIG_DMABUF_HEAPS_SYSTEM=y
 CONFIG_DMABUF_HEAPS_CMA=y
 
-# USB: the VL805 xHCI behind the PCIe bridge (its reset goes through the firmware). dwc2 (the USB-C port) is built in
-# but its DT node stays disabled without dtoverlay=dwc2, which config.txt does not add (as in phase 1).
+# USB: the VL805 xHCI behind the PCIe bridge (its reset goes through the firmware). dwc2 (the USB-C port) is a module
+# (USB drive mode, below): its DT node stays disabled without dtoverlay=dwc2, which config.txt does not add (as in phase 1).
 CONFIG_PCIE_BRCMSTB=y
 CONFIG_USB_XHCI_HCD=y
 CONFIG_USB_XHCI_PCI=y
 CONFIG_RESET_RASPBERRYPI=y
-CONFIG_USB_DWC2=y
 # Touch, keys and mice.
 CONFIG_INPUT_EVDEV=y
 CONFIG_HID_GENERIC=y
@@ -209,6 +218,9 @@ CONFIG_CAN_DEV=m
 CONFIG_CAN_NETLINK=y
 CONFIG_CAN_MCP251X=m
 CONFIG_SPI_BCM2835=m
+# 0.19 (vehicle parts): the optional WS2812 ring's /dev/spidev0.0, a late module that only a ring that is on loads
+# (oneauto-power's parts); config.txt's commented dtparam=spi=on is what makes the node.
+CONFIG_SPI_SPIDEV=m
 
 # No tracers, no symbol table or in-kernel .config (research §2.2).
 # KPROBES and LATENCYTOP select KALLSYMS, and KGDB selects KPROBES; all three are debug options too (R70).
@@ -235,8 +247,34 @@ CONFIG_SPI_BCM2835=m
 # CONFIG_MD is not set
 # NVMe. (USB mass storage and SCSI came back in M6 as late modules: R142, above.)
 # CONFIG_BLK_DEV_NVME is not set
-# The Pi as a USB device (no dtoverlay=dwc2 peripheral mode), DWC3 (not on a Pi 4), USB network adapters.
-# CONFIG_USB_GADGET is not set
+# USB drive mode (docs/design/storage.md): the Pi as a USB mass-storage device on the USB-C port. The gadget core is
+# built in (it keeps the transceiver stub); the OTG controller (peripheral only: the port is never a host then), the
+# configfs framework and the mass-storage function are modules, loaded by oneauto-modules only when config.txt put the
+# port in device mode (dtoverlay=dwc2, the boot options), so a normal boot loads and probes none of it. None of bcm2711's
+# other configfs functions. DWC3 (not on a Pi 4) and USB network adapters stay off.
+CONFIG_USB_GADGET=y
+CONFIG_USB_DWC2=m
+CONFIG_USB_DWC2_PERIPHERAL=y
+CONFIG_USB_ROLE_SWITCH=y
+CONFIG_USB_CONFIGFS=m
+CONFIG_USB_CONFIGFS_MASS_STORAGE=y
+# CONFIG_USB_CONFIGFS_SERIAL is not set
+# CONFIG_USB_CONFIGFS_ACM is not set
+# CONFIG_USB_CONFIGFS_OBEX is not set
+# CONFIG_USB_CONFIGFS_NCM is not set
+# CONFIG_USB_CONFIGFS_ECM is not set
+# CONFIG_USB_CONFIGFS_ECM_SUBSET is not set
+# CONFIG_USB_CONFIGFS_RNDIS is not set
+# CONFIG_USB_CONFIGFS_EEM is not set
+# CONFIG_USB_CONFIGFS_F_LB_SS is not set
+# CONFIG_USB_CONFIGFS_F_FS is not set
+# CONFIG_USB_CONFIGFS_F_UAC1 is not set
+# CONFIG_USB_CONFIGFS_F_UAC2 is not set
+# CONFIG_USB_CONFIGFS_F_MIDI is not set
+# CONFIG_USB_CONFIGFS_F_MIDI2 is not set
+# CONFIG_USB_CONFIGFS_F_HID is not set
+# CONFIG_USB_CONFIGFS_F_UVC is not set
+# CONFIG_USB_CONFIGFS_F_PRINTER is not set
 # CONFIG_USB_DWC3 is not set
 # CONFIG_USB_USBNET is not set
 # CONFIG_USB_LAN78XX is not set

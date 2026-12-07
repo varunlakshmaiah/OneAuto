@@ -4,6 +4,7 @@
 //! Real data: `ONEAUTO_TEST_PBF=/path/bengaluru.osm.pbf tools/ci.sh -p oneauto-route --features build --test route -- --ignored --nocapture`
 //! (a BBBike extract of Bangalore from download.bbbike.org; ONEAUTO_TEST_BBOX="w,s,e,n" overrides the box).
 
+#![allow(clippy::type_complexity, clippy::needless_range_loop)] // test grids index by (row, column); a newer clippy than CI flags the old code
 use oneauto_navtypes::{Bbox, LatLon, Route, RouteError, Turn};
 use oneauto_route::build::{build_bytes, BuildOptions, Element, Member, MemberKind};
 use oneauto_route::{fnv64, Graph, FNV_START};
@@ -60,8 +61,11 @@ impl City {
 }
 
 /// A grid of n rows by m columns, one way per grid edge with tags from `props(a, b)`; returns the node ids and way ids.
-type Props<'a> = &'a mut dyn FnMut((usize, usize), (usize, usize)) -> Vec<(&'static str, &'static str)>;
-fn grid(c: &mut City, n: usize, m: usize, props: Props) -> (Vec<Vec<i64>>, HashMap<((usize, usize), (usize, usize)), i64>) {
+type Cell = (usize, usize);
+type Tags = Vec<(&'static str, &'static str)>;
+type Props<'a> = &'a mut dyn FnMut(Cell, Cell) -> Tags;
+type Ways = HashMap<(Cell, Cell), i64>;
+fn grid(c: &mut City, n: usize, m: usize, props: Props) -> (Vec<Vec<i64>>, Ways) {
     let ids: Vec<Vec<i64>> = (0..n).map(|i| (0..m).map(|j| c.node(LAT0 + i as f64 * D, LON0 + j as f64 * D)).collect()).collect();
     let mut ways = HashMap::new();
     for i in 0..n {
@@ -78,7 +82,7 @@ fn grid(c: &mut City, n: usize, m: usize, props: Props) -> (Vec<Vec<i64>>, HashM
     (ids, ways)
 }
 
-fn plain() -> impl FnMut((usize, usize), (usize, usize)) -> Vec<(&'static str, &'static str)> {
+fn plain() -> impl FnMut(Cell, Cell) -> Tags {
     |_, _| vec![("highway", "residential")]
 }
 
@@ -370,8 +374,8 @@ fn island_is_pruned_and_the_bridge_connects() {
     let (ids, _) = grid(&mut c, 5, 3, &mut plain());
     // a second bank joined by a bridge only
     let far: Vec<Vec<i64>> = (0..5).map(|i| (0..3).map(|j| c.node(LAT0 + i as f64 * D, LON0 + (6 + j) as f64 * D)).collect()).collect();
-    for i in 0..5 {
-        c.way(&far[i], &[("highway", "residential")]);
+    for f in &far {
+        c.way(f, &[("highway", "residential")]);
     }
     c.way(&[far[0][0], far[1][0], far[2][0], far[3][0], far[4][0]], &[("highway", "residential")]);
     c.way(&[ids[2][2], far[2][0]], &[("highway", "secondary"), ("bridge", "yes"), ("name", "River Bridge")]);
@@ -451,11 +455,50 @@ fn truncated_files_are_rejected() {
     assert!(Graph::from_bytes(f).is_ok());
 }
 
+/// Hostile route.oar: a valid file with bytes changed anywhere (half the rounds in the header and section tables), or
+/// with its sections filled with 0x00 or 0xFF, is refused or queried without a panic, a hang or a wild allocation.
+#[test]
+fn bit_flipped_files_never_panic() {
+    let f = small_file();
+    let mut s: u64 = 0xA076_1D64_78BD_642F;
+    let mut rnd = || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        s
+    };
+    let (mut opened, mut refused) = (0, 0);
+    for round in 0..3000 {
+        let mut c = f.clone();
+        let span = if round % 2 == 0 { (96 + 16 * 32).min(c.len()) } else { c.len() };
+        for _ in 0..1 + rnd() % 4 {
+            let at = (rnd() as usize) % span;
+            c[at] = if rnd() % 3 == 0 { 0xFF } else { rnd() as u8 };
+        }
+        match Graph::from_bytes(c) {
+            Ok(g) => {
+                opened += 1;
+                exercise(&g);
+            }
+            Err(_) => refused += 1,
+        }
+    }
+    println!("bit_flipped_files: {opened} opened (damage in unchecked data), {refused} refused");
+    assert!(refused > 100, "the checks refuse damage: {refused}");
+    for fill in [0x00u8, 0xFF] {
+        let mut c = f.clone();
+        c[96 + 16 * 32..].fill(fill);
+        if let Ok(g) = Graph::from_bytes(c) {
+            exercise(&g);
+        }
+    }
+}
+
 #[test]
 fn damaged_headers_and_tables_are_rejected() {
     let f = small_file();
     // absurd counts with a valid header checksum
-    for (at, v) in [(32usize, u32::MAX), (36, u32::MAX), (36, 1 << 29), (32, 1 << 30), (40, u32::MAX), (44, u32::MAX), (48, 0), (52, 1000), (52, 3), (8, 2)] {
+    for (at, v) in [(32usize, u32::MAX), (36, u32::MAX), (36, 1 << 29), (32, 1 << 30), (40, u32::MAX), (44, u32::MAX), (48, 0), (52, 1000), (52, 3), (8, 3), (8, 0)] {
         let mut b = f.clone();
         poke_u32(&mut b, at, v);
         rehash(&mut b);
@@ -556,12 +599,12 @@ fn performance_on_a_generated_city() {
     let mut c = City::new();
     let mut rng = Rng(99);
     let ids: Vec<Vec<i64>> = (0..n).map(|i| (0..n).map(|j| c.node(LAT0 + i as f64 * 0.0007, LON0 + j as f64 * 0.0007)).collect()).collect();
-    for i in 0..n {
+    for (i, row) in ids.iter().enumerate() {
         let t: &[(&str, &str)] = if i % 8 == 0 { &[("highway", "primary")] } else if rng.below(5) == 0 { &[("highway", "residential"), ("oneway", "yes")] } else { &[("highway", "residential")] };
-        c.way(&ids[i], t);
+        c.way(row, t);
     }
     for j in 0..n {
-        let col: Vec<i64> = (0..n).map(|i| ids[i][j]).collect();
+        let col: Vec<i64> = ids.iter().map(|row| row[j]).collect();
         let t: &[(&str, &str)] = if j % 8 == 0 { &[("highway", "primary")] } else if rng.below(5) == 0 { &[("highway", "tertiary"), ("oneway", "-1")] } else { &[("highway", "tertiary")] };
         c.way(&col, t);
     }
@@ -619,4 +662,30 @@ fn real_extract_bengaluru() {
         assert!(r.length_m > lmin && r.length_m < lmax, "{name}: {} m", r.length_m);
         assert!(r.time_s / 60.0 > tmin && r.time_s / 60.0 < tmax, "{name}: {} min", r.time_s / 60.0);
     }
+}
+
+// ---- speed limits (format version 2) ----
+
+#[test]
+fn posted_limits_reach_the_snap_and_the_route_and_version_1_still_opens() {
+    let mut c = City::new();
+    let mut props = |a: (usize, usize), _b: (usize, usize)| {
+        if a.1 < 3 { vec![("highway", "residential"), ("maxspeed", "40")] } else { vec![("highway", "residential"), ("maxspeed", "IN:urban")] }
+    };
+    grid(&mut c, 1, 6, &mut props);
+    let g = c.build();
+    assert_eq!(g.snap(at(0.0, 0.5), None).unwrap().limit_kmh, Some(40));
+    assert_eq!(g.snap(at(0.0, 4.5), None).unwrap().limit_kmh, None);
+    let r = g.route(at(0.0, 0.0), at(0.0, 5.0), &[]).unwrap();
+    assert_eq!(r.limits.first().map(|l| (l.at, l.kmh)), Some((0, Some(40))));
+    assert_eq!(r.limits.last().map(|l| l.kmh), Some(None));
+    assert_eq!(r.limits.len(), 2, "{:?}", r.limits);
+    assert_eq!(r.limit_at(1), Some(40));
+    assert_eq!(r.limit_at(r.points.len() - 1), None);
+    // a version 1 file (the limit byte was always 0 there) opens
+    let mut f = small_file();
+    poke_u32(&mut f, 8, 1);
+    rehash(&mut f);
+    let g1 = Graph::from_bytes(f).expect("v1");
+    assert_eq!(g1.snap(at(0.5, 0.5), None).unwrap().limit_kmh, None);
 }

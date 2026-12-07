@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Offline navigation: the route's stops in order, the last the destination, each with its Remove key (64 px or more),
+// and Add stop (up to five). Back returns to the route preview, which asks for the route again after a change.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId } from "types.slint";
+import { Btn, Panel } from "parts.slint";
+
+export component NavStopsPage inherits Rectangle {
+    in property <[string]> stops;
+    in property <bool> can-add;
+    in property <ButtonId> focused;
+    callback clicked(ButtonId);
+    property <length> g: Theme.gap;
+    property <length> h: Theme.tap;
+    property <length> back-w: max(root.h * 1.5, root.width * 15%);
+    Btn {
+        x: 0;
+        y: 0;
+        width: root.back-w;
+        height: root.h;
+        label: "Back";
+        icon: Icons.back;
+        focused: root.focused == ButtonId.back;
+        clicked => { root.clicked(ButtonId.back); }
+    }
+    Text {
+        x: root.back-w + root.g * 2;
+        y: 0;
+        width: root.width - self.x - root.h * 2.6 - root.g;
+        height: root.h;
+        text: "Stops (" + root.stops.length + " of 5)";
+        color: Theme.text;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-xl;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.can-add: Btn {
+        x: root.width - root.h * 2.6;
+        y: 0;
+        width: root.h * 2.6;
+        height: root.h;
+        label: "Add stop";
+        primary: true;
+        focused: root.focused == ButtonId.nav-add;
+        clicked => { root.clicked(ButtonId.nav-add); }
+    }
+    // One column of rows a touch target high; two (first half down the left) where five would not fit the page's height.
+    property <bool> two: (root.stops.length + 1) * (root.h + root.g) > root.height;
+    property <int> per: root.two ? Math.ceil(root.stops.length / 2) : root.stops.length;
+    property <length> cw: root.two ? (root.width - root.g) / 2 : root.width;
+    for name[i] in root.stops: Panel {
+        x: Math.floor(i / root.per) * (root.cw + root.g);
+        y: root.h + root.g + Math.mod(i, root.per) * (root.h + root.g);
+        width: root.cw;
+        height: root.h;
+        small: true;
+        Text {
+            x: root.g * 2;
+            width: 40px * Theme.u;
+            height: parent.height;
+            text: i + 1;
+            color: Theme.accent;
+            font-family: Theme.data-font;
+            font-weight: 700;
+            font-size: Theme.t-l;
+            vertical-alignment: center;
+        }
+        Text {
+            x: root.g * 2 + 44px * Theme.u;
+            width: parent.width - self.x - root.h * 2 - root.g * 2;
+            height: parent.height;
+            text: i == root.stops.length - 1 ? name + "  (destination)" : name;
+            color: Theme.text;
+            font-size: Theme.t-m;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Btn {
+            x: parent.width - root.h * 2 - root.g;
+            y: 0;
+            width: root.h * 2;
+            height: root.h;
+            label: "Remove";
+            property <ButtonId> id: i == 0 ? ButtonId.nav-rm0 : i == 1 ? ButtonId.nav-rm1 : i == 2 ? ButtonId.nav-rm2 : i == 3 ? ButtonId.nav-rm3 : ButtonId.nav-rm4;
+            focused: root.focused == self.id;
+            clicked => { root.clicked(self.id); }
+        }
+    }
+}

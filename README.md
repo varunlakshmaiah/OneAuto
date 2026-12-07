@@ -206,44 +206,49 @@ Planned work, roughly in order. Nothing here is built yet unless marked; contrib
 (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 **Next**
-- [ ] Download updates to the large media partition instead of the 128 MB data partition
-- [ ] ADS-B and AIS decoders in the image, so aircraft and ships appear on the map (the radio modes and map layers exist)
+- [ ] Dashcam and CSI camera: recording, retention and incident protection are software complete and simulated, untested on hardware; the Dashcam page (Apps), Settings rows, status-bar dot and incident strip are built and rendered in all five cores (docs/user/dashcam.md)
+- [ ] Download updates to the large media partition instead of the 128 MB data partition (decided against for now: a read-write window on exFAT is unsafe, see [update-staging](docs/dev/update-staging.md); today's 52 MB bundle fits; revisit with a larger data partition at the next layout change)
+- [ ] ADS-B and AIS decoders in the image, so aircraft and ships appear on the map (the radio modes and map layers exist) (0.19.0: DRM30, APRS, radiosondes and satellite passes are software complete and simulated; ADS-B and AIS are not)
 - [ ] Track Day: 0–100 km/h and quarter-mile timers, stored tracks and a results log (the lap timer exists)
 - [ ] Decode local AAC and opt-in mSBC calls in a restricted process, like Bluetooth music
-- [ ] UI polish: draggable sliders; Editorial and Mosaic navigation beside Android Auto
+- [x] UI polish: draggable sliders (0.19.0: the drive alert sliders now drag, the others already did; Loudness stays a stepper) and the next turn beside Android Auto in Editorial and Mosaic (already worked; renders added for all five cores)
 
 **Navigation and maps**
 - [x] Offline turn-by-turn navigation: place search, routing, spoken directions, rerouting (0.18.0: software-complete, tested on the simulator only, not yet on real roads)
+- [x] Several stops (up to five), speed-limit sign with an optional spoken alert, names on the map, and a Navigate key on Home (0.19.0: simulator and unit tests only)
+- [x] Vehicle parts: a Bluetooth OBD-II adapter (scan, pair, remember), BLE tyre sensors, a Climate page, a second knob, an LED ring and a fan (0.19.0: software complete, simulated; untested on hardware; BLE scanning is active, not passive)
+- [x] Routes across neighbouring map packs, and a pack check that does not hold up routing (0.19.0: packs built with `--margin` overlap and a route joins them; tested on synthetic grids only)
 - [x] Vector map tiles (0.18.0: drawn from vector PMTiles, day and night; not yet seen on a Pi)
+- [x] Kannada, Hindi, Tamil, Telugu (and Bengali) for what a driver sees and hears: shaped map labels and user data (place, track and Wi-Fi names) in those scripts, and spoken directions in Hindi, Kannada, Tamil and Telugu (0.19.0: software complete and rendered in tests, simulated; untested on hardware, prompts want a native speaker's review; the screen's own text stays English)
 
 **Radio**
-- [ ] DRM digital radio decoder (the mode tunes and measures today)
-- [ ] Hobby decoding: APRS, weather balloons, space-station passes, lightning
+- [~] DRM digital radio decoder (0.19.0: Dream's console build packaged and run as the radio's helper; builds and runs in a container, no DRM signal was available to test decoding; not on a Pi)
+- [~] Hobby decoding (0.19.0, software complete, simulated, untested on hardware): APRS and RS41 radiosonde decoders in the radio process, offline satellite passes (SGP4); the Hobby page (Radio > Tools > Hobby: APRS, sondes, passes with a sky plot, DRM), Settings rows and the APRS and sonde map layers are in; lightning is not done (see docs/user/radio-hobby.md)
 - [ ] Amateur transceiver support, for licensed operators
 
 **Car and controls**
-- [ ] Climate screen driven by CAN signals, for cars that expose them
-- [ ] Second knob, context-aware knob mapping and RGB rings
-- [ ] Pairing a Bluetooth OBD-II adapter (USB adapters work today)
+- [ ] Climate screen driven by CAN signals, for cars that expose them (0.19.0: software complete, simulated; untested on hardware)
+- [ ] Second knob, context-aware knob mapping and RGB rings (0.19.0: software complete, simulated; untested on hardware)
+- [ ] Pairing a Bluetooth OBD-II adapter (USB adapters work today) (0.19.0: software complete, simulated; untested on hardware)
 - [ ] A printable enclosure and mounting design
 
 **Media and calls**
-- [ ] Styled subtitles and more software video codecs
-- [ ] Call audio: echo cancellation, noise suppression, microphone auto-EQ
+- [ ] Styled subtitles (0.19.0: ASS/SSA basic subset, tested with hostile files and renders) and more software video codecs (VP9, MPEG-2 and MPEG-4 are already in; AV1 via dav1d not added: needs a new package and plugin that could not be verified without a build)
+- [ ] Call audio: echo cancellation and noise suppression are in (0.16, synthetic signals only); microphone auto-EQ is software complete in 0.19.0, simulated and untested on a real microphone (measurement, design, the `call_mic_eq` setting applied in calls, and Settings > Sound > Phone calls > Calibrate microphone), see [call audio](docs/user/call-audio.md)
 
 **Boot and platform**
-- [ ] Reach 6 s from power-on (now about 7.8 s): smaller kernel, then bootloader settings
+- [ ] Reach 6 s from power-on (now about 7.8 s): smaller kernel, then bootloader settings (plan in `docs/design/boot-6s.md`; opt-in fast kernel and fast-boot profile coded, not built or timed on a Pi; software alone reaches about 7.0 to 7.5 s)
 - [ ] Wake on ignition
-- [ ] A desktop UI simulator for trying screens without a Pi
+- [ ] A desktop UI simulator for trying screens without a Pi (partial in 0.19.0: `tools/sim.sh` renders every screen to PNGs in Docker, see [simulator](docs/user/simulator.md); no live window)
 
 **Using more of the Raspberry Pi 4** ([full table and plan](docs/dev/pi4-capabilities.md))
 - [ ] Monitor brightness and power over HDMI DDC/CI and CEC, so night mode dims HDMI screens
-- [ ] Bluetooth LE tyre sensors and BLE OBD-II adapters
-- [ ] Dashcam on the hardware H.264 encoder, with incident saves from the motion sensor
-- [ ] CSI camera (libcamera) for reverse and dash views
-- [ ] GPU-rendered UI and GPU vector maps (V3D), after measuring the boot-time cost
-- [ ] Core isolation for video and audio pacing; temperature-driven fan; power button
-- [ ] USB SSD boot; USB mass-storage mode for copying maps and music from a laptop
+- [ ] Bluetooth LE tyre sensors and BLE OBD-II adapters (0.19.0: software complete, simulated; untested on hardware)
+- [ ] Dashcam on the hardware H.264 encoder, with incident saves from the motion sensor (0.19.0: software complete, simulated; untested on hardware)
+- [ ] CSI camera (libcamera) for reverse and dash views (0.19.0: software complete, simulated; untested on hardware)
+- [ ] GPU-rendered UI and GPU vector maps (V3D), after measuring the boot-time cost (`[perf] renderer` setting and an opt-in Mesa image option exist; the renderer itself needs a Pi, see `docs/design/boot-6s.md`)
+- [ ] Core isolation for video and audio pacing; temperature-driven fan; power button (0.19.0: software complete, simulated; untested on hardware)
+- [ ] USB SSD boot; USB mass-storage mode for copying maps and music from a laptop (software complete, simulated with fakes; untested on hardware), hardware boot options page, I2S board output, second HDMI screen (software complete, headless renders; untested on hardware); main-screen rotation not offered
 - [ ] Second screen on HDMI 1; I2S DAC or amplifier HATs; DSI touchscreens
 
 **Hardware verification:** many features are built and tested only in software and simulators (radio and tyre

@@ -6,12 +6,14 @@
 # CYW43455's firmware (brcmfmac_sdio-firmware-rpi) and wireless-regdb; BlueZ's libglib2 and dbus's expat were already
 # here.
 # M6 (R146): exfatprogs, for mkfs.exfat only (oneauto-storage formats the card's p4 with it).
+# Cameras review (M16): dosfstools, for fsck.fat only (oneauto-storage checks the dashcam's FAT drive before mounting it read-write).
 # M6 (R140, R162, Task 9): the audio formats: gst1-plugins-ugly (ASF), gst1-libav on an LGPL decoder-only ffmpeg, and
 # libogg and libvorbis for Ogg Vorbis.
 # M6 (R153): gst1-v4l2codecs, the HEVC block's v4l2slh265dec.
 # Within these, post-build.sh keeps only the pipeline's GStreamer plugins and the libraries something still links (no
 # libstdc++), DejaVu Sans and Sans Bold, and none of glib's, pcre2's or alsa-lib's tools (spec 7.10).
 # 0.18.0 (docs/design/offline-maps.md): espeak-ng, the speech engine oneauto-speechd loads (library and five languages only).
+# 0.19.0 (docs/design/radio-hobby.md): dream, the DRM decoder, with the faad2 DRM library it loads and fftw-double.
 # N-1 (docs/design/network-design.md): wpa_supplicant (WPA2, its internal crypto: no OpenSSL), and ca-certificates for HTTPS.
 ais-catcher
 alsa-lib
@@ -21,14 +23,20 @@ busybox
 ca-certificates
 dbus
 dejavu
+dosfstools
+dream
 espeak-ng
 exfatprogs
 expat
+faad2
 ffmpeg
+fftw-double
 fontconfig
 freetype
 gcc-final
 glibc
+gmp
+gnutls
 gst1-libav
 gst1-plugins-bad
 gst1-plugins-base
@@ -39,6 +47,7 @@ gstreamer1
 hostapd
 initscripts
 iw
+libcamera
 libffi
 libglib2
 libmnl
@@ -46,11 +55,15 @@ libnftnl
 libnl
 libogg
 librtlsdr
+libtasn1
+libunistring
 libusb
 libvorbis
+libyaml
 libzlib
 linux
 linux-headers
+nettle
 nftables
 pcre2
 readsb
@@ -63,6 +76,7 @@ skeleton-init-sysv
 toolchain
 toolchain-buildroot
 urandom-scripts
+vo-aacenc
 wireless-regdb
 wpa_supplicant
 zlib

@@ -15,12 +15,26 @@
 # interface already up with the same settings is left alone; anything else on a line is refused. Only additions: an
 # interface removed stays up until the next start. Root's word for the CAN process: /run/oneauto-canbus (root's 0644,
 # in root's /run), which it reads to know the one interface it may open for sending.
-# The DBC files the maintainer put on the data partition (dbc/*.dbc and dbc/*.map, names of letters, digits, '.', '_'
+# The DBC files the maintainer put on the data partition (dbc/*.dbc, dbc/*.map and the Climate page's dbc/*.profile, names of letters, digits, '.', '_'
 # and '-', 1 MiB each at most, 16 files) are copied, read as oneauto, into root's own /run/oneauto-candbc (root:can
 # 0750, each file root:can 0640), which the process reads. H1 (security review 0.12.0): root never writes, chowns or
 # chmods anything below /run/oneauto-can, the can user's directory: past its creation root only names it.
 kmsg=/dev/kmsg run=/run dev=/dev data=/var/lib/oneauto media=/run/media/internal sys=/sys share=/usr/share/oneauto
 log() { echo "oneauto-canup: $*" >>"$kmsg"; }
+# bootp N: the boot disk's partition N, found from the data partition's mount (p5): /dev/mmcblk0pN on the SD card, /dev/sdXN on a
+# USB SSD the unit boots from (docs/design/storage.md; never another USB drive's). Without that mount (the tests', an early
+# boot), the card's: mmcblk[0-9]pN.
+bootp() {
+  while read -r s at _; do
+    [ "$at" = /var/lib/oneauto ] || continue
+    case $s in
+      # The data partition names the boot disk: its pN or nothing, never another disk's.
+      "$dev"/mmcblk[0-9]p5 | "$dev"/sd[a-z]5 | "$dev"/sd[a-z][a-z]5) if [ -e "${s%5}$1" ]; then echo "${s%5}$1"; return 0; fi; return 1 ;;
+    esac
+  done <"${mounts:-/proc/mounts}" 2>/dev/null
+  for s in "$dev"/mmcblk[0-9]p"$1"; do [ -e "$s" ] && { echo "$s"; return 0; }; done
+  return 1
+}
 
 # 0.12: the CAN HAT's two MCP2515 (oneauto-can-hat.dtbo), applied once a boot through configfs, as oneauto-power applies
 # UART5's; its drivers (spi-bcm2835, mcp251x) were loaded at ui-up. Without the HAT the probes fail and nothing appears.
@@ -44,8 +58,7 @@ o=$run/oneauto-can
 # links or FIFOs), then unmounted. p1 busy (a support copy, say): no word yet, tried again at the next request.
 mark=$run/oneauto-canbus
 if [ ! -f "$mark" ]; then
-  p1=''
-  for d in "$dev"/mmcblk[0-9]p1; do [ -e "$d" ] && { p1=$d; break; }; done
+  p1=$(bootp 1) || p1=''
   w='' ok=''
   if [ -z "$p1" ]; then
     ok=1
@@ -110,7 +123,7 @@ if [ -L "$dbc" ] || { [ -e "$dbc" ] && [ ! -d "$dbc" ]; }; then
 else
   { [ -d "$dbc" ] || mkdir -m 0750 "$dbc"; } && chown root:can "$dbc" && chmod 0750 "$dbc"
   k=0
-  for src in "$data"/dbc/*.dbc "$data"/dbc/*.map; do
+  for src in "$data"/dbc/*.dbc "$data"/dbc/*.map "$data"/dbc/*.profile; do
     if [ ! -f "$src" ] || [ -L "$src" ]; then continue; fi
     b=${src##*/}
     case $b in *[!A-Za-z0-9._-]* | .*) log "refused: DBC file name $b"; continue ;; esac

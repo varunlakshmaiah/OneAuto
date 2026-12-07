@@ -26,6 +26,8 @@ pub struct Engine {
     /// The car's signals bound to channels, and when each channel was last sent.
     pub decoder: Decoder,
     sent: HashMap<Chan, Instant>,
+    /// The last decoded value of each channel and when (not rate-limited): what a Climate command fills the rest of its message from.
+    seen: HashMap<Chan, (f64, Instant)>,
     /// vehnet 3: the sniffer, on one interface while OneAuto's sniffer view is open.
     pub sniffer: Sniffer,
     /// vehnet 4: the sensor bus on each interface that is one; and what was last said about it.
@@ -38,6 +40,9 @@ pub struct Engine {
     box_state: BTreeMap<Chan, f64>,
 }
 
+/// A climate value older than this is not the unit's state any more (a command is refused rather than written from it).
+pub const SEEN_FOR: Duration = Duration::from_secs(30);
+
 /// The sniffer's rows a second at most.
 pub const SNIFF_ROWS: usize = 300;
 
@@ -49,7 +54,7 @@ impl Default for Engine {
 
 impl Engine {
     pub fn new() -> Engine {
-        Engine { ifaces: Vec::new(), last: None, decoder: Decoder::default(), sent: HashMap::new(), sniffer: Sniffer::default(), buses: BTreeMap::new(), said: String::new(), canbox: None, box_frames: 0, box_state: BTreeMap::new() }
+        Engine { ifaces: Vec::new(), last: None, decoder: Decoder::default(), sent: HashMap::new(), seen: HashMap::new(), sniffer: Sniffer::default(), buses: BTreeMap::new(), said: String::new(), canbox: None, box_frames: 0, box_state: BTreeMap::new() }
     }
 
     /// The interfaces to run now (the simulator's two among them when it is on); one that stays keeps its counters.
@@ -154,8 +159,14 @@ impl Engine {
         Line::Status { what: "bus".into(), state: state.into(), text }
     }
 
+    /// The channel's last decoded value if it is at most `SEEN_FOR` old.
+    pub fn seen(&self, chan: Chan, now: Instant) -> Option<f64> {
+        self.seen.get(&chan).filter(|(_, t)| now.saturating_duration_since(*t) <= SEEN_FOR).map(|x| x.0)
+    }
+
     /// A decoded value, rate-limited by channel.
     fn value(&mut self, src: Src, chan: Chan, v: f64, now: Instant, out: &mut Vec<Line>) {
+        self.seen.insert(chan, (v, now));
         if self.sent.get(&chan).is_none_or(|t| now.saturating_duration_since(*t) >= VALUE_EVERY) {
             self.sent.insert(chan, now);
             out.push(Line::Value { src, chan, v });

@@ -10,7 +10,9 @@
 //! ```
 //! Every call returns a [`Pending`]. `try_get()` is non-blocking; `wait(timeout)` blocks; dropping a Pending cancels
 //! the request if the helper has not started it. Requests run one at a time, in order, on one worker thread that is
-//! started by the first call (tier 3: no thread, no helper process, no file read before it).
+//! started by the first call (tier 3: no thread, no helper process, no file read before it). A `check` has a worker of
+//! its own (a second connection): the helper answers route, search and snap between the megabytes a check hashes, so a
+//! long check does not hold them up.
 //!
 //! | call | answer type | notes |
 //! |---|---|---|
@@ -138,9 +140,34 @@ impl<T> Drop for Pending<T> {
 
 type Make = Box<dyn FnOnce() -> Box<dyn Backend> + Send>;
 
-pub struct Nav {
+/// One worker thread, started by its first request.
+struct Lane {
     make: Mutex<Option<Make>>,
     tx: OnceLock<Sender<Job>>,
+}
+
+impl Lane {
+    fn new(make: Make) -> Lane {
+        Lane { make: Mutex::new(Some(make)), tx: OnceLock::new() }
+    }
+
+    fn sender(&self) -> &Sender<Job> {
+        self.tx.get_or_init(|| {
+            let (tx, rx) = channel::<Job>();
+            let make = self.make.lock().ok().and_then(|mut m| m.take());
+            if let Some(make) = make {
+                let _ = std::thread::Builder::new().name("nav".into()).spawn(move || work(make(), rx));
+            }
+            tx
+        })
+    }
+}
+
+pub struct Nav {
+    main: Lane,
+    /// Checks run on their own worker (own connection to the helper), so a long one never holds up a route or a search:
+    /// the helper answers those between the megabytes it hashes.
+    check: Option<Lane>,
 }
 
 impl Nav {
@@ -156,7 +183,16 @@ impl Nav {
 
     /// As `real_at`, with the time a started helper has to bind its socket.
     pub fn real_with(socket: PathBuf, ask_root: Box<dyn Fn() + Send>, start: Duration) -> Nav {
-        Nav::with(Box::new(move || Box::new(Helper { socket, ask_root, start, strikes: 0, gave_up: None })))
+        let ask_root = Arc::new(Mutex::new(ask_root));
+        let helper = |socket: PathBuf, ask: Arc<Mutex<Box<dyn Fn() + Send>>>| -> Make {
+            let ask_root: Box<dyn Fn() + Send> = Box::new(move || {
+                if let Ok(f) = ask.lock() {
+                    f();
+                }
+            });
+            Box::new(move || Box::new(Helper { socket, ask_root, start, strikes: 0, gave_up: None }))
+        };
+        Nav { check: Some(Lane::new(helper(socket.clone(), ask_root.clone()))), main: Lane::new(helper(socket, ask_root)) }
     }
 
     /// A simulated city around Bengaluru (tests, the demo drive).
@@ -170,21 +206,18 @@ impl Nav {
 
     /// Any backend, made on the worker thread at the first call.
     pub fn with(make: Make) -> Nav {
-        Nav { make: Mutex::new(Some(make)), tx: OnceLock::new() }
+        Nav { main: Lane::new(make), check: None }
     }
 
     fn ask<T>(&self, q: Request, conv: fn(Reply) -> Option<T>) -> Pending<T> {
         if let Err(e) = q.encode() {
             return Pending::failed(NavError::new(ErrKind::Refused, format!("not sent: {e}")));
         }
-        let tx = self.tx.get_or_init(|| {
-            let (tx, rx) = channel::<Job>();
-            let make = self.make.lock().ok().and_then(|mut m| m.take());
-            if let Some(make) = make {
-                let _ = std::thread::Builder::new().name("nav".into()).spawn(move || work(make(), rx));
-            }
-            tx
-        });
+        let lane = match (&q, &self.check) {
+            (Request::Check { .. }, Some(l)) => l,
+            _ => &self.main,
+        };
+        let tx = lane.sender();
         let (rtx, rx) = channel();
         let gone = Arc::new(AtomicBool::new(false));
         if tx.send(Job { q, tx: rtx, gone: gone.clone() }).is_err() {
@@ -324,9 +357,9 @@ mod tests {
         let n = Arc::new(AtomicU32::new(0));
         let n2 = n.clone();
         let nav = Nav::with(Box::new(move || Box::new(Count(n2))));
-        assert!(nav.tx.get().is_none(), "no thread yet");
+        assert!(nav.main.tx.get().is_none(), "no thread yet");
         assert_eq!(nav.packs().wait(Duration::from_secs(2)).unwrap(), vec![]);
-        assert!(nav.tx.get().is_some());
+        assert!(nav.main.tx.get().is_some());
         assert_eq!(nav.search("a", None, 3).wait(Duration::from_secs(2)).unwrap_err().kind, ErrKind::NoSearchFiles);
         let mut c = nav.check("p");
         let mut got = None;

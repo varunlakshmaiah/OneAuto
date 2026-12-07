@@ -10,10 +10,11 @@ import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { ButtonId } from "types.slint";
 import { Panel, Btn } from "parts.slint";
-import { GuideBanner, RouteCard } from "guide.slint";
+import { GuideBanner, RouteCard, LimitSign } from "guide.slint";
+import { Live } from "live.slint";
 
 // A mark on the map, in the page's pixels: its kind (0 a saved place, 1 home, 2 an aircraft, 3 a vessel, 4 a mesh
-// node), its label, its glyph in a 28×28 box (turned to its heading), stale (faded), picked (ringed).
+// node, 7 an APRS station, 8 a radiosonde), its label, its glyph in a 28×28 box (turned to its heading), stale (faded), picked (ringed).
 export struct MapMark { x: length, y: length, kind: int, label: string, glyph: string, faded: bool, selected: bool }
 
 export global MapData {
@@ -43,8 +44,10 @@ export global MapData {
     // The saved places and the layers' targets; this drive's track as path commands in the page's pixels ("": none).
     in property <[MapMark]> marks;
     in property <string> track;
-    // The layer keys lit: aircraft, vessels, mesh nodes, the track.
-    in property <[bool]> layers: [true, true, true, true];
+    // The radiosondes' trails as path commands in the page's pixels ("": none).
+    in property <string> trails;
+    // The layer keys lit: aircraft, vessels, mesh nodes, APRS stations, radiosondes, the track.
+    in property <[bool]> layers: [true, true, true, true, true, true];
     // The detail panel of what a tap picked: its title, its lines, and whether it is a saved place (Set as home and
     // Delete).
     in property <bool> sel;
@@ -61,6 +64,8 @@ export global MapData {
     in property <string> nav-problem;
     in property <bool> nav-link;
     in property <bool> nav-can-start;
+    in property <bool> nav-can-add;
+    in property <bool> nav-has-stops;
     // The page's size, and a finger's press, moves and lift on the map, in the page's pixels.
     callback resized(length, length);
     callback pressed(length, length);
@@ -126,6 +131,18 @@ export component MapPage inherits Rectangle {
         stroke: Theme.accent.transparentize(25%);
         stroke-width: 4px * Theme.u;
     }
+    if MapData.trails != "": Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.width / 1px;
+        viewbox-height: root.height / 1px;
+        clip: true;
+        commands: MapData.trails;
+        stroke: #FF7AA8.transparentize(20%);
+        stroke-width: 2px * Theme.u;
+    }
     // The route: the accent over a dark casing.
     if MapData.route != "": Path {
         x: 0;
@@ -161,7 +178,7 @@ export component MapPage inherits Rectangle {
         width: 28px * Theme.u;
         height: 28px * Theme.u;
         opacity: m.faded ? 0.45 : 1;
-        property <color> tint: m.kind == 2 ? #7CC4FF : m.kind == 3 ? #2BD6C4 : m.kind == 4 ? #C58CFF : m.kind == 1 || m.kind == 5 ? Theme.ok : Theme.accent;
+        property <color> tint: m.kind == 2 ? #7CC4FF : m.kind == 3 ? #2BD6C4 : m.kind == 4 ? #C58CFF : m.kind == 7 ? #FFB347 : m.kind == 8 ? #FF7AA8 : m.kind == 1 || m.kind == 5 ? Theme.ok : Theme.accent;
         if m.selected: Rectangle {
             x: -4px * Theme.u;
             y: -4px * Theme.u;
@@ -260,17 +277,17 @@ export component MapPage inherits Rectangle {
         }
     }
     // Top right: the layers, each on or off.
-    property <length> chip-w: root.t * 1.45;
+    property <length> chip-w: root.t * 1.1;
     // (Not while a route is made or followed: the page is for the route then.)
-    for name[i] in ["Aircraft", "Vessels", "Mesh", "Track"]: Btn {
+    for name[i] in ["Aircraft", "Vessels", "Mesh", "APRS", "Sondes", "Track"]: Btn {
         visible: !root.navigating;
-        x: root.width - (root.chip-w + root.g) * (4 - i);
+        x: root.width - (root.chip-w + root.g) * (6 - i);
         y: root.g + root.btop;
         width: root.chip-w;
         height: root.t;
         label: name;
         on: MapData.layers[i];
-        property <ButtonId> id: i == 0 ? ButtonId.map-aircraft : i == 1 ? ButtonId.map-vessels : i == 2 ? ButtonId.map-mesh : ButtonId.map-track;
+        property <ButtonId> id: i == 0 ? ButtonId.map-aircraft : i == 1 ? ButtonId.map-vessels : i == 2 ? ButtonId.map-mesh : i == 3 ? ButtonId.map-aprs : i == 4 ? ButtonId.map-sondes : ButtonId.map-track;
         focused: root.focused == self.id;
         clicked => {
             root.clicked(self.id);
@@ -539,6 +556,22 @@ export component MapPage inherits Rectangle {
             root.clicked(b);
         }
     }
+    // The posted limit (bottom left) and Skip stop (bottom right) while guiding.
+    if MapData.nav-mode == 3 && Live.nav-limit != "": LimitSign {
+        x: root.g;
+        y: root.height - root.g - self.height;
+        limit: Live.nav-limit;
+        over: Live.nav-speeding;
+    }
+    if MapData.nav-mode == 3 && Live.nav-can-skip: Btn {
+        x: root.width - root.g - root.t * 2.6;
+        y: root.strip-y;
+        width: root.t * 2.6;
+        height: root.t;
+        label: "Skip stop";
+        focused: root.focused == ButtonId.nav-skip;
+        clicked => { root.clicked(ButtonId.nav-skip); }
+    }
     // The route being found, the preview, the arrival: the card at the foot.
     rcard := RouteCard {
         x: root.g;
@@ -551,6 +584,8 @@ export component MapPage inherits Rectangle {
         problem: MapData.nav-problem;
         link: MapData.nav-link;
         can-start: MapData.nav-can-start;
+        can-add: MapData.nav-can-add;
+        has-stops: MapData.nav-has-stops;
         focus-id: root.focused;
         clicked(b) => {
             root.clicked(b);

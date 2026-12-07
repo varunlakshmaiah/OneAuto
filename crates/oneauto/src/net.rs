@@ -340,7 +340,7 @@ mod tests {
     fn asks_root_then_delivers_in_order_and_off_ends_it() {
         let d = dir("deliver");
         // Root's FIFO, held open for reading as oneauto-power holds it.
-        rustix::fs::mknodat(rustix::fs::CWD, &d.join("request"), rustix::fs::FileType::Fifo, rustix::fs::Mode::from_raw_mode(0o600), 0).unwrap();
+        rustix::fs::mknodat(rustix::fs::CWD, d.join("request"), rustix::fs::FileType::Fifo, rustix::fs::Mode::from_raw_mode(0o600), 0).unwrap();
         let mut fifo = std::fs::OpenOptions::new().read(true).custom_flags_nonblock().open(d.join("request")).unwrap();
         let net = Net::new(cfg(&d));
         net.session(true);

@@ -373,6 +373,8 @@ pub struct Drive {
     axis: usize,
     motion: Option<(Vec<f64>, imu::Motion)>,
     last_imu: Option<(Instant, [f64; 6])>,
+    /// The raw accelerometer samples (m/s²) since the dashcam last took them, bounded.
+    accel: Vec<(Instant, [f64; 3])>,
     last_pos: Option<Instant>,
     last_tick: Option<Instant>,
     /// A finished IMU calibration, for the settings.
@@ -434,6 +436,7 @@ impl Drive {
             axis: 0,
             motion: None,
             last_imu: None,
+            accel: Vec::new(),
             last_pos: None,
             last_tick: None,
             mount_done: None,
@@ -600,6 +603,9 @@ impl Drive {
         let dt = self.last_imu.map_or(0.02, |(t, _)| now.saturating_duration_since(t).as_secs_f64().clamp(0.001, 0.2));
         self.last_imu = Some((now, x));
         let a = [x[0], x[1], x[2]];
+        if self.accel.len() < 1024 {
+            self.accel.push((now, a)); // with its own time: the dashcam's detector must not assume a rate
+        }
         self.cal = match std::mem::replace(&mut self.cal, Cal::Idle) {
             Cal::Level { since, mut sum, n } => {
                 (0..3).for_each(|i| sum[i] += a[i]);
@@ -646,6 +652,11 @@ impl Drive {
                 self.store.publish(ch, v, now, Src::Imu);
             }
         }
+    }
+
+    /// The raw accelerometer samples, each with the time it arrived, since the last call (the dashcam's incident trigger).
+    pub fn take_accel(&mut self) -> Vec<(Instant, [f64; 3])> {
+        std::mem::take(&mut self.accel)
     }
 
     pub fn cmd(&mut self, c: DriveCmd, now: Instant, s: &DriveSettings) {

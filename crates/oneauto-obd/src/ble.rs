@@ -34,7 +34,11 @@ pub fn pick(have: &[(u16, u16)]) -> Option<(u16, u16, u16)> {
 
 /// A connected adapter's characteristic pair.
 pub trait Gatt: Send {
-    /// One write (at most [`CHUNK`] bytes) to the write characteristic.
+    /// The most bytes of one write: 20 (the default ATT payload), or what a negotiated MTU allows.
+    fn chunk(&self) -> usize {
+        CHUNK
+    }
+    /// One write (at most `chunk()` bytes) to the write characteristic.
     fn write(&mut self, chunk: &[u8]) -> io::Result<()>;
     /// The next notification, waiting up to `timeout`; `None` if none came. A lost connection is an error.
     fn notify(&mut self, timeout: Duration) -> io::Result<Option<Vec<u8>>>;
@@ -53,7 +57,7 @@ impl<G: Gatt> BleLink<G> {
 
 impl<G: Gatt> Link for BleLink<G> {
     fn send(&mut self, bytes: &[u8]) -> io::Result<()> {
-        bytes.chunks(CHUNK).try_for_each(|c| self.gatt.write(c))
+        bytes.chunks(self.gatt.chunk().max(1)).try_for_each(|c| self.gatt.write(c))
     }
 
     fn recv(&mut self, buf: &mut [u8], timeout: Duration) -> io::Result<usize> {

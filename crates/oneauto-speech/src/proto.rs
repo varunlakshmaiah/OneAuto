@@ -8,10 +8,10 @@ use std::io::{self, Read, Write};
 
 pub const SOCKET: &str = "/run/oneauto-speech/sock";
 /// The longest text, in bytes: one spoken prompt ("In 500 metres, turn left onto ...").
-pub const MAX_TEXT: usize = 200;
+pub const MAX_TEXT: usize = 400;
 /// The longest language tag.
 pub const MAX_LANG: usize = 8;
-/// The most PCM a reply holds: 2 MiB is 47 s at 22 050 Hz, far past 200 bytes of text at any speaking rate.
+/// The most PCM a reply holds: 2 MiB is 47 s at 22 050 Hz, far past MAX_TEXT bytes of text at any speaking rate.
 pub const MAX_PCM: usize = 2 << 20;
 /// The languages the image carries data for (espeak-ng voice names: `en` is British English, the nearest to India's), and
 /// the only ones the helper loads.

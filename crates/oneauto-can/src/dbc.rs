@@ -16,6 +16,15 @@ use crate::frame::Frame;
 
 /// The bounds: a file, a line, the messages in a file, the signals in a message.
 pub const MAX_FILE: usize = 1 << 20;
+
+/// `text` cut to at most `max` bytes, at a character boundary (a multibyte character straddling the cut must not drop the whole file).
+pub fn cut(text: &str, max: usize) -> &str {
+    let mut n = text.len().min(max);
+    while !text.is_char_boundary(n) {
+        n -= 1;
+    }
+    &text[..n]
+}
 pub const MAX_LINE: usize = 512;
 pub const MAX_MESSAGES: usize = 1024;
 pub const MAX_SIGNALS: usize = 128;
@@ -105,7 +114,7 @@ pub fn parse(text: &str) -> (Vec<Message>, usize) {
     let mut out: Vec<Message> = Vec::new();
     let mut skipped = 0;
     let mut in_msg = false;
-    for l in text.get(..text.len().min(MAX_FILE)).unwrap_or("").lines() {
+    for l in cut(text, MAX_FILE).lines() {
         let l = l.trim();
         if l.len() > MAX_LINE {
             skipped += 1;
@@ -164,6 +173,45 @@ pub fn raw(s: &Signal, data: &[u8]) -> Option<u64> {
     Some(v)
 }
 
+/// Writes `v` (in the signal's unit) into `data`: the inverse of [`value`]. `false` if it does not fit the frame or the
+/// signal's range of raw values (nothing is written then).
+pub fn put(s: &Signal, data: &mut [u8], v: f64) -> bool {
+    if !v.is_finite() || s.scale == 0.0 || s.len == 0 || s.len > 64 {
+        return false;
+    }
+    let r = ((v - s.offset) / s.scale).round();
+    let bits = if s.signed {
+        let half = 2f64.powi(i32::from(s.len) - 1);
+        if !(-half..half).contains(&r) {
+            return false;
+        }
+        (r as i64 as u64) & (u64::MAX >> (64 - s.len))
+    } else {
+        if !(0.0..2f64.powi(i32::from(s.len))).contains(&r) {
+            return false;
+        }
+        r as u64
+    };
+    // The same bit walk as `raw`, collected first so a frame too short changes nothing.
+    let mut at = Vec::with_capacity(usize::from(s.len));
+    let mut pos = s.start;
+    for i in 0..s.len {
+        let p = if s.little { s.start.checked_add(i) } else { Some(pos) };
+        let Some(p) = p.filter(|p| usize::from(p / 8) < data.len()) else { return false };
+        at.push(p);
+        if !s.little && i + 1 < s.len {
+            pos = if pos.is_multiple_of(8) { match pos.checked_add(15) { Some(x) => x, None => return false } } else { pos - 1 };
+        }
+    }
+    for (i, p) in at.iter().enumerate() {
+        // Little: bit i of the value goes to start+i; Motorola: the first position is the most significant bit.
+        let bit = if s.little { bits >> i & 1 } else { bits >> (usize::from(s.len) - 1 - i) & 1 };
+        let (byte, mask) = (usize::from(p / 8), 1u8 << (p % 8));
+        if bit == 1 { data[byte] |= mask } else { data[byte] &= !mask }
+    }
+    true
+}
+
 /// The signal's value in its unit: sign-extended if signed, then scaled and offset.
 pub fn value(s: &Signal, data: &[u8]) -> Option<f64> {
     let r = raw(s, data)?;
@@ -174,7 +222,7 @@ pub fn value(s: &Signal, data: &[u8]) -> Option<f64> {
 /// The mapping file's bindings: `<Message>.<Signal> <channel> [<factor>]`.
 pub fn parse_map(text: &str) -> (Vec<(String, String, Chan, f64)>, usize) {
     let (mut out, mut skipped) = (Vec::new(), 0);
-    for l in text.get(..text.len().min(MAX_FILE)).unwrap_or("").lines().take(4096) {
+    for l in cut(text, MAX_FILE).lines().take(4096) {
         let l = l.split('#').next().unwrap_or("").trim();
         if l.is_empty() {
             continue;
@@ -273,6 +321,7 @@ pub fn iface_of(file: &str) -> Option<String> {
 
 /// The invented test car's database and mapping (the simulator's).
 pub const SIM_DBC: &str = include_str!("../fixtures/sim.dbc");
+pub const CLIMATE_DBC: &str = include_str!("../fixtures/climate.dbc");
 pub const SIM_MAP: &str = include_str!("../fixtures/sim.map");
 
 #[cfg(test)]

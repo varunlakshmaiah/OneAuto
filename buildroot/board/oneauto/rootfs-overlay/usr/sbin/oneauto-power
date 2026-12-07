@@ -12,13 +12,27 @@
 # file adds (the Devices page: a clock module's driver, the GNSS UART, the GPIO pins), "a" and "m" the amplifier's
 # remote-on output on and off (f-install: sequenced with OneAuto's audio device), "b" OneAuto's newest support bundle
 # onto the boot partition (f-install), "y" the map reader (g-mapproc) if none runs, "x" OneAuto's newest GPX track onto the
-# first USB drive (g-mapproc), anything else is ignored: oneauto
+# first USB drive (g-mapproc), "j" and "J" the dashcam drive's pairing and its removal, "z" USB drive mode (p4 shown to a computer on the USB-C port) and "l" its end, anything else is ignored: oneauto
 # can ask, never say how or for what else. init's shutdown lines then stop OneAuto, release the keep-power output
 # after a power-off ("release", below) and unmount the data partition.
 # The dev image's ntpd runs this again with its event (step, stratum, periodic or unsync) as the only argument.
 kmsg=/dev/kmsg run=/run dev=/dev sys=/sys etc=/etc proc=/proc data=/var/lib/oneauto share=/usr/share/oneauto wait=0.5
 state=$run/oneauto-clock
 log() { echo "oneauto-power: $*" >>"$kmsg"; }
+# bootp N: the boot disk's partition N, found from the data partition's mount (p5): /dev/mmcblk0pN on the SD card, /dev/sdXN on a
+# USB SSD the unit boots from (docs/design/storage.md; never another USB drive's). Without that mount (the tests', an early
+# boot), the card's: mmcblk[0-9]pN.
+bootp() {
+  while read -r s at _; do
+    [ "$at" = /var/lib/oneauto ] || continue
+    case $s in
+      # The data partition names the boot disk: its pN or nothing, never another disk's.
+      "$dev"/mmcblk[0-9]p5 | "$dev"/sd[a-z]5 | "$dev"/sd[a-z][a-z]5) if [ -e "${s%5}$1" ]; then echo "${s%5}$1"; return 0; fi; return 1 ;;
+    esac
+  done <"${mounts:-/proc/mounts}" 2>/dev/null
+  for s in "$dev"/mmcblk[0-9]p"$1"; do [ -e "$s" ] && { echo "$s"; return 0; }; done
+  return 1
+}
 # clock_from WORD: what set the clock (rtc, network, gnss, rds, saved or none), for OneAuto: root's file in root's /run,
 # whole. M4 (security review 0.12.0): every word but rds also moves the base, the last trusted time (below).
 clock_from() {
@@ -135,15 +149,83 @@ gpio_in() {
 }
 # ROLE PIN LEVEL: an output driven high or low now (sysfs's "high" and "low" set it with the direction), low by
 # "release" after a power-off.
+# Returns non-zero when it refuses (the caller must not hand the pin's value file to anyone then).
 gpio_out() {
-  free_pin "$2" || return 0
-  case " $ign $rev $lights " in *" $2 "*) log "devices: GPIO $2 is an input; $1 refused"; return 0 ;; esac
+  free_pin "$2" || return 1
+  case " $ign $rev $lights " in *" $2 "*) log "devices: GPIO $2 is an input; $1 refused"; return 1 ;; esac
   # L4 (security review 0.12.0): nor a pin an earlier hw line made an input this boot (root's own list): driving a
   # car's input stage (ignition, reverse) would damage it, whatever a later line says.
-  if grep -qx "$2" "$d/inputs" 2>/dev/null; then log "devices: GPIO $2 was an input this boot; $1 refused"; return 0; fi
-  grep -q "^$1 " "$d/outputs" 2>/dev/null && return 0
-  gpio_export "$2" || return 0
+  if grep -qx "$2" "$d/inputs" 2>/dev/null; then log "devices: GPIO $2 was an input this boot; $1 refused"; return 1; fi
+  grep -q "^$1 $2 " "$d/outputs" 2>/dev/null && return 0
+  # One role per pin and one pin per role (lines are "role pin n"): a pin another output has is never taken over.
+  if grep -q " $2 " "$d/outputs" 2>/dev/null || grep -q "^$1 " "$d/outputs" 2>/dev/null; then log "devices: GPIO $2 or the role $1 is an output already; $1 refused"; return 1; fi
+  gpio_export "$2" || return 1
   echo "$3" >"$g/direction" && echo "$1 $2 $n" >>"$d/outputs" && log "devices: $1 on GPIO $2, $3"
+}
+# The fan's backstop: OneAuto drives the pin low once it has a good temperature; while no OneAuto process is there (a crash, a
+# kill, a restart) the pin goes back high, fan on. One watcher, started once. A hung OneAuto still leaves the last level.
+fan_watch() {
+  [ ! -e "$d/fan-watch" ] || return 0
+  : >"$d/fan-watch"
+  (
+    while :; do
+      sleep 5
+      pidof oneauto >/dev/null || echo 1 >"$1" 2>/dev/null
+    done
+  ) &
+}
+# Vehicle parts (docs/user/knobs-and-rings.md): OneAuto's parts file (parts::PartsSettings::parts_line), read as oneauto, 64
+# bytes at most, within 2 s: six numbers, "knobA knobB knobSwitch fan ring unused" (a part off: 0). The knob's three pins become
+# inputs, and the fan's an output (low) whose value file is given to oneauto; each pin must be one of $pins and none another
+# role's. What is up is written to $d/parts for OneAuto ("knob A B SW", "fan N": sysfs numbers). The ring needs no pin here: its
+# SPI0 node is for oneauto (mdev); spidev is loaded by oneauto-modules, only for a ring that is on. Only additions: what is up stays
+# up until the next start.
+parts() {
+  f=$data/parts h=''
+  if [ -f "$f" ] && [ ! -L "$f" ]; then
+    h=$(timeout -s KILL 2 setpriv --nnp chpst -u oneauto:oneauto head -c 64 "$f" 2>/dev/null | head -n 1)
+  fi
+  set -f
+  # shellcheck disable=SC2086  # split on purpose, globbing off
+  set -- $h
+  set +f
+  [ -n "$h" ] || return 0
+  [ $# = 6 ] || { log "parts: the parts file is not six numbers; ignored"; return 0; }
+  for x in "$@"; do
+    # No leading zero: "08" is a bad octal number in $(( )) (a root daemon that aborts), "010" is 8.
+    case $x in '' | *[!0-9]* | ???* | 0?) log "parts: the parts file has junk; ignored"; return 0 ;; esac
+  done
+  ka=$1 kb=$2 ks=$3 fanp=$4
+  gpio_base || return 0
+  : >"$d/parts.tmp"
+  if [ "$ka" != 0 ] && [ "$kb" != 0 ] && [ "$ks" != 0 ]; then
+    if [ "$ka" = "$kb" ] || [ "$ka" = "$ks" ] || [ "$kb" = "$ks" ]; then
+      log "parts: the knob's pins are not three different ones; refused"
+    else
+      kn=''
+      for pin in "$ka" "$kb" "$ks"; do
+        if grep -q " $pin " "$d/outputs" 2>/dev/null; then log "parts: GPIO $pin is an output this boot; the knob refused"; kn=''; break; fi
+        # shellcheck disable=SC2015
+        free_pin "$pin" && gpio_export "$pin" && echo in >"$g/direction" && echo "$pin" >>"$d/inputs" || { kn=''; break; }
+        kn="$kn $n"
+      done
+      [ -z "$kn" ] || { echo "knob$kn" >>"$d/parts.tmp"; log "parts: the second knob on GPIO $ka, $kb and $ks"; }
+    fi
+  fi
+  if [ "$fanp" != 0 ]; then
+    if grep -qx "$fanp" "$d/inputs" 2>/dev/null; then
+      log "parts: GPIO $fanp was an input this boot; the fan refused"
+    else
+      # High: the fan is on until OneAuto says otherwise (fan_watch puts it back when OneAuto is gone).
+      if gpio_out fan "$fanp" high && fn=$((chip + fanp)) && chown oneauto:oneauto "$sys/class/gpio/gpio$fn/value" 2>/dev/null; then
+        echo "fan $fn" >>"$d/parts.tmp"
+        fan_watch "$sys/class/gpio/gpio$fn/value"
+      else
+        log "parts: the fan's pin is not set up"
+      fi
+    fi
+  fi
+  chmod 0644 "$d/parts.tmp" && mv -f "$d/parts.tmp" "$d/parts"
 }
 # f-install: OneAuto's newest support bundle (Settings › System › About; already redacted by OneAuto) copied to the
 # card's boot partition, ONEAUTO-SUPPORT/, the FAT one any computer reads (USB drives are mounted read-only, R147).
@@ -164,8 +246,7 @@ support() {
   case $name in support-[0-9A-Za-z-]*.txt) ;; *) log "support: odd name; ignored"; return 0 ;; esac
   st=$run/oneauto-support.txt
   timeout -s KILL 10 setpriv --nnp chpst -u oneauto:oneauto head -c 4194304 "$n" >"$st" 2>/dev/null || { rm -f "$st"; return 0; }
-  p=''
-  for x in "$dev"/mmcblk[0-9]p1; do [ -e "$x" ] && p=$x && break; done
+  p=$(bootp 1) || p=''
   m=$run/oneauto-support.mnt
   [ -d "$m" ] || mkdir -m 0700 "$m"
   if [ -z "$p" ] || ! mount -t vfat -o rw,nodev,nosuid,noexec,umask=077 "$p" "$m" 2>/dev/null; then
@@ -210,6 +291,15 @@ track() {
     mount -o "remount,ro,$o" "$m" 2>/dev/null || log "track: ${m##*/} stays writable until it is unplugged"
   fi
   rm -f "$st"
+}
+
+# The dashcam's drive (docs/design/cameras.md): "j" pairs the drive labelled OneAutoCam that is plugged in and not yet
+# paired, "J" forgets the pairing. Only root's storage helper acts (it records the drive's volume id in root's state and
+# mounts a paired drive read-write, no other); oneauto can ask, never say which drive: the helper takes the one it noted
+# itself at the plug-in. In the background and bounded, so a slow drive never holds up a power-off behind it.
+dashcam() {
+  [ -x /usr/sbin/oneauto-storage ] || { log "no storage helper in this image"; return 0; }
+  timeout -s KILL 30 /usr/sbin/oneauto-storage "$1" </dev/null >/dev/null 2>&1 &
 }
 
 # f-install: the amplifier's remote-on output to 1 or 0, if the hw file set one up; nothing otherwise.
@@ -281,8 +371,7 @@ settle() {
 # "p" does, after any update write.
 backstop_s=7200
 ignition_backstop() {
-  p1=''
-  for x in "$dev"/mmcblk[0-9]p1; do [ -e "$x" ] && p1=$x && break; done
+  p1=$(bootp 1) || p1=''
   [ -n "$p1" ] || return 0
   m=$run/oneauto-power.p1 w=''
   [ -d "$m" ] || mkdir -m 0700 "$m"
@@ -349,6 +438,7 @@ ignition_backstop
   # devices: what the Devices page added (the clock module's driver among them; hw reads it if it starts one), then an
   # RTC the driver found from config.txt, in sysfs by now.
   hw
+  parts
   from=''
   { read -r from <"$state"; } 2>/dev/null
   [ "$from" = rtc ] || rtc_read
@@ -580,12 +670,34 @@ rds_clock() {
   bounded "$t" || { log "RDS time: $t is out of bounds (the build, a year ahead of the last trusted time, two days behind it); not used"; return 0; }
   date -u -s "@$t" >/dev/null && clock_from rds
 }
+# USB drive mode (docs/design/storage.md), as OneAuto asks (z, after it stopped its own use of the media; l ends it): root's
+# oneauto-storage-mode takes p4 away from OneAuto, shows it to a computer on the USB-C port and gives it back; its state
+# is /run/oneauto-late/storage-mode. One at a time (its own pid file).
+storage_mode() {
+  [ -x /usr/sbin/oneauto-storage-mode ] || { log "no USB drive mode in this image"; return 0; }
+  /usr/sbin/oneauto-storage-mode </dev/null >/dev/null 2>>"$kmsg" &
+}
+# Ends it: TERM to the pid in its file, only if that process really is oneauto-storage-mode (a stale file's pid may be reused).
+storage_mode_end() {
+  p=''
+  { read -r p <"$run/oneauto-late/storage-mode.pid"; } 2>/dev/null
+  case $p in '' | *[!0-9]*) return 0 ;; esac
+  tr '\0' ' ' <"/proc/$p/cmdline" 2>/dev/null | grep -q oneauto-storage-mode || return 0
+  kill -TERM "$p" 2>/dev/null || true
+}
+# Before a power off: USB drive mode ends first (syncs, unbinds the gadget, mounts p4 read-only again), up to 10 s.
+storage_mode_before_off() {
+  storage_mode_end
+  i=0
+  while [ -e "$run/oneauto-late/storage-mode.pid" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  return 0
+}
 log ready
 while :; do
   # One byte a request; the open waits for a writer. A failed open or read waits a second, so it never spins.
   r=$(head -c 1 <"$d/request") || { sleep 1; continue; }
   case $r in
-    p) settle "power off" && : >"$d/off" && log "power off, asked by OneAuto" && poweroff ;;
+    p) settle "power off" && storage_mode_before_off && : >"$d/off" && log "power off, asked by OneAuto" && poweroff ;;
     r) settle reboot && log "reboot, asked by OneAuto" && reboot ;;
     # Root's own file in root's 0700 state, bound by oneauto-dirs: no path oneauto can replace. rm of a link removes the link.
     k) rm -f "$run/oneauto-wireless/state/ap.conf" && sync && log "a new hotspot passphrase at the next start, asked by OneAuto" ;;
@@ -600,13 +712,18 @@ while :; do
     h) hdmi ;;
     g) gnss_clock ;;
     d) hw ;;
+    i) parts ;;
     a) amp 1 ;;
     b) support ;;
     m) amp 0 ;;
     y) maps ;;
     v) speech ;;
     q) navd ;;
+    j) dashcam pair ;;
+    J) dashcam forget ;;
     x) track ;;
+    z) storage_mode ;;
+    l) storage_mode_end ;;
     # vehnet: the CAN interfaces from OneAuto's can file (a car's listen-only), then the CAN process if none runs.
     c) [ ! -x /usr/sbin/oneauto-canup ] || /usr/sbin/oneauto-canup ;;
   esac

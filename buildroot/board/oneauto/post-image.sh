@@ -6,9 +6,22 @@
 set -eu
 board=$(dirname "$0")
 console=
+# 0.19.0: espeak-ng, libcamera, dream and AIS-catcher need libstdc++.so.6 (the speech helper dlopens espeak-ng, so no NEEDED
+# entry names it). The 0.18.0 image shipped without it and spoke nothing: a target that has lost it fails the build.
+if [ -n "${TARGET_DIR:-}" ] && [ -e "$TARGET_DIR/usr/lib/libespeak-ng.so.1" ] && ! [ -e "$TARGET_DIR/usr/lib/libstdc++.so.6" ]; then
+  echo "post-image.sh: the target has espeak-ng and no libstdc++.so.6" >&2
+  exit 1
+fi
 # config.txt from the board on every run: rpi-firmware installs it only when that package is rebuilt, so an edit would
 # never reach an existing output (M5 found the car card still turning both radios off).
 cp "$board/config.txt" "$1/rpi-firmware/config.txt"
+# docs/user/dashcam.md: a build made with ONEAUTO_CSI_OVERLAY=imx219, imx477 or imx708 has that camera sensor's overlay on, so
+# its card needs no edit of p1; unset, the camera lines stay owner options (commented out) and nothing about a camera costs boot time.
+case "${ONEAUTO_CSI_OVERLAY:-}" in
+  "") ;;
+  imx219|imx477|imx708) sed -i "s/^#dtoverlay=$ONEAUTO_CSI_OVERLAY\$/dtoverlay=$ONEAUTO_CSI_OVERLAY/" "$1/rpi-firmware/config.txt" ;;
+  *) echo "post-image.sh: ONEAUTO_CSI_OVERLAY must be imx219, imx477 or imx708" >&2; exit 1 ;;
+esac
 # R136: the board's overlay for p1, compiled with the kernel's dtc (Buildroot installs it as host dtc).
 "$HOST_DIR/bin/dtc" -@ -q -I dts -O dtb -o "$1/rpi-firmware/overlays/oneauto-mmcnr.dtbo" "$board/oneauto-mmcnr.dtso"
 # R127: Bluetooth has the PL011, so dev's console is the mini UART (ttyS0), which needs enable_uart=1, under [all]
@@ -18,6 +31,15 @@ if [ "${2:-}" = dev ]; then
   grep -v '^#' "$board/config-dev.txt" >>"$1/rpi-firmware/config.txt"
 fi
 echo "$(cat "$board/cmdline.txt")$console" >"$1/cmdline.txt"
+# OPT IN (docs/design/boot-6s.md section 4), never set in the default build: ONEAUTO_FAST_BOOT=1 boots the gzipped kernel (the firmware
+# gunzips it: 0.14 s faster measured, and the slot and the update bundle carry 7 MB, not 16) and expedites RCU until boot ends.
+if [ "${ONEAUTO_FAST_BOOT:-0}" = 1 ]; then
+  sed -i 's/^kernel=Image$/kernel=Image.gz/' "$1/rpi-firmware/config.txt"
+  grep -qx 'kernel=Image.gz' "$1/rpi-firmware/config.txt" || { echo "post-image.sh: no kernel=Image line to make Image.gz" >&2; exit 1; }
+  echo "$(cat "$1/cmdline.txt") rcupdate.rcu_expedited=1 rcupdate.rcu_normal_after_boot=1" >"$1/cmdline.txt"
+fi
+# The firmware reads at most 511 bytes of the command line: a build that outgrows it fails here, not on the card.
+[ "$(wc -c <"$1/cmdline.txt")" -le 511 ] || { echo "post-image.sh: cmdline.txt is $(wc -c <"$1/cmdline.txt") bytes; the firmware stops at 511" >&2; exit 1; }
 # m4c F2: the same kernel gzipped, beside the raw Image, which config.txt's kernel= keeps booting. kernel=Image.gz
 # makes the firmware gunzip it (a smaller SD read against the VPU's gunzip): the maintainer times both (docs/dev/buildroot.md).
 gzip -9 -n -c "$1/Image" >"$1/Image.gz"

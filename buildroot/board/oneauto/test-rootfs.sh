@@ -66,6 +66,11 @@ target() {
     dbus-send dbus-daemon dbus-uuidgen readsb; do : >"$1/usr/bin/$f"; done
   # 0.15.0: the aircraft and vessel decoders (package/readsb, package/ais-catcher); AIS-catcher is C++.
   echo "libstdc++.so.6" >"$1/usr/bin/AIS-catcher"
+  # 0.19.0: dream (C++) and faad2's command-line decoder, which post-build.sh removes.
+  echo "libstdc++.so.6" >"$1/usr/bin/dream"
+  : >"$1/usr/bin/faad"
+  # faad2's DRM library, which dream dlopen()s by its unversioned name (libfaad_drm.so): it must survive post-build.sh.
+  : >"$1/usr/lib/libfaad_drm.so.2"; ln -sf libfaad_drm.so.2 "$1/usr/lib/libfaad_drm.so"
   # exfatprogs' tools (package/exfatprogs).
   mkdir -p "$1/usr/sbin"
   for f in mkfs.exfat fsck.exfat tune.exfat exfatlabel dump.exfat exfat2img; do : >"$1/usr/sbin/$f"; done
@@ -229,7 +234,7 @@ ONEAUTO_DEV_PUBKEY='ssh-ed25519 AAAAtest dev@bench' target "$tmp/car-key"
 diff -r --no-dereference -x fc-cache.args -x fc-cache.mtimes "$tmp/car" "$tmp/car-key" >"$tmp/diff" 2>&1 || fail "the dev key changed the car: $(cat "$tmp/diff")"
 cmp -s "$tmp/car/usr/bin/oneauto-run" "$launcher" || fail "post-build.sh changed the car's oneauto-run"
 cmp -s "$tmp/car/etc/inittab" "$inittab" || fail "post-build.sh changed the car's inittab"
-for f in root home etc/oneauto-dev usr/sbin/oneauto-wifi usr/sbin/oneauto-ap-test usr/sbin/oneauto-usb; do [ ! -e "$tmp/car/$f" ] || fail "the car image has /$f"; done
+for f in root home etc/oneauto-dev usr/sbin/oneauto-wifi usr/sbin/oneauto-ap-test usr/sbin/oneauto-usb usr/sbin/oneauto-sandbox-check usr/sbin/oneauto-sandbox-probe; do [ ! -e "$tmp/car/$f" ] || fail "the car image has /$f"; done
 # The AP test window's hooks are dev's copies only: the car's root scripts are the overlay's, byte for byte.
 for f in "$ov"/usr/sbin/*; do cmp -s "$f" "$tmp/car/usr/sbin/${f##*/}" || fail "post-build.sh changed the car's ${f##*/}"; done
 ! grep -rq 'oneauto-ap-test' "$tmp/car/usr" "$tmp/car/etc" || fail "the car image mentions oneauto-ap-test"
@@ -273,6 +278,7 @@ t=dev_usb_link # the USB-C link to a Mac: dev only, started by the late loader a
 # R142: oneauto-modules starts it (and loads its modules) after ui-up; init has no line for it.
 ! grep -q oneauto-usb "$tmp/dev/etc/inittab" || fail "init starts oneauto-usb itself"
 [ -x "$tmp/dev/usr/sbin/oneauto-usb" ] || fail "dev has no oneauto-usb"
+[ -x "$tmp/dev/usr/sbin/oneauto-sandbox-check" ] || fail "dev has no oneauto-sandbox-check"
 grep -qx '  "$sbin/oneauto-usb" &' "$tmp/dev/usr/sbin/oneauto-modules" || fail "dev's loader does not start oneauto-usb"
 [ "$(cat "$tmp/dev/etc/oneauto/modules")" = "$(cat $ov/etc/oneauto/modules $board/modules.dev)" ] ||
   fail "dev's module list is not the car's then modules.dev"
@@ -377,9 +383,13 @@ rule=$(grep -v '^#' legacy/system/70-oneauto-usb.rules)
 group=$(sed -nE 's/.*GROUP="([^"]+)".*/\1/p' <<<"$rule") mode=$(sed -nE 's/.*MODE="0?([0-7]+)".*/\1/p' <<<"$rule")
 hub=$((16#$(sed -nE 's/.*ATTR\{bDeviceClass\}!="([0-9a-f]+)".*/\1/p' <<<"$rule")))
 [ "$group $mode $hub" = "oneauto 660 9" ] || fail "70-oneauto-usb.rules: group $group, mode $mode, hub class $hub"
-for d in dri/card0 dri/renderD128 video10 video19 media0 media3 dma_heap/linux,cma dma_heap/system snd/pcmC0D0p snd/controlC0 input/event0; do
+# M3 (cameras review): the CSI camera's sub-devices and heap, which libcamera opens, are OneAuto's too.
+for d in dri/card0 dri/renderD128 video10 video19 media0 media3 v4l-subdev0 v4l-subdev12 vcsm-cma dma_heap/linux,cma dma_heap/system snd/pcmC0D0p snd/controlC0 input/event0; do
   is "root:$group $mode" "$d"
 done
+is "root:root 660" vchiq
+is "root:root 660" vcio
+is "root:root 660" v4l-subdevice
 # USB uevents carry TYPE=class/subclass/protocol (drivers/usb/core/driver.c), in decimal. S-M2: not the udev rule's
 # any-device grant any more: a device stays root's 600 until oneauto-usbperm has seen its interfaces, and an Android
 # accessory (18d1:2d00 to 2d05, PRODUCT in hex without leading zeros) is OneAuto's at once.
@@ -892,12 +902,15 @@ for p in car dev; do
     'libgstaiff.so libgstapetag.so libgstapp.so libgstasf.so libgstaudioconvert.so libgstaudioparsers.so libgstaudioresample.so libgstavi.so libgstcoreelements.so libgstflv.so libgstid3demux.so libgstisomp4.so libgstlibav.so libgstmatroska.so libgstmpegpsdemux.so libgstmpegtsdemux.so libgstogg.so libgstpbtypes.so libgstplayback.so libgsttypefindfunctions.so libgstv4l2codecs.so libgstvideo4linux2.so libgstvideoconvertscale.so libgstvideoparsersbad.so libgstvorbis.so libgstwavparse.so' ] ||
     fail "$p: plugins left: $(ls "$tmp/$p/usr/lib/gstreamer-1.0")"
   [ "$(LC_COLLATE=C; cd "$tmp/$p/usr/lib" && echo lib*)" = \
-    'libgstbase-1.0.so.0 libgstbase-1.0.so.0.2413.0 libgstcodecs-1.0.so.0 libgstreamer-1.0.so.0.2413.0 libstdc++.so.6 libstdc++.so.6.0.33' ] ||
+    'libfaad_drm.so libfaad_drm.so.2 libgstbase-1.0.so.0 libgstbase-1.0.so.0.2413.0 libgstcodecs-1.0.so.0 libgstreamer-1.0.so.0.2413.0 libstdc++.so.6 libstdc++.so.6.0.33' ] ||
     fail "$p: libraries left: $(ls "$tmp/$p/usr/lib")"
+  # 0.19.0: Dream's AAC decoder is faad2's libfaad_drm, opened by that name: a working link to the versioned file stays.
+  [ -L "$tmp/$p/usr/lib/libfaad_drm.so" ] || fail "$p: no libfaad_drm.so link for dream"
+  [ -e "$tmp/$p/usr/lib/libfaad_drm.so" ] || fail "$p: libfaad_drm.so points nowhere"
   # dbus-daemon and dbus-uuidgen run the system bus (Task 9); dev keeps dbus-send and dbus-monitor for triage.
   # 0.15.0: readsb and AIS-catcher, which oneauto-radio runs, stay (C collation: AIS-catcher sorts first).
-  tools='AIS-catcher dbus-daemon dbus-uuidgen oneauto oneauto-run readsb'
-  [ $p = car ] || tools='AIS-catcher dbus-daemon dbus-monitor dbus-send dbus-uuidgen oneauto oneauto-run readsb'
+  tools='AIS-catcher dbus-daemon dbus-uuidgen dream oneauto oneauto-run readsb'
+  [ $p = car ] || tools='AIS-catcher dbus-daemon dbus-monitor dbus-send dbus-uuidgen dream oneauto oneauto-run readsb'
   [ "$(LC_COLLATE=C; cd "$tmp/$p/usr/bin" && echo *)" = "$tools" ] || fail "$p: tools left: $(LC_COLLATE=C; cd "$tmp/$p/usr/bin" && echo *)"
   [ "$(cd "$tmp/$p/usr/share/fonts/dejavu" && echo *)" = 'DejaVuSans-Bold.ttf DejaVuSans.ttf' ] ||
     fail "$p: fonts left: $(ls "$tmp/$p/usr/share/fonts/dejavu")"
@@ -925,7 +938,7 @@ t=fstab_data_by_device_nofail # R72, R116: the data partition (p5) nodev,nosuid,
 # By device, not LABEL= (which probed every block device, root B's garbage too): the card is mmcblk0 on the Pi and
 # mmcblk1 in QEMU (tools/qemu-smoke.sh), and the line for the device that isn't there fails at once, quietly (nofail).
 data=$(lines "$fstab" | awk '$2 == "/var/lib/oneauto"')
-[ "$(awk '{ print $1 }' <<<"$data" | tr '\n' ' ')" = "/dev/mmcblk0p5 /dev/mmcblk1p5 " ] || fail "data lines: $data"
+[ "$(awk '{ print $1 }' <<<"$data" | tr '\n' ' ')" = "/dev/mmcblk0p5 /dev/mmcblk1p5 /dev/sda5 " ] || fail "data lines: $data"
 while read -r spec _ type opts dump pass; do
   [ "$type $dump $pass" = "ext4 0 0" ] || fail "$spec's line: $type $dump $pass"
   for o in rw noatime nodev nosuid noexec errors=remount-ro nofail; do
@@ -935,7 +948,7 @@ done <<<"$data"
 ! lines "$fstab" | grep -q 'LABEL=' || fail "fstab still mounts by label"
 # BusyBox mount -a goes on after a failure, and the data lines are last anyway. nofail is a BusyBox flag only with
 # DESKTOP: without it ext4 would get "nofail" and refuse the mount (busybox.fragment).
-[ "$(lines "$fstab" | tail -n 2)" = "$data" ] || fail "the data lines are not the last fstab lines"
+[ "$(lines "$fstab" | tail -n 3)" = "$data" ] || fail "the data lines are not the last fstab lines"
 for m in /sys /run /tmp; do lines "$fstab" | awk -v m=$m '$2 == m { f = 1 } END { exit !f }' || fail "no $m in fstab"; done
 ! lines "$fstab" | awk '$2 == "/proc" || $2 == "/" { f = 1 } END { exit !f }' || fail "fstab mounts / or /proc"
 echo "ok $t"
@@ -1056,12 +1069,14 @@ t=power_bytes_and_ui_up_tokens # merge 3: the one list of what OneAuto may ask r
 # of ui-up's words, with each side's: OneAuto's byte() and write_ui_up, and the root scripts that act on them. N-2's
 # updater adds neither (its own helper and FIFO, oneauto-update).
 pw=$ov/usr/sbin/oneauto-power
-bytes=$(sed -nE 's/^    ([a-z])\) .*/\1/p' "$pw" | sort | tr -d '\n')
+allb=$(sed -nE 's/^    ([a-zA-Z])\) .*/\1/p' "$pw" | LC_ALL=C sort)
+[ -z "$(echo "$allb" | uniq -d)" ] || fail "oneauto-power has two arms for one request byte: $(echo "$allb" | uniq -d | tr -d '\n')"
+bytes=$(echo "$allb" | tr -d '\n')
 # 0.12: f-install's amplifier (a, m) and support bundle (b), f-vehnet's CAN (c), f-mesh's mesh (n: m was taken),
-# f-radio's radio (f) and RDS clock (t), the HDMI display helper (h), g-mapproc's map reader (y) and GPX copy (x), M5's Bluetooth decoder (u), the HDMI display helper (h), the speech helper (v), the navigation helper (q):
+# f-radio's radio (f) and RDS clock (t), the HDMI display helper (h), g-mapproc's map reader (y) and GPX copy (x), M5's Bluetooth decoder (u), the HDMI display helper (h), the speech helper (v), the navigation helper (q), the dashcam drive's pairing (j) and forgetting (J: every lowercase letter was taken), the vehicle parts' pins (i); USB drive mode's start (z) and end (l), see docs/design/request-bytes.md:
 # each its own byte.
-[ "$bytes" = abcdefghkmnopqrstuvwxy ] || fail "oneauto-power acts on '$bytes', not a b c d e f g h k m n o p q r s t u v w x y"
-asked=$(sed -n '/^fn byte(r: Request)/,/^}/p' crates/oneauto/src/power/mod.rs | sed -nE "s/.*=> b'([a-z])',.*/\1/p" | sort | tr -d '\n')
+[ "$bytes" = Jabcdefghijklmnopqrstuvwxyz ] || fail "oneauto-power acts on '$bytes', not Jabcdefghijklmnopqrstuvwxyz"
+asked=$(sed -n '/^fn byte(r: Request)/,/^}/p' crates/oneauto/src/power/mod.rs | sed -nE "s/.*=> b'([a-zA-Z])',.*/\1/p" | LC_ALL=C sort | tr -d '\n')
 [ "$asked" = "$bytes" ] || fail "OneAuto asks '$asked', oneauto-power takes '$bytes'"
 # ui-up: wireless=on|off, country=XX, hotspot=new (with a fresh passphrase), internet=on (N-1).
 written=$(sed -n '/^pub fn write_ui_up/,/^}/p' crates/oneauto/src/boot.rs | grep -oE '(wireless|country|hotspot|internet)=' | sort -u | tr -d '\n')
@@ -1070,4 +1085,4 @@ read_by() { grep -hoE "(wireless|country|hotspot|internet)=[*a-z]*\)" "$@" | sed
 [ "$(read_by $ov/usr/sbin/oneauto-modules)" = "internet=wireless=" ] || fail "oneauto-modules reads $(read_by $ov/usr/sbin/oneauto-modules)"
 [ "$(read_by $ov/usr/sbin/oneauto-wireless)" = "country=hotspot=wireless=" ] || fail "oneauto-wireless reads $(read_by $ov/usr/sbin/oneauto-wireless)"
 [ "$(read_by $ov/usr/sbin/oneauto-modules $ov/usr/sbin/oneauto-wireless)" = "$written" ] || fail "a ui-up word nobody reads, or read and never written"
-echo "ok $t: oneauto-power takes a b c d e f g h k m n o p q r s t u v w x y, as OneAuto asks; ui-up says country hotspot internet wireless, each read by root"
+echo "ok $t: oneauto-power takes J a b c d e f g h i j k l m n o p q r s t u v w x y z, as OneAuto asks; ui-up says country hotspot internet wireless, each read by root"

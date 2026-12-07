@@ -13,7 +13,7 @@ const CLIP: &[u8] = include_bytes!("fixtures/clip-1080p.h264");
 
 /// A grey veil at 50% (premultiplied B, G, R, A) inside an opaque white border 16 pixels wide.
 fn test_pattern(buf: &mut [u8], w: u32, h: u32) {
-    for (i, px) in buf.chunks_exact_mut(4).enumerate() {
+    for (i, px) in buf.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let (x, y) = (i as u32 % w, i as u32 / w);
         let border = x < 16 || y < 16 || x >= w - 16 || y >= h - 16;
         px.copy_from_slice(if border { &[255; 4] } else { &[64, 64, 64, 128] });

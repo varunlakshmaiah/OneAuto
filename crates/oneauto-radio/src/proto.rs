@@ -67,6 +67,8 @@ fn parse_mode(p: &mut std::str::SplitWhitespace) -> Option<Option<Mode>> {
         "am" => Mode::Am { hz: hz()? },
         "spectrum" => Mode::Spectrum { hz: hz()? },
         "drm" => Mode::Drm { hz: hz()? },
+        "aprs" => Mode::Aprs { hz: hz()? },
+        "sonde" => Mode::Sonde { hz: hz()? },
         "gen" => {
             let hz = hz()?;
             Mode::General { hz, demod: Demod::by_name(p.next()?)? }
@@ -176,6 +178,14 @@ pub enum Event {
     Cal { what: String, value: f32, score: f32 },
     /// An aircraft or a vessel heard (crate::targets: `ac ...`, `ship ...`).
     Target(crate::targets::Target),
+    /// An APRS station heard (crate::aprs).
+    Station(crate::aprs::Station),
+    /// A radiosonde's position (crate::sonde).
+    Sonde(crate::sonde::Fix),
+    /// A hobby decoder's counters: frames whose start was heard, and those that decoded.
+    Frames { heard: u32, ok: u32 },
+    /// The DRM decoder's status screen, read (crate::drm).
+    Drm(crate::drm::Status),
 }
 
 fn f(s: Option<&str>, lo: f32, hi: f32) -> Option<f32> {
@@ -208,6 +218,14 @@ impl Event {
             Event::Noise { mhz, db } => format!("noise {mhz} {db:.1}"),
             Event::Cal { what, value, score } => format!("cal {what} {value:.1} {score:.1}"),
             Event::Target(t) => t.encode(),
+            Event::Station(s) => {
+                let o = |v: Option<f32>| v.map_or("-".to_string(), |v| format!("{v:.0}"));
+                let c = clean(&s.comment, 43).replace(' ', "_");
+                format!("aprs {} {:.5} {:.5} {}{} {} {} {}", s.call, s.lat, s.lon, s.symbol.0, s.symbol.1, o(s.course), o(s.speed_kt), if c.is_empty() { "-" } else { &c })
+            }
+            Event::Sonde(f) => format!("sonde {} {:.5} {:.5} {:.0} {:.1} {} {}", f.serial, f.lat, f.lon, f.alt_m, f.climb, f.frame, f.sats),
+            Event::Frames { heard, ok } => format!("frames {heard} {ok}"),
+            Event::Drm(s) => crate::drm::encode(s),
         }
     }
 
@@ -223,7 +241,7 @@ impl Event {
         let e = match head {
             "mode" => {
                 let mut q = rest.splitn(3, ' ');
-                let name = q.next().filter(|n| crate::arbiter::Kind::by_name(n).is_some() || ["off", "drm"].contains(n))?.to_string();
+                let name = q.next().filter(|n| crate::arbiter::Kind::by_name(n).is_some() || ["off", "drm", "aprs", "sonde"].contains(n))?.to_string();
                 let hz = hz(q.next())?;
                 return Some(Event::Mode { name, hz, note: clean(q.next().unwrap_or(""), TEXT_MAX) });
             }
@@ -253,6 +271,37 @@ impl Event {
                 Event::Spectrum { hz: c, span, bins }
             }
             "noise" => Event::Noise { mhz: p.next()?.parse::<u32>().ok().filter(|m| *m <= 2000)?, db: f(p.next(), -200.0, 50.0)? },
+            "aprs" => {
+                let call = p.next().filter(|c| (1..=9).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))?.to_string();
+                let d = |s: Option<&str>, hi: f64| s?.parse::<f64>().ok().filter(|v| v.is_finite() && v.abs() <= hi);
+                let (lat, lon) = (d(p.next(), 90.0)?, d(p.next(), 180.0)?);
+                let sym: Vec<char> = p.next()?.chars().collect();
+                let opt = |s: Option<&str>, hi: f32| -> Option<Option<f32>> {
+                    match s? {
+                        "-" => Some(None),
+                        v => f(Some(v), 0.0, hi).map(Some),
+                    }
+                };
+                let (course, speed_kt) = (opt(p.next(), 360.0)?, opt(p.next(), 2000.0)?);
+                let comment = match p.next()? {
+                    "-" => String::new(),
+                    c => clean(&c.replace('_', " "), 43),
+                };
+                if sym.len() != 2 || !sym.iter().all(char::is_ascii_graphic) {
+                    return None;
+                }
+                Event::Station(crate::aprs::Station { call, lat, lon, symbol: (sym[0], sym[1]), course, speed_kt, comment })
+            }
+            "sonde" => {
+                let serial = p.next().filter(|c| (1..=8).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_alphanumeric()))?.to_string();
+                let d = |s: Option<&str>, lo: f64, hi: f64| s?.parse::<f64>().ok().filter(|v| v.is_finite() && (lo..=hi).contains(v));
+                let (lat, lon) = (d(p.next(), -90.0, 90.0)?, d(p.next(), -180.0, 180.0)?);
+                let (alt_m, climb) = (d(p.next(), -500.0, 60_000.0)?, d(p.next(), -500.0, 500.0)?);
+                let (frame, sats) = (p.next()?.parse::<u16>().ok()?, p.next()?.parse::<u8>().ok()?);
+                Event::Sonde(crate::sonde::Fix { serial, frame, lat, lon, alt_m, climb, sats })
+            }
+            "drm" => return crate::drm::decode(l).map(Event::Drm),
+            "frames" => Event::Frames { heard: p.next()?.parse().ok()?, ok: p.next()?.parse().ok()? },
             "ac" | "ship" => return crate::targets::Target::decode(l).map(Event::Target),
             "cal" => Event::Cal { what: p.next().filter(|w| Kind::by_name(w).is_some() || *w == "ppm")?.into(), value: f(p.next(), -200.0, 200.0)?, score: f(p.next(), -1e6, 1e6)? },
             _ => return None,
@@ -282,6 +331,8 @@ mod tests {
             Cmd::Source(Some(Mode::Fm { hz: 98_300_000 })),
             Cmd::Source(Some(Mode::General { hz: 156_800_000, demod: Demod::Nfm })),
             Cmd::Source(Some(Mode::Am { hz: 1_035_000 })),
+            Cmd::Source(Some(Mode::Aprs { hz: 145_825_000 })),
+            Cmd::Source(Some(Mode::Sonde { hz: 403_000_000 })),
             Cmd::Source(None),
             Cmd::View(Some(Mode::Spectrum { hz: 100_000_000 })),
             Cmd::Audible(true),
@@ -322,11 +373,15 @@ mod tests {
             Event::Noise { mhz: 100, db: -42.0 },
             Event::Cal { what: "fm".into(), value: 28.0, score: 31.5 },
             Event::Cal { what: "ppm".into(), value: -2.0, score: 0.0 },
+            Event::Station(crate::aprs::Station { call: "VU2ABC-9".into(), lat: 13.0827, lon: 80.2707, symbol: ('/', '>'), course: Some(90.0), speed_kt: None, comment: "Test 73".into() }),
+            Event::Sonde(crate::sonde::Fix { serial: "T1234567".into(), frame: 7, lat: 13.0827, lon: 80.2707, alt_m: 12345.0, climb: -4.5, sats: 9 }),
+            Event::Frames { heard: 5, ok: 3 },
+            Event::Drm(crate::drm::Status { snr: Some(17.4), fac: true, sdc: true, msc: false, mode: "B / 10 kHz".into(), label: "AIR Delhi".into(), text: "News at nine".into(), codec: "EEP Audio 18.2 kbps".into() }),
             Event::Target(crate::targets::Target { kind: crate::targets::Kind::Vessel, id: "419000123".into(), name: "SAGAR DEEP".into(), lat: 9.96667, lon: 76.24167, alt_ft: None, speed_kt: Some(12.3), course: Some(87.5) }),
         ] {
             assert_eq!(Event::decode(&e.encode()), Some(e.clone()), "{}", e.encode());
         }
-        for bad in ["", "sig 1 2", "sig 98300000 NaN 1 1", "rds pi 12", "rds ps TOOLONGNAME", "rds pty 40", "rds ct 1 9999", "spec 1 2 00", "mode nope 1 x", "found 1", "@nope data x", "tpms a/b 1 -"] {
+        for bad in ["", "sig 1 2", "sig 98300000 NaN 1 1", "rds pi 12", "rds ps TOOLONGNAME", "rds pty 40", "rds ct 1 9999", "spec 1 2 00", "mode nope 1 x", "found 1", "aprs a/b 1 1 // - - -", "aprs N0CALL 91 1 // - - -", "sonde TOOLONGSERIAL 1 1 1 1 1 1", "frames x", "@nope data x", "tpms a/b 1 -"] {
             assert_eq!(Event::decode(bad), None, "{bad:?}");
         }
         assert_eq!(clean("Café\u{1}", 8), "Caf??");

@@ -82,6 +82,9 @@ The commands are the same on macOS, Linux and Windows. On Windows use PowerShell
    Windows `%LOCALAPPDATA%\oneauto-mappack`; change it with `--cache DIR`). A stopped download resumes when you run the
    same command again. Useful options: `--maxzoom 14` (smaller), `--date 20261201` (a particular build),
    `--tiles-only` (no OpenStreetMap download, so no routing or search), `--bbox W,S,E,N` instead of `--region`,
+   `--margin KM` (grow the box by KM kilometres on every side, 0 to 100, so a neighbouring pack built the same way
+   overlaps this one and a route can cross from one to the other; give `build` the same `--margin` as `fetch`, or the
+   expanded `--bbox` that `fetch` prints; 5 to 10 km is plenty),
    `--pbf-url URL` (use another OpenStreetMap extract). When it ends it prints the `build` command to run next.
 
 3. Build the pack:
@@ -130,9 +133,13 @@ The commands are the same on macOS, Linux and Windows. On Windows use PowerShell
 - Route and place search run in a separate restricted helper (`oneauto-navd`) that starts the first time they are
   needed and has no network, no way to write a file and a memory limit. If it stops, it is started again; if it keeps
   stopping on the same request (a damaged pack file) it is left alone for 30 seconds and the screen says so.
-- A route needs one pack that covers every point and has `route.oar`; the messages say which point no pack covers,
-  or that the pack has no road graph. A route can't cross from one pack to another: install a pack for the whole
-  trip.
+- A route needs a pack with `route.oar` that covers every point, or a chain of up to four packs that **overlap**
+  (for instance two neighbouring states built with `--margin 10`, below): the route crosses from one to the next
+  where both hold the same road, with no stop or "arrive" at the join. The messages say which point no pack covers,
+  that a pack has no road graph, that a pack's road graph is damaged and was left out, or that "the map packs do not
+  connect here" (the packs do not overlap, or no road runs through the overlap in both). Packs that only touch at an
+  edge cannot be joined: rebuild one with a margin.
+- Checking a pack (Maps screen) takes about as long as copying it, but you can search and route meanwhile.
 
 ## What the tool does today
 
@@ -150,6 +157,23 @@ The commands are the same on macOS, Linux and Windows. On Windows use PowerShell
   URL OUT --bbox=W,S,E,N`); pass its output to `build --tiles`. The tool here does the same job itself and does not need it.
 - Raster maps: `build --tiles` takes a PNG-tile PMTiles file (made with QGIS or GDAL and `pmtiles convert`) as well; the
   pack is then raster (`kind: png`).
+
+## Speed limits and stops along the way
+
+Packs built from 0.19.0 on carry the speed limits OpenStreetMap has for each road (many Indian roads have none, and
+then nothing is shown). The navigation screen can show the limit and mark when you are over it; a spoken warning is
+off unless you turn on `speed_alert` in the `[navigation]` section of the settings. A route can have up to five stops,
+the last being the destination: at each stop OneAuto says "Stop reached" and carries on to the next one when you drive
+off or after a short wait; you can skip a stop. Older packs still work, they just show no limits. Lane guidance is not
+available.
+
+## Names on the map
+
+The map draws place names, road names and (zoomed in) points of interest. Latin, Devanagari (Hindi), Kannada, Tamil, Telugu
+and Bengali names are drawn, shaped properly; a script with no font on the device (Gujarati, Malayalam, ...) is left off
+rather than drawn as boxes, and the English `name:en` is shown instead where the map has one. Which name wins where a
+place has several is **Settings > Connections > Offline maps > Map label language**: see
+[languages.md](languages.md).
 
 ## Credit and licence
 

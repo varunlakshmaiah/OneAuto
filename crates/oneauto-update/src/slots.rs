@@ -161,6 +161,11 @@ impl Facts {
         (self.tryboot && self.booted != self.committed).then_some(self.booted)
     }
 
+    /// A boot through tryboot.txt of the committed slot itself: new hardware options on trial (bootopts.rs).
+    pub fn options_trial(&self) -> bool {
+        self.tryboot && self.booted == self.committed
+    }
+
     /// The slot an install may write: the one neither booted nor the default. None during a trial, and None when
     /// config.txt names a slot that didn't boot without the flag (something else changed the card: hands off).
     pub fn writable(&self) -> Option<Slot> {

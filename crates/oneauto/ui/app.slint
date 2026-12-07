@@ -31,20 +31,26 @@ import { ControlsPage } from "controls.slint";
 import { VolumePill, NoticePill } from "overlay.slint";
 import { AboutPage } from "about.slint";
 import { MapsPage } from "maps.slint";
+import { DashcamPage, DashData, ClipRow, IncidentStrip } from "dashcam.slint";
 import { NavSearchPage } from "navsearch.slint";
+import { NavStopsPage } from "navstops.slint";
+import { ClimatePage } from "climate.slint";
 import { NavStrip } from "guide.slint";
 import { NetworkPage } from "network.slint";
 // f-radio: the Radio page and its data (ui/radio.rs).
 import { RadioPage, RadioData } from "radio.slint";
 import { ToolsPage, ToolsData } from "radio_tools.slint";
 import { EmergencyPage, EmergencyData } from "emergency.slint";
+import { HobbyPage, HobbyData } from "hobby.slint";
 import { UpdatePage } from "update.slint";
+import { SecondApp } from "second.slint";
+import { MicCalPage } from "miccal.slint";
 import { CameraPage, GuideMark } from "camera.slint";
 import { TouchCalPage, ModeTrialPanel } from "screen.slint";
 // f-maps: the Map page and its data.
 import { MapPage, MapData, MapMark } from "map.slint";
 
-export { Screen, PageKind, ButtonId, SettingRow, SettingOpt, SettingTile, Gauge, AppTile, HomeCard, StatusSlot, PairedPhone, NavLane, DspSlider, DspChoice, DspCol, RecentRow, MediaRow, MediaTile, KeyCap, Theme, Icons, Live, DriveData, DriveTile, TyreCell, DriveFig, SensorRow, MapData, MapMark, RadioData, ToolsData, EmergencyData }
+export { SecondApp, Screen, PageKind, ButtonId, SettingRow, SettingOpt, SettingTile, Gauge, AppTile, HomeCard, StatusSlot, PairedPhone, NavLane, DspSlider, DspChoice, DspCol, RecentRow, MediaRow, MediaTile, KeyCap, Theme, Icons, Live, DriveData, DriveTile, TyreCell, DriveFig, SensorRow, MapData, MapMark, RadioData, ToolsData, EmergencyData, DashData, ClipRow, HobbyData }
 
 export component App inherits Window {
     in property <Screen> screen: Screen.splash;
@@ -104,6 +110,16 @@ export component App inherits Window {
     // The diagnostics page (R44): the values on the left, the log's tail on the right.
     in property <string> diag-info;
     in property <string> diag-log;
+    // Settings › Sound › Phone calls › Calibrate microphone (ui::miccal): the page's model.
+    in property <string> miccal-status;
+    in property <string> miccal-hint;
+    in property <string> miccal-current;
+    in property <string> miccal-action;
+    // 0 to 100 along the 8 seconds (-1: no bar); the level meter, 0 to 100.
+    in property <int> miccal-percent: -1;
+    in property <int> miccal-level;
+    in property <bool> miccal-failed;
+    in property <bool> miccal-reset-on;
     // N-2: the Software update page (ui::update_page), from the update worker's model.
     in property <string> update-installed;
     in property <string> update-result;
@@ -238,6 +254,17 @@ export component App inherits Window {
     in property <string> camera-note;
     in property <bool> video-controls;
     in property <string> video-cue;
+    // A styled cue (an ASS file's): colour, weight, slant, size (1 = the normal line), font, numpad alignment, anchor as
+    // fractions of the picture (-1: by alignment) and fade opacity.
+    in property <color> video-cue-color: white;
+    in property <bool> video-cue-bold;
+    in property <bool> video-cue-italic;
+    in property <int> video-cue-align: 2;
+    in property <float> video-cue-x: -1;
+    in property <float> video-cue-y: -1;
+    in property <float> video-cue-size: 1;
+    in property <string> video-cue-family;
+    in property <float> video-cue-opacity: 1;
     in property <bool> video-heavy;
     in property <bool> video-start-over;
     in property <string> video-audio;
@@ -283,6 +310,19 @@ export component App inherits Window {
     // Offline navigation: the search page's rows, the text for an empty list, and which category chip is the search.
     in property <[MediaRow]> nav-rows;
     in property <string> nav-empty;
+    in property <[string]> nav-stop-names;
+    in property <bool> nav-can-add;
+    // The Climate page (ui/climate.rs).
+    in property <string> clim-title;
+    in property <string> clim-note;
+    in property <string> clim-temp;
+    in property <string> clim-fan;
+    in property <string> clim-mode;
+    in property <bool> clim-ac;
+    in property <bool> clim-recirc;
+    in property <bool> clim-defrost;
+    in property <bool> clim-sendable;
+    in property <bool> clim-available;
     in property <[bool]> nav-chips: [false, false, false, false, false, false];
     in property <length> side-x;
     in property <length> side-y;
@@ -362,7 +402,7 @@ export component App inherits Window {
         pinned-icon: Live.pinned-icon;
         pinned-name: Live.pinned-name;
         // In the projection no key is lit: Auto's slot is Full there, an action, not the state.
-        active: root.screen == Screen.projection ? -1 : root.screen == Screen.home ? 0 : root.connect-page ? 1 : root.media-page || root.screen == Screen.radio || root.screen == Screen.radio-tools ? 2
+        active: root.screen == Screen.projection ? -1 : root.screen == Screen.home ? 0 : root.connect-page ? 1 : root.media-page || root.screen == Screen.radio || root.screen == Screen.radio-tools || root.screen == Screen.hobby ? 2
             : root.screen == Screen.phone ? 3 : Live.pinned-active ? 4 : 5;
         full-key: root.screen == Screen.projection;
         focus-id: root.focused;
@@ -380,12 +420,13 @@ export component App inherits Window {
             : root.screen == Screen.media ? "Media" : root.screen == Screen.browse ? "Browse" : root.screen == Screen.now-playing ? "Now Playing"
             : root.screen == Screen.queue ? "Queue" : root.screen == Screen.library ? "Library" : root.screen == Screen.phone ? "Phone" : root.screen == Screen.vehicle ? "Vehicle"
             : root.screen == Screen.apps ? "Apps" : root.screen == Screen.drive ? DriveData.title : root.connect-page ? "Android Auto"
-            : root.screen == Screen.equaliser ? "Equaliser" : root.screen == Screen.speakers ? "Speakers" : root.screen == Screen.about ? "About" : root.screen == Screen.maps ? "Maps" : root.screen == Screen.nav-search ? "Navigate"
-            : root.screen == Screen.network ? "Network" : root.screen == Screen.messages ? "Messages" : root.screen == Screen.radio ? "Radio" : root.screen == Screen.radio-tools ? "Radio tools" : root.screen == Screen.emergency ? "Emergency" : "";
+            : root.screen == Screen.equaliser ? "Equaliser" : root.screen == Screen.speakers ? "Speakers" : root.screen == Screen.about ? "About" : root.screen == Screen.maps ? "Maps" : root.screen == Screen.mic-cal ? "Microphone" : root.screen == Screen.dashcam ? "Dashcam" : root.screen == Screen.nav-search ? "Navigate" : root.screen == Screen.nav-stops ? "Stops" : root.screen == Screen.climate ? "Climate"
+            : root.screen == Screen.network ? "Network" : root.screen == Screen.messages ? "Messages" : root.screen == Screen.radio ? "Radio" : root.screen == Screen.radio-tools ? "Radio tools" : root.screen == Screen.hobby ? "Hobby radio" : root.screen == Screen.emergency ? "Emergency" : "";
         phone: root.phone-connected ? Live.phone-name + (Live.phone-battery != "" ? " · " + Live.phone-battery : "") : "";
         audio: Live.audio-out;
         audio-mode: Live.audio-mode;
         slots: root.slots;
+        recording: DashData.recording;
         usb: Live.usb;
         wireless: Live.wireless;
         bluetooth: Live.bluetooth;
@@ -637,6 +678,32 @@ export component App inherits Window {
         focused: root.focused;
         clicked(b) => { root.clicked(b); }
     }
+    if root.shell && root.screen == Screen.dashcam: DashcamPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        focused: root.focused;
+        focused-row: root.focused-row;
+        clicked(b) => { root.clicked(b); }
+        row-clicked(i) => { root.row-clicked(i); }
+    }
+    if root.shell && root.screen == Screen.mic-cal: MicCalPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        status: root.miccal-status;
+        hint: root.miccal-hint;
+        current: root.miccal-current;
+        action: root.miccal-action;
+        percent: root.miccal-percent;
+        level: root.miccal-level;
+        failed: root.miccal-failed;
+        reset-on: root.miccal-reset-on;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
     if root.shell && root.screen == Screen.nav-search: NavSearchPage {
         x: root.cx;
         y: root.cy;
@@ -655,6 +722,33 @@ export component App inherits Window {
         clicked(b) => { root.clicked(b); }
         row-clicked(i) => { root.row-clicked(i); }
         key-pressed(i) => { root.key-pressed(i); }
+    }
+    if root.shell && root.screen == Screen.climate: ClimatePage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        title: root.clim-title;
+        note: root.clim-note;
+        temp: root.clim-temp;
+        fan: root.clim-fan;
+        mode: root.clim-mode;
+        ac: root.clim-ac;
+        recirc: root.clim-recirc;
+        defrost: root.clim-defrost;
+        sendable: root.clim-sendable;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
+    }
+    if root.shell && root.screen == Screen.nav-stops: NavStopsPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        stops: root.nav-stop-names;
+        can-add: root.nav-can-add;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
     }
     if root.shell && root.screen == Screen.network: NetworkPage {
         x: root.cx;
@@ -702,6 +796,16 @@ export component App inherits Window {
         key-pressed(i) => { root.key-pressed(i); }
     }
     if root.shell && root.screen == Screen.emergency: EmergencyPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        focused: root.focused;
+        focused-row: root.focused-row;
+        clicked(b) => { root.clicked(b); }
+        row-clicked(i) => { root.row-clicked(i); }
+    }
+    if root.shell && root.screen == Screen.hobby: HobbyPage {
         x: root.cx;
         y: root.cy;
         width: root.cw;
@@ -836,6 +940,7 @@ export component App inherits Window {
         codes-open: root.codes-open;
         codes-text: root.codes-text;
         clear-armed: root.clear-armed;
+        climate: root.clim-available;
         focused: root.focused;
         clicked(b) => { root.clicked(b); }
     }
@@ -881,6 +986,15 @@ export component App inherits Window {
         height: root.height;
         controls: root.video-controls;
         cue: root.video-cue;
+        cue-color: root.video-cue-color;
+        cue-bold: root.video-cue-bold;
+        cue-italic: root.video-cue-italic;
+        cue-align: root.video-cue-align;
+        cue-x: root.video-cue-x;
+        cue-y: root.video-cue-y;
+        cue-size: root.video-cue-size;
+        cue-family: root.video-cue-family;
+        cue-opacity: root.video-cue-opacity;
         heavy: root.video-heavy;
         start-over: root.video-start-over;
         phone: root.phone-connected;
@@ -1011,6 +1125,13 @@ export component App inherits Window {
     // screen, a call's panel included, until it is acknowledged (ui::set_drive leaves the projection for it).
     property <bool> alerts-shown: root.shell && !root.call-incoming && !root.overlay && !root.map;
     if root.alerts-shown && DriveData.strip-on: AlertStrip {
+        x: root.cx;
+        y: Theme.pad;
+        width: root.cw;
+        height: Theme.status-h;
+    }
+    // An incident saved (an impact, or Save incident now): the same row for a few seconds, below a drive alert.
+    if root.alerts-shown && !DriveData.strip-on && DashData.incident: IncidentStrip {
         x: root.cx;
         y: Theme.pad;
         width: root.cw;

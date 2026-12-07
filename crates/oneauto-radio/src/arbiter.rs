@@ -82,6 +82,10 @@ pub enum Mode {
     Ships,
     /// Digital Radio Mondiale on medium and short wave: a stub (CHANGELOG.md, "DRM").
     Drm { hz: u32 },
+    /// APRS (AFSK 1200 on narrow FM, 144 to 146 MHz), decoded in process (crate::aprs); the audio is heard too.
+    Aprs { hz: u32 },
+    /// Radiosondes (RS41, 400 to 406 MHz), decoded in process (crate::sonde); no audio.
+    Sonde { hz: u32 },
 }
 
 /// A mode's kind: what its gain setting is filed under.
@@ -176,7 +180,8 @@ impl Mode {
             Mode::Tyres { .. } => Kind::Tyres,
             Mode::Fm { .. } => Kind::Fm,
             Mode::Am { .. } | Mode::Drm { .. } => Kind::Am,
-            Mode::General { .. } => Kind::General,
+            // The hobby decoders use the general receiver's gain (one setting; the calibration does not know them).
+            Mode::General { .. } | Mode::Aprs { .. } | Mode::Sonde { .. } => Kind::General,
             Mode::Spectrum { .. } => Kind::Spectrum,
             Mode::Aircraft => Kind::Aircraft,
             Mode::Ships => Kind::Ships,
@@ -185,13 +190,13 @@ impl Mode {
 
     /// Decoded here from raw samples (rtl_sdr), not by an external decoder.
     pub fn in_process(self) -> bool {
-        matches!(self, Mode::Fm { .. } | Mode::Am { .. } | Mode::General { .. } | Mode::Spectrum { .. } | Mode::Drm { .. })
+        matches!(self, Mode::Fm { .. } | Mode::Am { .. } | Mode::General { .. } | Mode::Spectrum { .. } | Mode::Drm { .. } | Mode::Aprs { .. } | Mode::Sonde { .. })
     }
 
     /// The frequency listened to.
     pub fn hz(self) -> Option<u32> {
         match self {
-            Mode::Fm { hz } | Mode::Am { hz } | Mode::General { hz, .. } | Mode::Spectrum { hz } | Mode::Drm { hz } => Some(hz),
+            Mode::Fm { hz } | Mode::Am { hz } | Mode::General { hz, .. } | Mode::Spectrum { hz } | Mode::Drm { hz } | Mode::Aprs { hz } | Mode::Sonde { hz } => Some(hz),
             Mode::Tyres { mhz315 } => Some(if mhz315 { 315_000_000 } else { 433_920_000 }),
             Mode::Aircraft => Some(1_090_000_000),
             Mode::Ships => Some(162_000_000),
@@ -207,6 +212,8 @@ impl Mode {
             Mode::General { demod, .. } => Mode::General { hz, demod },
             Mode::Spectrum { .. } => Mode::Spectrum { hz },
             Mode::Drm { .. } => Mode::Drm { hz },
+            Mode::Aprs { .. } => Mode::Aprs { hz },
+            Mode::Sonde { .. } => Mode::Sonde { hz },
             m => m,
         }
     }
@@ -222,7 +229,7 @@ impl Mode {
             Mode::Aircraft => (self.hz()?, SPECTRUM_RATE),
             Mode::Ships => (self.hz()?, 1_600_000),
             Mode::Spectrum { hz } => (hz, SPECTRUM_RATE),
-            Mode::Fm { hz } | Mode::Am { hz } | Mode::General { hz, .. } | Mode::Drm { hz } => {
+            Mode::Fm { hz } | Mode::Am { hz } | Mode::General { hz, .. } | Mode::Drm { hz } | Mode::Aprs { hz } | Mode::Sonde { hz } => {
                 let rate = if matches!(self, Mode::Fm { .. }) { FM_RATE } else { NARROW_RATE };
                 if let Some(p) = now.filter(|p| p.rate == rate && p.gain_db == gain_db && p.holds(hz)) {
                     return Some(p);
@@ -244,6 +251,8 @@ impl Mode {
             Mode::Aircraft => "aircraft",
             Mode::Ships => "ships",
             Mode::Drm { .. } => "drm",
+            Mode::Aprs { .. } => "aprs",
+            Mode::Sonde { .. } => "sonde",
         }
     }
 
@@ -348,7 +357,9 @@ pub const SWEEP_EVERY: Duration = Duration::from_secs(180);
 pub const SWEEP_FOR: Duration = Duration::from_secs(15);
 pub const CHECK_NOTE: &str = "Updating tyre pressures...";
 /// DRM's stub: the mode tunes and measures the signal; the decoder is not built (CHANGELOG.md, "DRM").
-pub const DRM_NOTE: &str = "DRM: the signal is measured, not decoded yet";
+pub const DRM_NOTE: &str = "DRM: Dream is not installed; the signal is measured only";
+/// The decoder is installed but stopped (crashed, hung or gave unusable audio): re-tune to start it again.
+pub const DRM_STOPPED: &str = "DRM: decoder stopped, signal measured only; re-tune to retry";
 
 /// What OneAuto wants of the radio (its commands, crate::proto).
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -32,3 +32,43 @@ fn random_bytes_never_panic() {
         let _ = ident::gpio_inputs(&text);
     }
 }
+
+/// BLE tyre-sensor advertisements come from anyone in radio range: random lengths and bytes, and a real advertisement
+/// with bytes changed, never panic, and a reading that gets through is inside the sensor's physical range.
+#[test]
+fn ble_advertisements_never_panic() {
+    use oneauto_sensors::ble;
+    let mut x: u64 = 0xD1B5_4A32_D192_ED03;
+    let mut next = || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x
+    };
+    let addr = [0x38, 0x89, 0x00, 0x00, 0x11, 0x22];
+    let good = ble::encode(addr, 1, 220.0, 31.5, 87, true);
+    assert!(ble::parse(addr, &good).is_some());
+    let mut accepted = 0;
+    for round in 0..50_000 {
+        let d: Vec<u8> = if round % 2 == 0 {
+            let mut d = good.clone();
+            for _ in 0..1 + next() % 4 {
+                let i = (next() as usize) % d.len();
+                d[i] = next() as u8;
+            }
+            if next() % 8 == 0 {
+                d.truncate((next() as usize) % (ble::LEN + 3));
+            }
+            d
+        } else {
+            (0..(next() % 64) as usize).map(|_| next() as u8).collect()
+        };
+        if let Some(r) = ble::parse(addr, &d) {
+            accepted += 1;
+            assert!((0.0..=700.0).contains(&r.kpa) && (-40.0..=150.0).contains(&r.temp_c) && r.battery <= 100, "{r:?}");
+            let _ = r.line();
+            let _ = r.id();
+        }
+    }
+    assert!(accepted > 0, "no mutation reached the reading's checks");
+}

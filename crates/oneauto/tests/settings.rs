@@ -68,7 +68,7 @@ fn non_regular_file_gives_defaults() {
     for p in [fifo, subdir] {
         let (tx, rx) = std::sync::mpsc::channel();
         let q = p.clone();
-        std::thread::spawn(move || tx.send(load(&q)));
+        std::thread::spawn(move || drop(tx.send(load(&q))));
         assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(2)), Ok(Settings::default()), "{}", p.display());
     }
 }
@@ -404,6 +404,31 @@ fn mesh_share_is_off_by_default() {
     assert_eq!(hub.get().mesh_share, "request");
 }
 
+/// f-radio hobby modes: the APRS and sonde frequencies, the TLE file and DRM on or off: defaults, range, a file name that
+/// can never be a path, saved and stepped.
+#[test]
+fn hobby_radio_settings() {
+    let d = Settings::default();
+    assert_eq!((d.aprs_hz, d.sonde_hz, d.tle.as_str(), d.drm), (145_825_000, 403_000_000, "auto", true));
+    let p = dir("hobby").join("settings.toml");
+    std::fs::write(&p, "aprs_hz = 144390000\nsonde_hz = 410000000\ntle = \"../etc/passwd\"\ndrm = false").unwrap();
+    let s = load(&p);
+    assert_eq!((s.aprs_hz, s.sonde_hz, s.tle.as_str(), s.drm), (144_390_000, 406_000_000, "auto", false), "out of band clamps, a path is refused");
+    let s = Settings { aprs_hz: 144_950_000, sonde_hz: 404_500_000, tle: "weather-1".into(), drm: false, ..d };
+    save(&p, &s).unwrap();
+    assert_eq!(load(&p), s);
+    let hub = SettingsHub::new(Settings::default(), dir("hobby-hub").join("settings.toml"));
+    hub.apply(SettingChange::AprsHz(144_800_000));
+    hub.apply(SettingChange::AprsHz(150_000_000));
+    hub.apply(SettingChange::SondeHz(401_500_000));
+    hub.apply(SettingChange::SondeHz(1));
+    hub.apply(SettingChange::Tle("amateur".into()));
+    hub.apply(SettingChange::Tle("a/b".into()));
+    hub.apply(SettingChange::Drm(false));
+    let g = hub.get();
+    assert_eq!((g.aprs_hz, g.sonde_hz, g.tle.as_str(), g.drm), (144_800_000, 401_500_000, "amateur", false));
+}
+
 /// Security audit M1: the hotspot password changes when a phone is forgotten (the default), or at every start (the
 /// stricter choice). Read, checked, saved and stepped.
 #[test]
@@ -625,8 +650,7 @@ fn devices_round_trip_and_bad_values_are_held() {
 #[test]
 fn camera_round_trip_and_bad_values_are_held() {
     let p = dir("camera").join("settings.toml");
-    let mut s = Settings::default();
-    s.camera = oneauto_camera::Settings { device: "/dev/video2".into(), mirror: true, keep_s: 7, guide_width: 80, ..Default::default() };
+    let s = Settings { camera: oneauto_camera::Settings { device: "/dev/video2".into(), mirror: true, keep_s: 7, guide_width: 80, ..Default::default() }, ..Default::default() };
     save(&p, &s).unwrap();
     assert_eq!(load(&p), s);
     std::fs::write(&p, "[camera]\ndevice = \"/dev/video0 ! filesink location=/x\"\nguide_width = 1000\nkeep_s = 99\n").unwrap();
@@ -661,8 +685,7 @@ fn low_battery_cut_off_defaults_off_and_steps() {
 #[test]
 fn screen_round_trip_and_a_bad_calibration_is_none() {
     let p = dir("screen").join("settings.toml");
-    let mut s = Settings::default();
-    s.screen = oneauto_screen::Settings { touch_cal: vec![-1.0, 0.0, 799.0, 0.0, 1.0, 10.0], night_by: oneauto_screen::NightBy::Sun, night_by_clock: None, night_from_h: 20, night_to_h: 7, hdmi_off_with_ignition: true };
+    let s = Settings { screen: oneauto_screen::Settings { touch_cal: vec![-1.0, 0.0, 799.0, 0.0, 1.0, 10.0], night_by: oneauto_screen::NightBy::Sun, night_by_clock: None, night_from_h: 20, night_to_h: 7, hdmi_off_with_ignition: true, second: oneauto_screen::second::Second { mode: oneauto_screen::second::SecondMode::Cluster, rotation: 90, ..Default::default() } }, ..Default::default() };
     save(&p, &s).unwrap();
     assert_eq!(load(&p), s);
     std::fs::write(&p, "[screen]\ntouch_cal = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]\nnight_from_h = 30\n").unwrap();
@@ -672,8 +695,7 @@ fn screen_round_trip_and_a_bad_calibration_is_none() {
     std::fs::write(&p, "[screen]\nnight_by_clock = true\nnight_from_h = 21\n").unwrap();
     let c = load(&p).screen;
     assert!(c.night_by == oneauto_screen::NightBy::Hours && c.night_from_h == 21 && c.night_by_clock.is_none(), "{c:?}");
-    let mut s = Settings::default();
-    s.screen = c;
+    let s = Settings { screen: c, ..Default::default() };
     save(&p, &s).unwrap();
     assert!(!std::fs::read_to_string(&p).unwrap().contains("night_by_clock"));
 }
@@ -793,6 +815,42 @@ fn media_isolate_decode_defaults_off() {
     assert!(!load(&p).media.isolate_decode, "a wrong type: the default");
 }
 
+/// `[speech] language` (English by default) and `[map] label_language` (auto): read, validated, set through the hub.
+#[test]
+fn speech_and_map_label_languages() {
+    let d = dir("languages");
+    let p = d.join("settings.toml");
+    let s = Settings::default();
+    assert_eq!((s.speech.language.as_str(), s.map.label_language.as_str()), ("en", "auto"));
+    std::fs::write(&p, "[speech]\nlanguage = \"kn\"\n[map]\nlabel_language = \"local\"\n").unwrap();
+    let l = load(&p);
+    assert_eq!((l.speech.language.as_str(), l.speech.volume, l.map.label_language.as_str()), ("kn", 80, "local"));
+    assert!(oneauto::settings::check_strict(&p).is_ok());
+    std::fs::write(&p, "[speech]\nlanguage = \"xx\"\n[map]\nlabel_language = \"klingon\"\n").unwrap();
+    let l = load(&p);
+    assert_eq!((l.speech.language.as_str(), l.map.label_language.as_str()), ("en", "auto"), "not a choice: the defaults");
+    let hub = SettingsHub::new(Settings::default(), p.clone());
+    hub.apply(SettingChange::SpeechLanguage("ta".into()));
+    hub.apply(SettingChange::MapLabelLanguage("english".into()));
+    hub.apply(SettingChange::SpeechLanguage("fr".into()));
+    hub.apply(SettingChange::MapLabelLanguage("x".into()));
+    let g = hub.get();
+    assert_eq!((g.speech.language.as_str(), g.map.label_language.as_str()), ("ta", "english"));
+}
+
+/// `call_mic_eq`: flat (empty) by default; a valid seven-band text is kept; nonsense keeps the default.
+#[test]
+fn call_mic_eq_is_flat_by_default_and_validated() {
+    let p = dir("miceq").join("settings.toml");
+    assert_eq!(Settings::default().call_mic_eq, "");
+    std::fs::write(&p, "call_mic_eq = \"0,-3,2,0,4,0,0\"\n").unwrap();
+    assert_eq!(load(&p).call_mic_eq, "0,-3,2,0,4,0,0");
+    for bad in ["1,2", "0,0,0,0,0,0,40", "loud"] {
+        std::fs::write(&p, format!("call_mic_eq = \"{bad}\"\n")).unwrap();
+        assert_eq!(load(&p).call_mic_eq, "", "{bad}");
+    }
+}
+
 /// `[speech]`: spoken directions on at 80 % by default and in every file before it; the file's values held in range; the
 /// hub's switch and steps save; a wrong type keeps the defaults.
 #[test]
@@ -813,7 +871,7 @@ fn speech_voice_and_volume() {
     assert_eq!(load(&p).speech.volume, 10, "never silent by the slider: the switch is off for that");
     std::fs::write(&p, "[speech]\nvoice = \"yes\"\n").unwrap();
     assert_eq!(load(&p).speech, s.speech, "a wrong type: the defaults");
-    let off = Settings { speech: oneauto::settings::SpeechSettings { voice: false, volume: 30 }, ..Default::default() };
+    let off = Settings { speech: oneauto::settings::SpeechSettings { voice: false, volume: 30, language: "en".into() }, ..Default::default() };
     save(&p, &off).unwrap();
     assert!(std::fs::read_to_string(&p).unwrap().contains("[speech]\nvoice = false\nvolume = 30"));
     assert_eq!(load(&p), off);
@@ -826,4 +884,62 @@ fn speech_voice_and_volume() {
     assert_eq!(hub.get().speech.volume, 100);
     hub.apply(SettingChange::SpeechVolumeStep(-1000));
     assert_eq!(hub.get().speech.volume, 10);
+}
+
+/// `[navigation] speed_alert`: off by default and in every file before it; read, saved, strictly checked; the hub's switch.
+#[test]
+fn navigation_speed_alert() {
+    let d = dir("navigation");
+    let p = d.join("settings.toml");
+    assert!(!Settings::default().navigation.speed_alert);
+    std::fs::write(&p, "core = \"main\"\n").unwrap();
+    assert!(!load(&p).navigation.speed_alert, "an old file");
+    std::fs::write(&p, "[navigation]\nspeed_alert = true\n").unwrap();
+    assert!(load(&p).navigation.speed_alert);
+    assert!(oneauto::settings::check_strict(&p).is_ok());
+    std::fs::write(&p, "[navigation]\nspeed_alert = \"yes\"\n").unwrap();
+    assert!(!load(&p).navigation.speed_alert, "a wrong type: the default");
+    let on = Settings { navigation: oneauto::settings::NavigationSettings { speed_alert: true }, ..Default::default() };
+    save(&p, &on).unwrap();
+    assert!(std::fs::read_to_string(&p).unwrap().contains("[navigation]\nspeed_alert = true"));
+    assert_eq!(load(&p), on);
+    let hub = SettingsHub::new(Settings::default(), p.clone());
+    hub.apply(SettingChange::SpeedAlert(true));
+    assert!(hub.get().navigation.speed_alert && load(&p).navigation.speed_alert, "saved");
+}
+
+/// `[perf] renderer`: software by default and in every older file; "gpu" is accepted (and runs software in a build without
+/// the GPU path); an unknown word or a wrong type keeps the default.
+#[test]
+fn perf_renderer() {
+    let d = dir("perf");
+    let p = d.join("settings.toml");
+    assert_eq!(Settings::default().perf.renderer, "software");
+    std::fs::write(&p, "core = \"main\"\n").unwrap();
+    assert_eq!(load(&p).perf.renderer, "software");
+    std::fs::write(&p, "[perf]\nrenderer = \"gpu\"\n").unwrap();
+    let l = load(&p);
+    assert_eq!((l.perf.renderer.as_str(), l.perf.effective()), ("gpu", "software"));
+    assert!(oneauto::settings::check_strict(&p).is_ok());
+    std::fs::write(&p, "[perf]\nrenderer = \"vulkan\"\n").unwrap();
+    assert_eq!(load(&p).perf.renderer, "software");
+    std::fs::write(&p, "[perf]\nrenderer = 3\n").unwrap();
+    assert_eq!(load(&p).perf.renderer, "software");
+    save(&p, &l).unwrap();
+    assert!(std::fs::read_to_string(&p).unwrap().contains("[perf]\nrenderer = \"gpu\""));
+}
+
+/// `SettingChange::CallMicEq` (the calibration page's result and Reset): a valid seven-band text is kept and saved, an
+/// invalid one is ignored, the empty text resets.
+#[test]
+fn call_mic_eq_changes_are_validated() {
+    let p = dir("miceq-change").join("settings.toml");
+    let hub = SettingsHub::new(Settings::default(), p.clone());
+    hub.apply(SettingChange::CallMicEq("0,2,0,-2,-4,-6,0".into()));
+    hub.apply(SettingChange::CallMicEq("40,0,0,0,0,0,0".into()));
+    hub.apply(SettingChange::CallMicEq("loud".into()));
+    assert_eq!(hub.get().call_mic_eq, "0,2,0,-2,-4,-6,0");
+    assert_eq!(load(&p).call_mic_eq, "0,2,0,-2,-4,-6,0", "saved");
+    hub.apply(SettingChange::CallMicEq(String::new()));
+    assert_eq!(hub.get().call_mic_eq, "");
 }

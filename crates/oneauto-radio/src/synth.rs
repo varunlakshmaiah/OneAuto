@@ -263,10 +263,58 @@ impl Am {
     }
 }
 
+/// A looped data baseband (APRS audio, a sonde's bits) at 48 kHz, frequency modulated.
+pub struct Data {
+    loop_: Vec<f32>,
+    dev: f32,
+    step: f32,
+    phase: f32,
+    /// Samples made so far, and the output rate (the loop's position is exact integer arithmetic).
+    k: u64,
+    rate: u64,
+}
+
+impl Data {
+    pub fn new(loop_: Vec<f32>, deviation: f32, offset: f64, rate: u32) -> Self {
+        Data { loop_, dev: TAU * deviation / rate as f32, step: (std::f64::consts::TAU * offset / f64::from(rate)) as f32, phase: 0.0, k: 0, rate: u64::from(rate) }
+    }
+    #[inline]
+    pub fn sample(&mut self) -> (f32, f32) {
+        let m = self.loop_[(self.k * 48_000 / self.rate) as usize % self.loop_.len()];
+        self.k += 1;
+        self.phase = wrap(self.phase + self.step + self.dev * m);
+        fast_cis(self.phase)
+    }
+}
+
+/// The APRS station's loop: three position reports a few seconds apart, with silence between.
+fn aprs_loop() -> Vec<f32> {
+    let mut v = vec![0.0; 24_000];
+    for (i, info) in [&b"!1305.20N/08016.00E>OneAuto demo car"[..], b"=1258.10N/07738.50E-Demo home station", b"!1301.50N/08017.20E#Demo relay"].iter().enumerate() {
+        let call = ["VU3DEM-9", "VU2HOM", "VU3REL-1"][i];
+        v.extend(crate::aprs::modulate(&crate::aprs::ax25(call, "APRS", &["WIDE1-1"], info), 25).iter().map(|x| 0.7 * x));
+        v.extend(vec![0.0; 48_000]);
+    }
+    v
+}
+
+/// The sonde's loop: three frames a second apart, climbing.
+fn sonde_loop() -> Vec<f32> {
+    let mut v = Vec::new();
+    for i in 0..3u16 {
+        let fix = crate::sonde::Fix { serial: "N1230001".into(), frame: 100 + i, lat: 13.2 + 0.001 * f64::from(i), lon: 80.3, alt_m: 9_000.0 + 25.0 * f64::from(i), climb: 5.0, sats: 10 };
+        let mut f = crate::sonde::frame_samples(&crate::sonde::make_frame(&fix), 4_800);
+        f.resize(48_000, 0.0);
+        v.extend(f);
+    }
+    v
+}
+
 pub enum Tx {
     Fm(Box<Fm>),
     Am(Am),
     Tone(Osc),
+    Data(Box<Data>),
 }
 
 impl Tx {
@@ -280,6 +328,8 @@ impl Tx {
             Kind::Nfm => Tx::Fm(Box::new(Fm::new(st, prog, offset, rate, unix, 5_000.0))),
             Kind::Usb => Tx::Am(Am::new(Programme::Tones { left: 1000.0, right: 0.0 }, offset, rate, 1)),
             Kind::Tone => Tx::Tone(Osc::new(offset, f64::from(rate))),
+            Kind::Aprs => Tx::Data(Box::new(Data::new(aprs_loop(), 3_000.0, offset, rate))),
+            Kind::Sonde => Tx::Data(Box::new(Data::new(sonde_loop(), 2_400.0, offset, rate))),
         }
     }
 
@@ -289,6 +339,7 @@ impl Tx {
             Tx::Fm(f) => f.sample(),
             Tx::Am(a) => a.sample(),
             Tx::Tone(o) => o.sample(),
+            Tx::Data(d) => d.sample(),
         }
     }
 }

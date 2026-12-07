@@ -215,6 +215,12 @@ pub struct NavView {
     /// The research (G): the phone recalculates (status 3), and the road you are on.
     pub rerouting: bool,
     pub current_road: String,
+    /// OneAuto's own guidance: "Stop 2 of 3" with several stops, whether Skip stop is offered, the posted limit as a number
+    /// in the user's speed unit ("" none) and whether the car is over it.
+    pub stop: String,
+    pub can_skip: bool,
+    pub limit: String,
+    pub speeding: bool,
 }
 
 /// The card while Android Auto guides: a turn, a step or a distance (the older 0x8004/0x8005 or the newer
@@ -259,7 +265,7 @@ pub fn nav_view_in(n: &NavUpdate, u: Units) -> NavView {
     };
     let remaining = n.position.as_ref().map_or(String::new(), |p| {
         let far = p.remaining_m.map(|m| u.fmt_metres(f64::from(m))).or_else(|| p.remaining_display.as_deref().filter(|d| !d.trim().is_empty()).map(|d| with_unit(d, p.remaining_unit)));
-        let time = p.remaining_s.filter(|&s| s >= 0).map(|s| duration_text(i64::from(s) / 60));
+        let time = p.remaining_s.filter(|&s| s >= 0).map(|s| duration_text(s / 60));
         [far, time].into_iter().flatten().collect::<Vec<_>>().join(" · ")
     });
     NavView {
@@ -276,6 +282,7 @@ pub fn nav_view_in(n: &NavUpdate, u: Units) -> NavView {
         remaining,
         rerouting: n.status == Some(3),
         current_road: n.position.as_ref().and_then(|p| p.current_road.clone()).unwrap_or_default(),
+        ..NavView::default()
     }
 }
 
@@ -443,6 +450,19 @@ static RACE_FONTS: [&[u8]; 2] = [
     include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/ui/fonts/race/ShareTechMono-Regular.ttf")),
 ];
 
+/// Noto Sans per Indian script (ui/fonts/indic, SIL OFL 1.1; Regular, hinted, unmodified; 880 KB together): the script
+/// tag for fontique's fallback map and the font. Slint's software renderer shapes with parley (harfrust), so conjuncts
+/// and vowel signs come out right; what it lacks on a device with no system fonts is a face per script, so each is
+/// registered and made the fallback of its script: a place, track or Wi-Fi name in Devanagari, Kannada, Tamil, Telugu
+/// or Bengali is drawn in that face while Latin stays in the theme's font.
+pub const INDIC_FONTS: [(&[u8; 4], &[u8]); 5] = [
+    (b"Deva", include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/ui/fonts/indic/NotoSansDevanagari.ttf"))),
+    (b"Knda", include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/ui/fonts/indic/NotoSansKannada.ttf"))),
+    (b"Taml", include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/ui/fonts/indic/NotoSansTamil.ttf"))),
+    (b"Telu", include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/ui/fonts/indic/NotoSansTelugu.ttf"))),
+    (b"Beng", include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/ui/fonts/indic/NotoSansBengali.ttf"))),
+];
+
 std::thread_local! {
     static FONTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -456,6 +476,11 @@ pub fn register_fonts() -> bool {
     let mut collection = slint::fontique_012::shared_collection();
     for data in RACE_FONTS {
         collection.register_fonts(Blob::new(std::sync::Arc::new(data)), None);
+    }
+    use slint::fontique_012::fontique::{FallbackKey, Script};
+    for (script, data) in INDIC_FONTS {
+        let families = collection.register_fonts(Blob::new(std::sync::Arc::new(data)), None);
+        collection.set_fallbacks(FallbackKey::new(Script::from_bytes(*script), None), families.into_iter().map(|f| f.0));
     }
     true
 }

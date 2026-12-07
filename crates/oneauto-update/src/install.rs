@@ -19,7 +19,7 @@ pub enum Sector {
 
 /// The card as install and commit see it. The root helper's (bin/oneauto-update.rs) rewrites the two sectors in place
 /// through the raw partition, writes the slot's files under a/ or b/ in one read-write mount of p1 and its root
-/// through /dev/mmcblk0p6 or p3, syncs each, and reads back past the page cache (BLKFLSBUF).
+/// through /dev/mmcblk0p6 or p3 (or /dev/sda6 and sda3 on a USB SSD: disk.rs), syncs each, and reads back past the page cache (BLKFLSBUF).
 pub trait Card {
     fn read_sector(&mut self, s: Sector) -> io::Result<[u8; SECTOR]>;
     fn write_sector(&mut self, s: Sector, data: &[u8; SECTOR]) -> io::Result<()>;

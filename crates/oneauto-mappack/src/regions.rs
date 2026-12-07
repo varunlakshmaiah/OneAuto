@@ -156,6 +156,14 @@ pub fn parse_bbox(s: &str) -> Result<Bbox, String> {
     Ok(Bbox { west, south, east, north })
 }
 
+/// `b` grown by `km` on every side (clamped to the globe), so neighbouring packs overlap: routes cross between packs
+/// only where their boxes overlap and both road graphs hold the road.
+pub fn grow(b: Bbox, km: f64) -> Bbox {
+    let dlat = km / 111.0;
+    let dlon = km / (111.0 * b.south.abs().max(b.north.abs()).min(85.0).to_radians().cos());
+    Bbox { west: (b.west - dlon).max(-180.0), south: (b.south - dlat).max(-90.0), east: (b.east + dlon).min(180.0), north: (b.north + dlat).min(90.0) }
+}
+
 /// The smallest listed extract that holds `b` whole, for a box given by hand.
 pub fn pbf_for_bbox(b: &Bbox) -> Option<&'static str> {
     REGIONS.iter().filter(|r| r.bbox[0] <= b.west && r.bbox[1] <= b.south && r.bbox[2] >= b.east && r.bbox[3] >= b.north).min_by(|x, y| area(x).total_cmp(&area(y))).map(|r| r.pbf)
@@ -190,6 +198,9 @@ mod tests {
         assert_eq!(slug("Dadra and Nagar Haveli and Daman and Diu"), "dadra-and-nagar-haveli-and-daman-and-diu");
         assert_eq!(slug("  St. John's -- Bay "), "st-john-s-bay");
         assert_eq!(parse_bbox("77.3, 12.7,77.9,13.2").unwrap().east, 77.9);
+        let g = grow(parse_bbox("77,12,78,13").unwrap(), 5.0);
+        assert!((12.0 - g.south - 5.0 / 111.0).abs() < 1e-9 && g.west < 77.0 - 0.04 && g.east > 78.04);
+        assert_eq!(grow(parse_bbox("179,89,180,90").unwrap(), 50.0).east, 180.0);
         for bad in ["1,2,3", "5,1,4,2", "a,b,c,d", "0,0,200,1"] {
             assert!(parse_bbox(bad).is_err(), "{bad}");
         }

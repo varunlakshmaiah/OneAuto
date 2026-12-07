@@ -31,7 +31,7 @@ use gstreamer_video::prelude::VideoFrameExt;
 use gstreamer_video::{VideoFormat, VideoFrameRef, VideoInfo};
 
 use super::geometry::{Rect, fit_par, video_rects_in};
-use super::mode::{ModeChoice, modes_60, pick_mode};
+use super::mode::{ModeChoice, modes_60, pick_mode, pick_mode_capped};
 use crate::media::pipeline::RawFrame;
 use crate::video::decode::DecodedFrame;
 
@@ -482,6 +482,11 @@ struct CachedFb {
 pub struct Display {
     card: Card,
     size: (u32, u32),
+    /// The connector, and the planes this display holds (the video, the UI, the black primary of layout B, the cursor), so
+    /// a second output on another connector keeps clear of them (`second_ctx`).
+    con: u32,
+    con_name: String,
+    used_planes: Vec<u32>,
     crtc: Object,
     video_plane: Object,
     ui_plane: Object,
@@ -637,6 +642,13 @@ impl Display {
             let _ = card.destroy_framebuffer(fb);
             let _ = card.destroy_dumb_buffer(db);
         }
+        let used_planes: Vec<u32> = chosen
+            .iter()
+            .flat_map(|(_, r)| [Some(r.video), Some(r.ui), r.black])
+            .flatten()
+            .chain(cursor_plane(&caps))
+            .map(|i| u32::from(planes[i].0.id))
+            .collect();
         let (layout, roles) = chosen.ok_or_else(|| format!("no plane layout works on {con}: neither A (NV12 primary, ARGB8888 overlay) nor B (ARGB8888 primary, NV12 and ARGB8888 overlays)"))?;
         let black = black.filter(|_| roles.black.is_some());
         let black_fb = black.as_ref().map(|b| b.fb);
@@ -652,6 +664,9 @@ impl Display {
         };
         let display = Display {
             size,
+            con: u32::from(con.handle()),
+            con_name: format!("{con}"),
+            used_planes,
             crtc: crtc_obj,
             video_plane: take(roles.video),
             ui_plane: take(roles.ui),
@@ -681,6 +696,17 @@ impl Display {
         };
         log::info!("display {con} {}x{}@{} on CRTC {} ({path}, plane layout {layout:?})", size.0, size.1, mode.vrefresh(), u32::from(crtc));
         Ok(display)
+    }
+
+    /// What the second output needs from this display: the card's file (the same open file, so the same DRM master and
+    /// capabilities), and what this display holds. `Send`: the second output runs on a thread of its own.
+    pub fn second_ctx(&self) -> io::Result<SecondCtx> {
+        Ok(SecondCtx { card: self.card.0.try_clone()?, taken_con: self.con, taken_crtc: u32::from(self.crtc.id), taken_planes: self.used_planes.clone() })
+    }
+
+    /// The connector's name ("HDMI-A-1"), for the Devices page's second-screen choice.
+    pub fn connector_name(&self) -> &str {
+        &self.con_name
     }
 
     /// The opened mode's refresh rate in Hz.
@@ -764,6 +790,11 @@ impl Display {
 
     /// The UI back buffer: ARGB8888 (bytes B, G, R, A), premultiplied, rows of width x 4 bytes.
     /// Draw the whole frame after `wait_vblank` and before the commit that shows it.
+    /// The UI buffer `ui_buffer` hands out, read: the frame just drawn, before its commit (the second screen's mirror).
+    pub fn ui_frame(&self) -> &[u8] {
+        &self.ui[self.back].map[..(self.size.0 * self.size.1 * 4) as usize]
+    }
+
     pub fn ui_buffer(&mut self) -> &mut [u8] {
         let len = (self.size.0 * self.size.1 * 4) as usize;
         &mut self.ui[self.back].map[..len]
@@ -934,6 +965,123 @@ fn instant(at: Duration) -> Instant {
     now.checked_sub(mono.saturating_sub(at)).unwrap_or(now)
 }
 
+/// What `Display::second_ctx` hands the second output's thread.
+pub struct SecondCtx {
+    card: File,
+    taken_con: u32,
+    taken_crtc: u32,
+    taken_planes: Vec<u32>,
+}
+
+/// The second screen: another connected connector on the same card, its own CRTC, one plane (an ARGB8888 UI buffer, two of
+/// them swapped) and no video. Untested on hardware (docs/design/storage.md): written to the same KMS calls `Display` uses.
+/// Its commits are synchronous and ask for no page-flip event, so the shared file's event queue is the main display's alone.
+pub struct SecondOutput {
+    card: Card,
+    size: (u32, u32),
+    con: Object,
+    crtc: Object,
+    plane: Object,
+    bufs: [UiBuffer; 2],
+    back: usize,
+    pub name: String,
+}
+
+impl SecondOutput {
+    pub fn open(ctx: SecondCtx) -> Result<Self, String> {
+        let card = Card(ctx.card);
+        let res = card.resource_handles().map_err(|e| format!("second output: {e}"))?;
+        let con = res
+            .connectors()
+            .iter()
+            .filter(|&&c| u32::from(c) != ctx.taken_con)
+            .filter_map(|&c| card.get_connector(c, true).ok())
+            // HDMI only (the DSI panel is the main screen's, and nothing else is a monitor).
+            .find(|c| c.state() == connector::State::Connected && c.interface() == connector::Interface::HDMIA)
+            .ok_or("no second HDMI display connected")?;
+        let modes: Vec<Mode> = con.modes().iter().filter(|m| !m.flags().contains(ModeFlags::INTERLACE)).copied().collect();
+        let choices: Vec<ModeChoice> = modes
+            .iter()
+            .map(|m| ModeChoice { width: m.size().0, height: m.size().1, refresh: m.vrefresh(), preferred: m.mode_type().contains(ModeTypeFlags::PREFERRED) })
+            .collect();
+        let mode = modes[pick_mode_capped(&choices)?];
+        let free = |c: &crtc::Handle| u32::from(*c) != ctx.taken_crtc;
+        let crtc = con
+            .current_encoder()
+            .into_iter()
+            .chain(con.encoders().iter().copied())
+            .filter_map(|e| card.get_encoder(e).ok())
+            .find_map(|e| e.crtc().filter(free).or_else(|| res.filter_crtcs(e.possible_crtcs()).into_iter().find(free)))
+            .ok_or_else(|| format!("no free CRTC for {con}"))?;
+        // One plane for this CRTC that the main display does not hold and that takes ARGB8888: the primary first.
+        let mut best: Option<(bool, Object)> = None;
+        for plane in card.plane_handles().map_err(|e| format!("second output: {e}"))? {
+            let Ok(info) = card.get_plane(plane) else { continue };
+            if ctx.taken_planes.contains(&u32::from(plane)) || !res.filter_crtcs(info.possible_crtcs()).contains(&crtc) || info.crtc().is_some_and(|c| c != crtc) {
+                continue;
+            }
+            if !info.formats().contains(&(DrmFourcc::Argb8888 as u32)) {
+                continue;
+            }
+            let obj = Object::new(&card, plane)?;
+            let kind = obj.props.get(TYPE).map(|&(_, v)| v);
+            let primary = kind == Some(PlaneType::Primary as u64);
+            if (primary || kind == Some(PlaneType::Overlay as u64)) && best.as_ref().is_none_or(|b| primary && !b.0) {
+                best = Some((primary, obj));
+            }
+        }
+        let plane = best.ok_or_else(|| format!("no free plane for {con}"))?.1;
+        let size = (u32::from(mode.size().0), u32::from(mode.size().1));
+        let screen = Rect { x: 0, y: 0, w: size.0, h: size.1 };
+        let bufs = [ui_buffer(&card, size)?, ui_buffer(&card, size)?];
+        let (con_obj, crtc_obj) = (Object::new(&card, con.handle())?, Object::new(&card, crtc)?);
+        let blob: u64 = card.create_property_blob(&mode).map_err(|e| format!("mode blob: {e}"))?.into();
+        let mut req = AtomicModeReq::new();
+        con_obj.set(&mut req, CRTC_ID, id(crtc))?;
+        crtc_obj.set(&mut req, MODE_ID, blob)?;
+        crtc_obj.set(&mut req, ACTIVE, 1)?;
+        show(&mut req, &plane, crtc_obj.id, bufs[0].fb, screen, screen)?;
+        card.atomic_commit(AtomicCommitFlags::TEST_ONLY | AtomicCommitFlags::ALLOW_MODESET, req.clone()).map_err(|e| format!("second output on {con}: the driver refused: {e}"))?;
+        card.atomic_commit(AtomicCommitFlags::ALLOW_MODESET, req).map_err(|e| format!("modeset on {con}: {e}"))?;
+        let name = format!("{con}");
+        log::info!("second display {name} {}x{}@{} on CRTC {}", size.0, size.1, mode.vrefresh(), u32::from(crtc));
+        Ok(SecondOutput { card, size, con: con_obj, crtc: crtc_obj, plane, bufs, back: 1, name })
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    /// The buffer to draw the next picture into (premultiplied ARGB8888, B G R A), the one not on screen.
+    pub fn buffer(&mut self) -> &mut [u8] {
+        let len = (self.size.0 * self.size.1 * 4) as usize;
+        &mut self.bufs[self.back].map[..len]
+    }
+
+    /// Shows what `buffer` holds: one blocking atomic commit (no event asked for), then the buffers swap.
+    pub fn present(&mut self) -> Result<(), String> {
+        let mut req = AtomicModeReq::new();
+        self.plane.set(&mut req, FB_ID, id(self.bufs[self.back].fb))?;
+        self.card.atomic_commit(AtomicCommitFlags::empty(), req).map_err(|e| format!("second output: {e}"))?;
+        self.back ^= 1;
+        Ok(())
+    }
+
+    /// The output off (a monitor with no signal sleeps) and the card file given back.
+    pub fn close(self) {
+        let mut req = AtomicModeReq::new();
+        let off = (|| {
+            self.plane.set(&mut req, FB_ID, 0)?;
+            self.plane.set(&mut req, CRTC_ID, 0)?;
+            self.con.set(&mut req, CRTC_ID, 0)?;
+            self.crtc.set(&mut req, ACTIVE, 0)
+        })();
+        if off.is_ok() {
+            let _ = self.card.atomic_commit(AtomicCommitFlags::ALLOW_MODESET, req);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -999,7 +1147,11 @@ mod tests {
         assert_eq!(result, Ok(()));
         assert_eq!(tried, [edge, Some(None)], "the same commit again, the pointer hidden");
         tried.clear();
-        m.commit(|pos| Ok::<_, &str>(tried.push(pos))).unwrap();
+        m.commit(|pos| {
+            tried.push(pos);
+            Ok::<_, &str>(())
+        })
+        .unwrap();
         assert_eq!(tried, [None], "the next frame carries no stale move");
         // A failed retry is a display error; the move waits for the next commit.
         m.pending = Some(Some((5, 5)));
@@ -1035,3 +1187,4 @@ mod tests {
         write.join().unwrap();
     }
 }
+

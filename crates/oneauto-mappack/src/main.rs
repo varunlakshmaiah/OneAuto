@@ -17,11 +17,12 @@ const HELP: &str = "oneauto-mappack: offline map packs for OneAuto
 
   list-regions [--urls]                         the built-in regions (India's states and union territories, cities, countries)
   fetch (--region NAME | --bbox W,S,E,N) --out DIR --accept-terms
-        [--maxzoom N] [--date YYYYMMDD | --tiles-url URL] [--pbf-url URL] [--cache DIR] [--tiles-only]
+        [--margin KM] [--maxzoom N] [--date YYYYMMDD | --tiles-url URL] [--pbf-url URL] [--cache DIR] [--tiles-only]
                                                 download the region's vector tiles to DIR/tiles.pmtiles (a bbox extract by
                                                 HTTP range requests from a Protomaps daily build) and the OpenStreetMap
-                                                extract to the cache folder
-  build --pbf FILE --tiles FILE --out DIR --id ID --name NAME --bbox W,S,E,N [--source TEXT]
+                                                extract to the cache folder; --margin KM grows the box on every side so
+                                                neighbouring packs overlap and a route can cross from one to the other
+  build --pbf FILE --tiles FILE --out DIR --id ID --name NAME --bbox W,S,E,N [--margin KM] [--source TEXT]
                                                 make the pack folder DIR (tiles, route graph, place index, manifest)
   verify DIR                                    check a pack: manifest, checksums, PMTiles header, sizes
   install --pack DIR --to MAPS [--force]        copy a pack into the maps folder of the card or USB drive and verify the copy
@@ -47,6 +48,12 @@ fn need<'a>(m: &'a HashMap<String, String>, k: &str) -> Result<&'a str, String> 
 }
 
 fn region_or_bbox(m: &HashMap<String, String>) -> Result<(Bbox, Option<&'static regions::Region>), String> {
+    let (b, r) = region_or_bbox_raw(m)?;
+    let km = m.get("margin").map(|v| v.parse::<f64>().ok().filter(|k| (0.0..=100.0).contains(k)).ok_or("--margin is kilometres, 0 to 100")).transpose()?;
+    Ok((km.map_or(b, |k| regions::grow(b, k)), r))
+}
+
+fn region_or_bbox_raw(m: &HashMap<String, String>) -> Result<(Bbox, Option<&'static regions::Region>), String> {
     match (m.get("region"), m.get("bbox")) {
         (Some(n), None) => {
             let r = regions::find(n).ok_or_else(|| format!("no region named {n:?}; see `oneauto-mappack list-regions`, or use --bbox"))?;

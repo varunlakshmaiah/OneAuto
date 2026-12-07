@@ -1,0 +1,17 @@
+[package]
+name = "oneauto-dashcam"
+description = "OneAuto's dashcam: loop recording to segments on a USB drive, retention, incident protection, sidecar files, and the encoder's pipeline"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Tier 3: nothing here runs until the dashcam is enabled and the ignition is on (after the first frame). The policy
+# (rotation, retention, incidents, sidecars) is plain std over a directory and two seams (Encoder, Drive), tested with
+# fakes; the encoder itself is GStreamer's v4l2h264enc in OneAuto's process, built by the app from `pipeline`.
+[dependencies]
+oneauto-camera = { path = "../oneauto-camera" }
+serde = { version = "1", features = ["derive"] }
+log = "0.4"
+rustix = { version = "1", features = ["fs"] }

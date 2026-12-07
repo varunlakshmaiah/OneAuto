@@ -51,6 +51,7 @@ bcm2835-mmc
 !i2c-bcm2835
 !rtc-ds1307
 !pwm-bcm2835
+!spidev
 # The Vehicle screen's USB serial OBD-II adapters (tier 3): built but not loaded from this list, which loads only with
 # wireless on: oneauto-modules loads them by name after the power set, whatever the wireless setting, before it locks
 # module loading; they bind only to an adapter plugged in. mdev.conf gives their ttyUSB and ttyACM nodes to oneauto.
@@ -87,6 +88,16 @@ bcm2835-mmc
 !saa7115
 !tuner
 !stk1160
+# CSI cameras (docs/design/cameras.md): built, and loaded by name by oneauto-modules only when the device tree has a camera
+# sensor (config.txt's imx219, imx477 or imx708 overlay, or camera_auto_detect=1 finding one).
+!i2c-mux
+!i2c-mux-pinctrl
+!bcm2835-unicam
+!bcm2835-isp
+!dw9807-vcm
+!imx219
+!imx477
+!imx708
 # 0.12 (f-vehnet): CAN (tier 3): built but not loaded from this list: oneauto-modules loads them by name after the
 # camera set, before it locks module loading. spi-bcm2835 and mcp251x bind only when oneauto-canup applies the CAN HAT's
 # overlay (OneAuto's first CAN request).
@@ -95,3 +106,10 @@ bcm2835-mmc
 !can_dev
 !spi_bcm2835
 !mcp251x
+# USB drive mode (docs/design/storage.md): the USB-C port as a USB mass-storage device: built but not loaded from this list:
+# oneauto-modules loads them by name, in this order, after the CAN set and before it locks module loading, and only when
+# config.txt put the port in device mode (dtoverlay=dwc2,dr_mode=peripheral: the boot option USB-C as a USB device). A boot
+# without the option loads none. Modules cannot be loaded after the lock, so choosing the mode takes a restart.
+!dwc2
+!libcomposite
+!usb_f_mass_storage

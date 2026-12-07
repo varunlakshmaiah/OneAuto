@@ -324,9 +324,7 @@ fn keys_go_to_ui_when_not_projecting() {
         press(key);
         assert_eq!(ui_got(&ui), [UiInput::Key(k)], "{key:?}");
     }
-    for key in [K::KEY_A] {
-        press(key);
-    }
+    press(K::KEY_A);
     assert_eq!((ui_got(&ui), keys_sent(&phone)), (vec![], vec![]));
     hub.update(|s| s.volume = 95);
     press(K::KEY_VOLUMEUP);
@@ -657,6 +655,7 @@ fn action(a: i32) -> PointerAction {
 }
 
 /// A key route whose local music commands land in the returned list, with the music owner to set.
+#[allow(clippy::type_complexity)] // a test's fixture tuple
 fn music_route(name: &str) -> (KeyRoute, OutboxRx, Router, std::sync::mpsc::Receiver<UiInput>, MusicOwner, std::sync::Arc<std::sync::Mutex<Vec<Cmd>>>) {
     let outbox = Outbox::new();
     let phone = outbox.open();

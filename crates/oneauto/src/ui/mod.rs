@@ -17,6 +17,7 @@
 
 pub mod apps;
 pub mod devices;
+pub mod hardware;
 pub mod vehnet;
 pub mod drive;
 mod focus;
@@ -65,14 +66,22 @@ pub mod messages;
 // f-maps: the Map page.
 pub mod map;
 mod maps;
+// Apps › Dashcam.
+pub mod dashcam;
+pub mod miccal;
 // Offline navigation: search, route preview and guidance (tier 3).
 pub mod navigate;
 pub mod network;
 pub mod camera;
 pub mod screen;
+pub mod second;
 // f-radio: the Radio page.
 pub mod radio;
+// f-radio hobby modes: APRS, radiosondes, satellite passes, DRM.
+pub mod hobby;
 pub mod vehicle;
+pub mod climate;
+pub mod parts;
 
 use app::{AppTile, ButtonId, DspChoice, DspCol, DspSlider, HomeCard, Icons, KeyCap, Live, MediaRow, MediaTile, RecentRow, SettingRow, StatusSlot, Theme};
 use keyboard::{Key, Keyboard, Layout};
@@ -106,6 +115,16 @@ pub enum UiInput {
     /// Security review 0.12.0: a key from a device whose process OneAuto doesn't trust (the canbox, through the CAN
     /// process): as `Key`, except that Enter never presses anything on a page that gates security (`gates_security`).
     Untrusted(UiKey),
+    /// Vehicle parts: a turn of the second knob that is not a scroll or a volume step: the page it is on decides (the map
+    /// zooms, the radio seeks, Climate sets the temperature); any other page ignores it.
+    Dial(Dial, i32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dial {
+    Zoom,
+    Tune,
+    Temperature,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -166,6 +185,8 @@ pub enum UiAction {
     SaveQueue(String),
     /// A command for the player, through the media thread.
     Media(Cmd),
+    /// Storage and hardware: a boot option, or USB drive mode's start and end (ui::hardware, crate::hardware).
+    Hw(crate::hardware::HwCmd),
     /// w2-ui-shell: the phone and vehicle pages, and Android Auto's connect flow: the choice, then a way's steps.
     OpenPhone,
     OpenVehicle,
@@ -191,8 +212,19 @@ pub enum UiAction {
     OpenAbout,
     /// Settings › Connections › Maps.
     OpenMaps,
+    /// Apps › Dashcam, and its buttons (Save incident now, Protect, Delete) for the display thread's recorder.
+    OpenDashcam,
+    Dashcam(crate::dashcam::DashCmd),
+    /// Settings › Sound › Phone calls › Calibrate microphone, and its Start / Cancel (the display thread owns the capture).
+    OpenMicCal,
+    MicCalStart,
     /// Offline navigation: the search page (the Map page's Navigate key).
     OpenNavSearch,
+    /// Offline navigation: the list of the route's stops.
+    OpenNavStops,
+    /// Vehicle parts: the Climate page, and a Bluetooth OBD scan, pair or forget (the display thread runs it).
+    OpenClimate,
+    Parts(parts::PartsCmd),
     /// N-1: Settings › Phone and wireless › Network, and a command for the network helper (oneauto::net).
     OpenNetwork,
     Net(oneauto_net::proto::Cmd),
@@ -231,6 +263,8 @@ pub enum UiAction {
     OpenRadio,
     OpenRadioTools(u32),
     OpenEmergency,
+    /// f-radio hobby modes: Radio tools' Hobby page.
+    OpenHobby,
     Radio(crate::radio::RadioCmd),
 }
 
@@ -435,6 +469,9 @@ enum Tap {
 struct View {
     /// f-radio: the Radio page, and what it shows of the radio.
     radio: radio::Page,
+    /// f-radio hobby modes: the Hobby page, and when it was last redrawn (its ages and sky plot move with the time).
+    hobby: hobby::Page,
+    hobby_at: Option<Instant>,
     settings: Settings,
     bench: bool,
     /// The display's 60 Hz sizes, as "WIDTHxHEIGHT".
@@ -533,6 +570,9 @@ struct View {
     nav_seen: Option<(u64, crate::units::Units, bool, Screen)>,
     nav_phase: navigate::Phase,
     nav_rows: usize,
+    /// An installed map pack has roads to navigate with (looked for when Home opens); tests may set it.
+    nav_ready: bool,
+    nav_ready_set: bool,
     heard: Vec<String>,
     take_on: bool,
     cards: Vec<crate::audio::out::Card>,
@@ -587,6 +627,16 @@ struct View {
     /// N-1: Wi-Fi internet as the network helper last said, and the panel over the Network page.
     net: crate::net::NetView,
     net_panel: Option<network::Panel>,
+    /// Apps › Dashcam: what the display thread last gave it (read while the page shows), the clip tapped, and whether
+    /// Delete is asking; whether the dashcam records now and flags an incident (the status bar's dot, the strip).
+    dash: Option<crate::dashcam::View>,
+    dash_sel: Option<String>,
+    dash_ask: bool,
+    dash_flags: (bool, bool),
+    /// The cameras the dashcam's choice lists: the USB capture devices (path, name) and whether a CSI camera is on the
+    /// ribbon, read from sysfs when Settings or Devices opens.
+    cameras: Vec<(String, String)>,
+    csi: bool,
     /// N-2: the Software update page's action now (none while something runs), and Home's update line this boot.
     update_button: Option<oneauto_update::ui::Button>,
     update_notice: Option<String>,
@@ -595,6 +645,10 @@ struct View {
     devices_mode: devices::Mode,
     devices_info: devices::Info,
     devices_go: Vec<devices::Go>,
+    /// Vehicle parts: the Climate page's model, a BLE tyre sensor's wheel being learnt, the Climate profiles found.
+    climate: climate::Model,
+    learn: Option<parts::Learn>,
+    profiles: Vec<String>,
     /// f-mesh: the Messages page's row count, whether it has its top button, the unread messages (the Apps tile).
     msg_rows: usize,
     msg_action: bool,
@@ -676,10 +730,17 @@ enum Typing {
 /// The longest text the keyboard takes.
 const TYPED: usize = 256;
 
+/// Where the Climate profiles (`*.profile`) are, beside the DBC files; oneauto-canup copies them to root's directory.
+pub const CLIMATE_DIR: &str = "/var/lib/oneauto/dbc";
+
+/// One settings section: its title and its rows.
+pub type Section = (&'static str, &'static [ButtonId]);
+/// One settings group: its tile's button, its title and its sections.
+pub type Group = (ButtonId, &'static str, &'static [Section]);
 /// Settings' groups (the 2026-12 redesign): each a tile on Settings' home, its sections, and each section's rows top
 /// to bottom; every setting once. Phones also lists the paired phones (list rows, three a phone, after its own).
 /// At 800×480 a section's rows fit without scrolling: none takes more than the page's height under its Back.
-pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
+pub const GROUPS: [Group; 7] = [
     (ButtonId::CatDisplay, "Display & Home", &[
         ("Brightness & night", &[ButtonId::Night, ButtonId::BrightDay, ButtonId::BrightNight]),
         ("Theme", &[ButtonId::Theme, ButtonId::Scheme]),
@@ -693,7 +754,7 @@ pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
         ("Output and microphone", &[ButtonId::OutCard, ButtonId::MicCard, ButtonId::OutProfile]),
         ("Sound processing", &[ButtonId::Dsp, ButtonId::Equaliser, ButtonId::Speakers, ButtonId::Loudness]),
         ("Music sources", &[ButtonId::Sources]),
-        ("Phone calls", &[ButtonId::CallCleanup]),
+        ("Phone calls", &[ButtonId::CallCleanup, ButtonId::MicCalPage]),
         ("Spoken directions", &[ButtonId::SpeechVoice, ButtonId::SpeechVolume]),
     ]),
     (ButtonId::CatPhone, "Phone & Android Auto", &[
@@ -705,18 +766,22 @@ pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
         ("Wi-Fi internet", &[ButtonId::NetSwitch, ButtonId::Network, ButtonId::Country]),
         ("Hotspot", &[ButtonId::Hotspot]),
         ("Mesh radio", &[ButtonId::MeshShare, ButtonId::Messages]),
-        ("Offline maps", &[ButtonId::MapsPage]),
+        ("Offline maps", &[ButtonId::MapsPage, ButtonId::SpeedAlert, ButtonId::MapLabels, ButtonId::SpeechLanguage]),
+        ("Bluetooth", &[ButtonId::BtObd, ButtonId::BleTpms]),
+        ("Hobby radio", &[ButtonId::AprsRegion, ButtonId::SondeFreq, ButtonId::TleFile, ButtonId::DrmSwitch]),
     ]),
     (ButtonId::CatVehicle, "Vehicle", &[
-        ("Devices and sensors", &[ButtonId::Devices, ButtonId::DriveSensors]),
-        ("Controls", &[ButtonId::Controls]),
+        ("Devices and sensors", &[ButtonId::Devices, ButtonId::DriveSensors, ButtonId::ClimateProfile, ButtonId::Controls]),
         ("Drive displays", &[ButtonId::DriveDemo, ButtonId::TestAlert]),
         ("Drive alerts", &[ButtonId::AlertCoolant, ButtonId::AlertBattery, ButtonId::AlertTyre]),
-        ("Reverse camera", &[ButtonId::Camera]),
+        ("Cameras", &[ButtonId::Camera, ButtonId::DashcamPage, ButtonId::DashEnabled, ButtonId::DashCamera]),
+        ("Dashcam recording", &[ButtonId::DashSegment, ButtonId::DashCap, ButtonId::DashG, ButtonId::DashAudio]),
+        ("Knob and ring", &[ButtonId::Knob2, ButtonId::KnobMap, ButtonId::RingSwitch, ButtonId::RingBright]),
     ]),
     (ButtonId::CatPower, "Power", &[
         ("After the ignition", &[ButtonId::Grace, ButtonId::Shutdown, ButtonId::Bench]),
         ("Restart or power off", &[ButtonId::Restart, ButtonId::PowerOff, ButtonId::PowerButton]),
+        ("Cooling fan", &[ButtonId::FanSwitch, ButtonId::FanOff, ButtonId::FanFull]),
     ]),
     (ButtonId::CatSystem, "System", &[
         ("Software update", &[ButtonId::SoftwareUpdate]),
@@ -772,12 +837,12 @@ pub enum Ctl {
 /// for the grace period, a sheet for a longer list, the theme's pickers; else a link to its page or an action.
 pub fn kind(b: ButtonId) -> Ctl {
     match b {
-        ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile | ButtonId::HdmiOff | ButtonId::CallCleanup | ButtonId::SpeechVoice => Ctl::Switch,
+        ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile | ButtonId::HdmiOff | ButtonId::CallCleanup | ButtonId::SpeechVoice | ButtonId::SpeedAlert | ButtonId::BleTpms | ButtonId::FanSwitch | ButtonId::Knob2 | ButtonId::RingSwitch | ButtonId::DashEnabled | ButtonId::DashAudio | ButtonId::DrmSwitch => Ctl::Switch,
         ButtonId::Night | ButtonId::AfterUnplug | ButtonId::Shutdown | ButtonId::MeshShare | ButtonId::UnitPreset | ButtonId::Performance => Ctl::Segmented,
         b if unit_field(b).is_some() => Ctl::Sheet,
-        ButtonId::Volume | ButtonId::VolStart | ButtonId::VolMax | ButtonId::BrightDay | ButtonId::BrightNight | ButtonId::Loudness | ButtonId::SpeechVolume | ButtonId::AlertCoolant | ButtonId::AlertBattery | ButtonId::AlertTyre => Ctl::Slider,
+        ButtonId::Volume | ButtonId::VolStart | ButtonId::VolMax | ButtonId::BrightDay | ButtonId::BrightNight | ButtonId::Loudness | ButtonId::SpeechVolume | ButtonId::AlertCoolant | ButtonId::AlertBattery | ButtonId::AlertTyre | ButtonId::FanOff | ButtonId::FanFull | ButtonId::RingBright => Ctl::Slider,
         ButtonId::Grace => Ctl::Chips,
-        ButtonId::DisplayMode | ButtonId::Tier | ButtonId::Dpi | ButtonId::AaLayout | ButtonId::TimeZone | ButtonId::OutCard | ButtonId::MicCard | ButtonId::Pinned | ButtonId::Backlight | ButtonId::PowerButton | ButtonId::Hotspot | ButtonId::Country => Ctl::Sheet,
+        ButtonId::DisplayMode | ButtonId::Tier | ButtonId::Dpi | ButtonId::AaLayout | ButtonId::TimeZone | ButtonId::OutCard | ButtonId::MicCard | ButtonId::Pinned | ButtonId::Backlight | ButtonId::PowerButton | ButtonId::Hotspot | ButtonId::Country | ButtonId::KnobMap | ButtonId::ClimateProfile | ButtonId::DashCamera | ButtonId::DashSegment | ButtonId::DashCap | ButtonId::DashG | ButtonId::AprsRegion | ButtonId::SondeFreq | ButtonId::TleFile => Ctl::Sheet,
         ButtonId::Theme => Ctl::Cores,
         ButtonId::Scheme => Ctl::Schemes,
         ButtonId::Restart | ButtonId::PowerOff => Ctl::Danger,
@@ -836,9 +901,28 @@ fn section_of(v: &View, b: ButtonId) -> Option<usize> {
     SECTS.iter().position(|&x| x == b).filter(|&i| i < group(v).2.len())
 }
 
+/// The dashcam's camera choices: its id as the setting keeps it, its name and its note. Automatic first, then the CSI
+/// camera (noted when none is on the ribbon), each USB camera, the test pattern, and the setting's own if it is none of
+/// these (a camera unplugged since).
+fn dash_cameras(v: &View) -> Vec<(String, String, String)> {
+    use oneauto_camera::{AUTO, CSI, TEST};
+    let mut list = vec![
+        (AUTO.to_string(), "Automatic".to_string(), "the CSI camera if there is one, else the first USB camera".to_string()),
+        (CSI.to_string(), "CSI camera".to_string(), if v.csi { "Raspberry Pi camera on the ribbon cable: found".into() } else { "Raspberry Pi camera on the ribbon cable: none found (see the dashcam guide)".into() }),
+    ];
+    list.extend(v.cameras.iter().map(|(p, n)| (p.clone(), n.clone(), p.clone())));
+    list.push((TEST.to_string(), "Test pattern".to_string(), "the simulator".to_string()));
+    let now = &v.settings.dashcam.camera;
+    if !list.iter().any(|c| c.0 == *now) {
+        list.push((now.clone(), now.clone(), "not plugged in".into()));
+    }
+    list
+}
+
+type Choices = (Vec<(String, String)>, Option<usize>);
 /// A setting's choices as its control or its sheet lists them (name and note) and the one now, in the order `change`
 /// steps through them: a choice picked is `change` by the steps between.
-fn choices(v: &View, b: ButtonId) -> Option<(Vec<(String, String)>, Option<usize>)> {
+fn choices(v: &View, b: ButtonId) -> Option<Choices> {
     let s = &v.settings;
     let of = |list: &[&str], now: &str, name: &dyn Fn(&str) -> (String, String)| (list.iter().map(|x| name(x)).collect(), list.iter().position(|x| *x == now));
     let plain = |x: &str| (x.to_string(), String::new());
@@ -875,12 +959,23 @@ fn choices(v: &View, b: ButtonId) -> Option<(Vec<(String, String)>, Option<usize
             (pins.iter().map(|a| (a.name.to_string(), String::new())).collect(), pins.iter().position(|a| a.id == s.pinned))
         }
         ButtonId::Backlight => of(&crate::power::backlight::OUTPUTS, &s.backlight, &named(&[("software", "Software dim", "Black over the picture"), ("pwm", "PWM on GPIO 18", "Needs a backlight wired to GPIO 18")])),
+        ButtonId::MapLabels => of(&crate::settings::LABEL_LANGUAGE, &s.map.label_language, &named(&[("auto", "Automatic", "The local script where the map can draw it, else English"), ("local", "Local names", "Kannada, Hindi, Tamil, Telugu or Bengali where the map has them"), ("english", "English", "English names where the map has them")])),
+        ButtonId::SpeechLanguage => of(&crate::settings::SPEECH_LANGUAGE, &s.speech.language, &named(&[("en", "English", "Turn left, in 500 metres"), ("hi", "Hindi", "हिन्दी"), ("kn", "Kannada", "ಕನ್ನಡ"), ("ta", "Tamil", "தமிழ்"), ("te", "Telugu", "తెలుగు")])),
         ButtonId::PowerButton => {
             let pins = s.drive.button_choices();
             (pins.iter().map(|&p| if p == 0 { ("Off".to_string(), String::new()) } else { (button_pin(p), "momentary switch to GND".to_string()) }).collect(), pins.iter().position(|&p| p == s.drive.pin_button))
         }
         ButtonId::Hotspot => of(&crate::settings::HOTSPOT_PASSWORD, &s.hotspot_password, &named(&[("forget", "New after Forget", "Paired phones get the new one by themselves"), ("start", "New at every start", "A forgotten phone can never join again")])),
         ButtonId::Country => of(&COUNTRIES, &s.wifi_country, &plain),
+        ButtonId::KnobMap => {
+            let names: Vec<&str> = crate::parts::KNOB_MAPS.iter().map(|m| m.0).collect();
+            (crate::parts::KNOB_MAPS.iter().map(|m| (m.1.to_string(), m.2.to_string())).collect(), names.iter().position(|n| *n == s.parts.knob_map))
+        }
+        ButtonId::ClimateProfile => {
+            let list: Vec<&str> = std::iter::once("").chain(v.profiles.iter().map(String::as_str)).collect();
+            of(&list, &s.parts.climate, &|x| if x.is_empty() { ("None".to_string(), "no Climate page".to_string()) } else { (x.to_string(), "a profile in dbc/ on the data partition".to_string()) })
+        }
+        ButtonId::AprsRegion | ButtonId::SondeFreq | ButtonId::TleFile => return hobby::setting_choices(b, s, &v.hobby.files),
         ButtonId::Night => of(&crate::settings::NIGHT_MODES, &s.night_mode, &named(&[("auto", "Auto", "follows the lights"), ("day", "Day", "always light"), ("night", "Night", "always dark")])),
         ButtonId::AfterUnplug => of(&crate::settings::AFTER_UNPLUG, &s.after_unplug, &named(&[("wait", "Wait for Connect", ""), ("reconnect", "Reconnect wirelessly", "")])),
         ButtonId::Shutdown => of(&SHUTDOWNS, &s.shutdown, &named(&[("poweroff", "Power off", ""), ("stay", "Stay on, dimmed", "")])),
@@ -893,6 +988,17 @@ fn choices(v: &View, b: ButtonId) -> Option<(Vec<(String, String)>, Option<usize
                 let (name, note) = crate::units::label(field, k);
                 (name.to_string(), note.to_string())
             })
+        }
+        ButtonId::DashCamera => {
+            let list = dash_cameras(v);
+            (list.iter().map(|c| (c.1.clone(), c.2.clone())).collect(), list.iter().position(|c| c.0 == s.dashcam.camera))
+        }
+        ButtonId::DashSegment => (oneauto_dashcam::SEGMENTS.iter().map(|&x| (dashcam::span(x), String::new())).collect(), oneauto_dashcam::SEGMENTS.iter().position(|&x| x == s.dashcam.segment_s)),
+        ButtonId::DashCap => (oneauto_dashcam::CAPS.iter().map(|&x| (format!("{x} GB"), String::new())).collect(), oneauto_dashcam::CAPS.iter().position(|&x| x == s.dashcam.cap_gb)),
+        ButtonId::DashG => {
+            let (lo, hi) = oneauto_dashcam::INCIDENT;
+            let note = |t: u32| if t == lo { "most sensitive: even a hard kerb or pothole" } else if t == hi { "least sensitive: only a serious crash" } else if t == 25 { "default" } else { "" };
+            ((lo..=hi).step_by(5).map(|t| (format!("{:.1} G", f64::from(t) / 10.0), note(t).to_string())).collect(), s.dashcam.incident_tenths.checked_sub(lo).filter(|d| d % 5 == 0).map(|d| (d / 5) as usize))
         }
         ButtonId::Grace => (GRACES.iter().map(|g| (format!("{}:{:02}", g / 60, g % 60), String::new())).collect(), GRACES.iter().position(|&g| g == s.grace_s)),
         ButtonId::Theme => (theme::CORES.iter().map(|c| (c.0.to_string(), c.1.to_string())).collect(), crate::settings::CORES.iter().position(|&c| c == s.core)),
@@ -938,21 +1044,36 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
         ButtonId::NetSwitch => SettingChange::WifiInternet(!s.wifi_internet),
         ButtonId::CallCleanup => SettingChange::CallCleanup(!s.call_cleanup),
         ButtonId::SpeechVoice => SettingChange::SpeechVoice(!s.speech.voice),
+        ButtonId::SpeedAlert => SettingChange::SpeedAlert(!s.navigation.speed_alert),
+        b @ (ButtonId::BleTpms | ButtonId::FanSwitch | ButtonId::FanOff | ButtonId::FanFull | ButtonId::Knob2 | ButtonId::KnobMap | ButtonId::RingSwitch | ButtonId::RingBright | ButtonId::ClimateProfile) => return parts::change(b, s, by, &v.profiles),
         ButtonId::SpeechVolume => SettingChange::SpeechVolumeStep(5 * by),
         ButtonId::Theme => SettingChange::Core(next(&crate::settings::CORES, &s.core)),
         ButtonId::Scheme => SettingChange::Scheme(next(&crate::settings::SCHEMES, &s.scheme)),
         ButtonId::MeshShare => SettingChange::MeshShare(next(&crate::settings::MESH_SHARE, &s.mesh_share)),
+        ButtonId::AprsRegion | ButtonId::SondeFreq | ButtonId::TleFile | ButtonId::DrmSwitch => return hobby::setting_step(b, s, &v.hobby.files, by),
         ButtonId::Performance => SettingChange::Performance(next(&crate::performance::MODES, &s.performance)),
         ButtonId::UnitPreset => SettingChange::UnitPreset(next(&crate::units::PRESET_KEYS, &s.units.preset)),
         b if let Some(i) = unit_field(b) => SettingChange::Unit(crate::units::FIELDS[i].0, next(crate::units::FIELDS[i].1, s.units().keys()[i])),
         ButtonId::BrightDay => SettingChange::BrightnessStep { night: false, by: 5 * by },
         ButtonId::BrightNight => SettingChange::BrightnessStep { night: true, by: 5 * by },
         ButtonId::Backlight => SettingChange::Backlight(next(&crate::power::backlight::OUTPUTS, &s.backlight)),
+        ButtonId::DashEnabled => SettingChange::Dashcam(oneauto_dashcam::Change::Enabled(!s.dashcam.enabled)),
+        ButtonId::DashAudio => SettingChange::Dashcam(oneauto_dashcam::Change::Audio(!s.dashcam.audio)),
+        ButtonId::DashCamera => {
+            let ids: Vec<String> = dash_cameras(v).into_iter().map(|c| c.0).collect();
+            let i = ids.iter().position(|c| *c == s.dashcam.camera).unwrap_or(0) as i32;
+            SettingChange::Dashcam(oneauto_dashcam::Change::Camera(ids[(i + by).rem_euclid(ids.len() as i32) as usize].clone()))
+        }
+        ButtonId::DashSegment => SettingChange::Dashcam(oneauto_dashcam::Change::SegmentStep(by)),
+        ButtonId::DashCap => SettingChange::Dashcam(oneauto_dashcam::Change::CapStep(by)),
+        ButtonId::DashG => SettingChange::Dashcam(oneauto_dashcam::Change::IncidentStep(by)),
         ButtonId::Grace => SettingChange::GraceStep(30 * by),
         ButtonId::PowerButton => SettingChange::Drive(DriveChange::PinStep(5, by)),
         ButtonId::Shutdown => SettingChange::Shutdown(next(&SHUTDOWNS, &s.shutdown)),
         ButtonId::AfterUnplug => SettingChange::AfterUnplug(next(&crate::settings::AFTER_UNPLUG, &s.after_unplug)),
         ButtonId::Hotspot => SettingChange::HotspotPassword(next(&crate::settings::HOTSPOT_PASSWORD, &s.hotspot_password)),
+        ButtonId::MapLabels => SettingChange::MapLabelLanguage(next(&crate::settings::LABEL_LANGUAGE, &s.map.label_language)),
+        ButtonId::SpeechLanguage => SettingChange::SpeechLanguage(next(&crate::settings::SPEECH_LANGUAGE, &s.speech.language)),
         ButtonId::TimeZone => SettingChange::TimeZone(next(&crate::clock::ZONES.map(|z| z.0), &s.time_zone)),
         ButtonId::ConnectAtStart => SettingChange::VehicleConnectAtStart(!s.vehicle_connect_at_start),
         ButtonId::DriveDemo => SettingChange::Drive(DriveChange::Demo(!s.drive.demo)),
@@ -977,11 +1098,31 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
     })
 }
 
+/// A drive alert's slider let go at `f` (0 to 1 along its range): the value there, on the step grid of the stored unit
+/// (1 C, 0.1 V, 5 kPa), as an absolute value (the view lags the hub, so a step from the view's value could be wrong). The
+/// tap steps are unchanged.
+pub fn alert_slide(b: ButtonId, f: f32) -> Option<DriveChange> {
+    use crate::settings::{BATTERY_LOW_DV, COOLANT_C, TYRE_LOW_KPA};
+    let at = |(lo, hi): (u32, u32), grid: u32| {
+        let raw = lo as f32 + f.clamp(0.0, 1.0) * (hi - lo) as f32;
+        ((raw / grid as f32).round() as u32 * grid).clamp(lo, hi)
+    };
+    Some(match b {
+        ButtonId::AlertCoolant => DriveChange::CoolantTo(at(COOLANT_C, 1)),
+        ButtonId::AlertBattery => DriveChange::BatteryTo(at(BATTERY_LOW_DV, 1)),
+        ButtonId::AlertTyre => DriveChange::TyreTo(at(TYRE_LOW_KPA, 5)),
+        _ => return None,
+    })
+}
+
 /// The change a Settings slider dragged to `f` (0 to 1 along its track, the value in percent) asks for, in steps of 5 %
 /// from the start of the range; brightness follows the finger, a volume applies when it is let go (`last`). `asked` is
 /// the value last asked for in this drag: the view lags the hub, so a drag's next step starts from it, not from the view.
 fn slide_change(v: &View, b: ButtonId, f: f32, last: bool, asked: &std::cell::Cell<Option<(ButtonId, u32)>>) -> Option<SettingChange> {
     let s = &v.settings;
+    if let Some(c) = alert_slide(b, f).filter(|_| last) {
+        return Some(SettingChange::Drive(c));
+    }
     let target = ((f.clamp(0.0, 1.0) * 20.0).round() * 5.0) as i32;
     let now = |shown: u32| asked.get().filter(|a| a.0 == b).map_or(shown, |a| a.1) as i32;
     let (c, from): (fn(i32) -> SettingChange, i32) = match b {
@@ -1063,14 +1204,37 @@ fn setting_row(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::NetSwitch => row(format!("Wi-Fi internet: {}", on(s.wifi_internet)), "", false),
         ButtonId::CallCleanup => row(format!("Call clean-up: {}", on(s.call_cleanup)), "echo and noise removed from your voice on calls", false),
         ButtonId::SpeechVoice => row(format!("Voice prompts: {}", on(s.speech.voice)), "offline turn-by-turn directions, spoken over the music", false),
+        ButtonId::SpeedAlert => row(format!("Speed limit alert: {}", on(s.navigation.speed_alert)), "says the limit once when you go over it", false),
+        b if let Some((text, note, linkish)) = parts::settings_text(b, s) => match b {
+            ButtonId::BtObd => link(&text, note),
+            ButtonId::FanOff | ButtonId::FanFull | ButtonId::RingBright => row(text, note, true),
+            _ => {
+                let _ = linkish;
+                row(text, note, false)
+            }
+        },
         ButtonId::SpeechVolume => row(format!("Voice volume: {} %", s.speech.volume), "", true),
         ButtonId::Theme => row(format!("Layout: {}", theme::CORES[theme::index(&crate::settings::CORES, &s.core)].0), "the shape of every screen", false),
         ButtonId::Scheme => row(format!("Colours: {}", theme::SCHEMES[theme::index(&crate::settings::SCHEMES, &s.scheme)].name), "any colour scheme works with any layout", false),
         ButtonId::TouchCal => link("Touch calibration", "four crosses to touch, for a screen that misreads"),
         ButtonId::Camera => link("Reverse camera", "its picture now; set it up under Devices"),
+        ButtonId::DashcamPage => link("Dashcam", "clips, free space, Save incident now"),
+        ButtonId::DashEnabled => row(format!("Record with the ignition: {}", on(s.dashcam.enabled)), "needs a USB drive or SSD named OneAutoCam", false),
+        ButtonId::DashCamera => row(format!("Dashcam camera: {}", dash_cameras(v).iter().find(|c| c.0 == s.dashcam.camera).map_or(s.dashcam.camera.clone(), |c| c.1.clone())), "", false),
+        ButtonId::DashSegment => row(format!("Clip length: {}", dashcam::span(s.dashcam.segment_s)), "a power cut costs about the last second", false),
+        ButtonId::DashCap => row(format!("Storage cap: {} GB", s.dashcam.cap_gb), "the oldest unprotected clips go first", false),
+        ButtonId::DashG => row(format!("Incident sensitivity: {:.1} G", s.dashcam.incident_g()), "an impact over this protects the clip", false),
+        ButtonId::DashAudio => row(format!("Record sound: {}", on(s.dashcam.audio)), "off by default: the microphone chosen under Sound; check the law where you drive", false),
         ButtonId::MeshShare => row(format!("Share my position: {}", s.mesh_share), "with the mesh radio's other units", false),
         ButtonId::Messages => link("Messages", "the off-grid mesh messenger"),
+        ButtonId::AprsRegion | ButtonId::SondeFreq | ButtonId::TleFile | ButtonId::DrmSwitch => {
+            let (text, note) = hobby::setting_text(id, s);
+            row(text, &note, false)
+        }
         ButtonId::MapsPage => link("Maps", "installed map packs, check their files"),
+        ButtonId::MicCalPage => link("Calibrate microphone", "tap and talk for 8 seconds: evens out a dull or boomy microphone on calls"),
+        ButtonId::MapLabels => row(format!("Map label language: {}", match s.map.label_language.as_str() { "local" => "local", "english" => "English", _ => "automatic" }), "the names the map's labels show; applies to new tiles", false),
+        ButtonId::SpeechLanguage => row(format!("Spoken directions language: {}", match s.speech.language.as_str() { "hi" => "Hindi", "kn" => "Kannada", "ta" => "Tamil", "te" => "Telugu", _ => "English" }), "the language of the voice prompts; the screen stays in English", false),
         ButtonId::SoftwareUpdate => link("Software update", v.update_notice.as_deref().unwrap_or("check for and install a new version")),
         ButtonId::SupportBundle => link("Save a support bundle", "logs and versions to the card, for a bug report"),
         ButtonId::BrightDay => row(format!("Brightness by day: {} %", s.brightness_day), "", true),
@@ -1169,22 +1333,34 @@ fn control(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::NetSwitch => ("Wi-Fi internet".into(), s.wifi_internet),
         ButtonId::CallCleanup => ("Call clean-up".into(), s.call_cleanup),
         ButtonId::SpeechVoice => ("Voice prompts".into(), s.speech.voice),
+        ButtonId::SpeedAlert => ("Speed limit alert".into(), s.navigation.speed_alert),
+        ButtonId::BleTpms => ("Bluetooth tyre sensors".into(), s.parts.ble_tpms),
+        ButtonId::FanSwitch => ("Fan".into(), s.parts.fan),
+        ButtonId::Knob2 => ("Second knob".into(), s.parts.knob2),
+        ButtonId::RingSwitch => ("LED ring".into(), s.parts.ring),
+        ButtonId::DrmSwitch => ("DRM".into(), s.drm),
         ButtonId::Dsp => (name, s.dsp.on && dsp_off(v).is_none()),
         ButtonId::Bench => (name, v.bench),
         ButtonId::DriveDemo => (name, s.drive.demo),
+        ButtonId::DashEnabled => (name, s.dashcam.enabled),
+        ButtonId::DashAudio => (name, s.dashcam.audio),
         ButtonId::HdmiOff => ("Screen off with the ignition".into(), s.screen.hdmi_off_with_ignition),
         ButtonId::OutProfile => ("External DSP profile".into(), s.audio_out.strip_prefix("card:").is_some_and(|id| s.external_dsp.iter().any(|c| c == id))),
         _ => (name, false),
     };
+    let along = |x: u32, (lo, hi): (u32, u32)| x.saturating_sub(lo) as f32 / (hi - lo).max(1) as f32;
     let level = match id {
-        ButtonId::Volume => s.volume,
-        ButtonId::VolStart => s.volume_start,
-        ButtonId::VolMax => s.volume_max,
-        ButtonId::SpeechVolume => s.speech.volume,
-        ButtonId::BrightDay => s.brightness_day,
-        ButtonId::BrightNight => s.brightness_night,
+        ButtonId::Volume => s.volume as f32 / 100.0,
+        ButtonId::VolStart => s.volume_start as f32 / 100.0,
+        ButtonId::VolMax => s.volume_max as f32 / 100.0,
+        ButtonId::SpeechVolume => s.speech.volume as f32 / 100.0,
+        ButtonId::BrightDay => s.brightness_day as f32 / 100.0,
+        ButtonId::BrightNight => s.brightness_night as f32 / 100.0,
+        ButtonId::AlertCoolant => along(s.drive.coolant_c, crate::settings::COOLANT_C),
+        ButtonId::AlertBattery => along(s.drive.battery_low_dv, crate::settings::BATTERY_LOW_DV),
+        ButtonId::AlertTyre => along(s.drive.tyre_low_kpa, crate::settings::TYRE_LOW_KPA),
         _ => return SettingRow { text: name.into(), value: sheet_value(v, id, value).into(), kind: k as i32, on, level: -1.0, ..r },
-    } as f32 / 100.0;
+    };
     SettingRow { text: name.into(), value: value.into(), kind: k as i32, on, level, ..r }
 }
 
@@ -1492,6 +1668,9 @@ fn sync_view(app: &app::App, v: &View) {
     if v.screen == Screen::Emergency {
         radio::sync_emergency(app, &v.radio);
     }
+    if v.screen == Screen::Hobby {
+        hobby::sync(app, &v.hobby, &hobby::In { settings: &v.settings, view: &v.radio.view, source: v.radio.source, last: v.radio.settings.last, now: Instant::now() });
+    }
     // drive: a view switch shows at once; its values follow with the next set_drive.
     let dd = app.global::<app::DriveData>();
     if dd.get_view() != v.drive_view as i32 {
@@ -1789,7 +1968,10 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
         // R114: the pinned slot opens its app's page, as its tile does.
         ButtonId::RailPinned => action(v, apps::pinned(&v.settings.pinned, v.phone, &v.wireless).open),
         ButtonId::Drive => Some(UiAction::OpenDrive),
+        ButtonId::OpenClimate => Some(UiAction::OpenClimate),
+        b if climate::key(b).is_some() => climate::press(&v.climate, b),
         ButtonId::Camera => Some(UiAction::OpenCamera),
+        ButtonId::DashcamPage => Some(UiAction::OpenDashcam),
         ButtonId::ModeKeep => Some(UiAction::KeepMode),
         ButtonId::SupportBundle => Some(UiAction::SupportBundle),
         ButtonId::ModeRevert => Some(UiAction::RevertMode),
@@ -1807,6 +1989,19 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
             None
         }
         ButtonId::NavMaps => Some(UiAction::OpenMaps),
+        // Several stops: Add stop opens the search for the next one; Stops the list; Remove drops one; Skip stop, while
+        // guiding, the next.
+        ButtonId::NavAdd => v.guide.begin_add().then_some(UiAction::OpenNavSearch),
+        ButtonId::NavStops => Some(UiAction::OpenNavStops),
+        ButtonId::NavRm0 | ButtonId::NavRm1 | ButtonId::NavRm2 | ButtonId::NavRm3 | ButtonId::NavRm4 => {
+            let i = [ButtonId::NavRm0, ButtonId::NavRm1, ButtonId::NavRm2, ButtonId::NavRm3, ButtonId::NavRm4].iter().position(|r| *r == b).unwrap_or(0);
+            v.guide.remove_stop(i);
+            None
+        }
+        ButtonId::NavSkip => {
+            v.guide.skip_stop();
+            None
+        }
         ButtonId::NavHere => {
             if let Some(p) = v.map.picked_place() {
                 v.guide.choose(navigate::Dest { name: p.name, pos: crate::nav::LatLon::new(p.lat, p.lon) });
@@ -1887,6 +2082,9 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
         ButtonId::Diagnostics => Some(UiAction::OpenDiagnostics),
         ButtonId::About => Some(UiAction::OpenAbout),
         ButtonId::MapsPage => Some(UiAction::OpenMaps),
+        ButtonId::MicCalPage => Some(UiAction::OpenMicCal),
+        ButtonId::MicCalStart => Some(UiAction::MicCalStart),
+        ButtonId::MicCalReset => Some(UiAction::SetSetting(SettingChange::CallMicEq(String::new()))),
         ButtonId::Equaliser => Some(UiAction::OpenEqualiser),
         ButtonId::Speakers => Some(UiAction::OpenSpeakers),
         ButtonId::DeletePreset => {
@@ -1923,6 +2121,11 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
         // the phone's music is a source (O-10: never the projection by itself).
         ButtonId::Media | ButtonId::NowPlaying if v.radio.source.is_some() => Some(UiAction::OpenRadio),
         ButtonId::OpenEmergency => Some(UiAction::OpenEmergency),
+        ButtonId::RadioHobby => Some(UiAction::OpenHobby),
+        b if v.screen == Screen::Hobby && hobby_button(b) => {
+            let i = hobby::In { settings: &v.settings, view: &v.radio.view, source: v.radio.source, last: v.radio.settings.last, now: Instant::now() };
+            v.hobby.press(b, &i)
+        }
         b if v.screen == Screen::Emergency && (radio_button(b) || matches!(b, ButtonId::EmerScan | ButtonId::EmerSquelch | ButtonId::EmerPrev | ButtonId::EmerNext | ButtonId::EmerSave | ButtonId::EmerAgree | ButtonId::EmerCancel)) => v.radio.emergency_press(b),
         b if radio_button(b) => v.radio.press(b),
         ButtonId::Media if media_target(v) == 1 => Some(UiAction::OpenNowPlaying),
@@ -2047,21 +2250,25 @@ fn back(v: &View) -> UiAction {
         (Screen::Browse, Some(f)) if f.rel.parent().is_some() => UiAction::Browse(f.source.clone(), f.rel.parent().unwrap_or(Path::new("")).to_path_buf()),
         (Screen::Browse | Screen::Library, _) => UiAction::OpenMedia,
         (Screen::NowPlaying | Screen::Video, _) if v.last_list == Some(Screen::Library) => UiAction::OpenLibrary,
+        // A clip played from the Dashcam page: Back goes there.
+        (Screen::NowPlaying | Screen::Video, _) if v.last_list == Some(Screen::Dashcam) => UiAction::OpenDashcam,
         (Screen::NowPlaying | Screen::Video, Some(f)) => UiAction::Browse(f.source.clone(), f.rel.clone()),
         (Screen::NowPlaying | Screen::Video, None) => UiAction::OpenMedia,
         (Screen::Queue, _) => UiAction::OpenNowPlaying,
         (Screen::ConnectWired | Screen::ConnectWireless, _) => UiAction::OpenConnect,
-        (Screen::Drive, _) => UiAction::OpenVehicle,
+        (Screen::Drive | Screen::Climate, _) => UiAction::OpenVehicle,
         (Screen::Settings | Screen::Diagnostics | Screen::Messages, _) => UiAction::OpenApps,
-        (Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::About | Screen::Network | Screen::Maps, _) => UiAction::OpenSettings,
+        (Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::About | Screen::Network | Screen::Maps | Screen::MicCal, _) => UiAction::OpenSettings,
+        (Screen::Dashcam, _) => UiAction::OpenApps,
         // N-2: About's Check for update opens the Software update page; Back goes there again.
         (Screen::SoftwareUpdate, _) => UiAction::OpenAbout,
         (Screen::Camera, _) => UiAction::CloseCamera,
         (Screen::TouchCal, _) => UiAction::OpenDevices,
         (Screen::Radio, _) => UiAction::OpenMedia,
         (Screen::RadioTools, _) => UiAction::OpenRadio,
+        (Screen::Hobby, _) => UiAction::OpenRadioTools(v.radio.tuned().hz().unwrap_or(98_300_000)),
         (Screen::Emergency, _) => UiAction::OpenApps,
-        (Screen::NavSearch, _) => UiAction::OpenMap,
+        (Screen::NavSearch | Screen::NavStops, _) => UiAction::OpenMap,
         _ => UiAction::Home,
     }
 }
@@ -2196,6 +2403,11 @@ fn tiled(v: &View) -> bool {
 /// A count as a tile says it: "1 song", "412 songs".
 fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// f-radio hobby modes: the Hobby page's own buttons.
+fn hobby_button(b: ButtonId) -> bool {
+    hobby::TABS.iter().any(|t| t.0 == b) || matches!(b, ButtonId::HobbyListen | ButtonId::HobbyDown | ButtonId::HobbyUp)
 }
 
 /// f-radio: the Radio page's own buttons.
@@ -2333,7 +2545,28 @@ enum Stop {
 /// Whether a panel covers the page: the pairing panel, or the Vehicle page's trouble codes. Its controls are then the
 /// page's whole share of the line (no list row under it); the rail and the bottom bar stay.
 fn panel(v: &View) -> bool {
-    pair_panel(v.screen, v.pairing || v.noted, v.shown.is_some()) || (v.screen == Screen::Vehicle && v.codes_open) || (v.screen == Screen::Network && v.net_panel.is_some())
+    pair_panel(v.screen, v.pairing || v.noted, v.shown.is_some()) || (v.screen == Screen::Vehicle && v.codes_open) || (v.screen == Screen::Network && v.net_panel.is_some()) || (v.screen == Screen::Dashcam && v.dash_ask)
+}
+
+/// The Dashcam page's stops: Back, Save incident now while recording, and Play, Protect and Delete once a clip is tapped
+/// (the clips follow as rows); the delete question has only its two answers.
+fn dash_controls(v: &View) -> Vec<ButtonId> {
+    if v.dash_ask {
+        return vec![ButtonId::DashDelYes, ButtonId::DashDelNo];
+    }
+    let rec = v.dash.as_ref().is_some_and(|d| d.state == oneauto_dashcam::recorder::State::Recording);
+    let sel = dash_selected(v).is_some();
+    [Some(ButtonId::Back), rec.then_some(ButtonId::DashIncident), v.dash.as_ref().is_some_and(|d| dashcam::drive_action(d).is_some()).then_some(ButtonId::DashDrive), sel.then_some(ButtonId::DashPlay), sel.then_some(ButtonId::DashProtect), sel.then_some(ButtonId::DashDelete)].into_iter().flatten().collect()
+}
+
+/// The media source id of the dashcam's drive (oneauto-storage mounts it at /run/media/dashcam: the folder's name), so a
+/// clip plays through the player as any file of a source does.
+const DASH_SOURCE: &str = crate::media::sources::DASHCAM;
+
+/// The clip tapped, if it is still on the drive.
+fn dash_selected(v: &View) -> Option<&oneauto_dashcam::store::Clip> {
+    let stem = v.dash_sel.as_deref()?;
+    v.dash.as_ref()?.clips.iter().find(|c| c.stem == stem)
 }
 
 /// The page's own controls, top to bottom and left to right; the list's rows follow them.
@@ -2353,12 +2586,14 @@ fn controls(v: &View, phone: bool) -> Vec<ButtonId> {
         Screen::Home => {
             let drive = if nearby(v).is_some() { ButtonId::ConnectNearby } else { drive };
             let controls = if media_target(v) != 0 { &[ButtonId::CardPrev, ButtonId::CardPlay, ButtonId::CardNext][..] } else { &[] };
-            [drive, ButtonId::Media].into_iter().chain(controls.iter().copied()).chain(apps::small_cards(phone, &v.wireless).iter().map(|a| a.open)).collect()
+            let go = (v.nav_ready && !v.nav.active).then_some(ButtonId::NavGo);
+            [drive].into_iter().chain(go).chain([ButtonId::Media]).chain(controls.iter().copied()).chain(apps::small_cards(phone, &v.wireless).iter().map(|a| a.open)).collect()
         }
         Screen::Apps => apps::listed(phone, &v.wireless).iter().map(|a| a.open).collect(),
         Screen::Settings => settings_controls(v),
         Screen::Vehicle if v.codes_open => vec![ButtonId::ReadCodes, ButtonId::ClearCodes, ButtonId::CodesBack],
-        Screen::Vehicle => vec![ButtonId::Drive, ButtonId::Codes, ButtonId::Log, ButtonId::ResetTrip],
+        Screen::Vehicle => [ButtonId::Drive, ButtonId::Codes, ButtonId::Log, ButtonId::ResetTrip].into_iter().chain(v.climate.available().then_some(ButtonId::OpenClimate)).collect(),
+        Screen::Climate => vec![ButtonId::Back, ButtonId::ClimTempDown, ButtonId::ClimTempUp, ButtonId::ClimFanDown, ButtonId::ClimFanUp, ButtonId::ClimMode, ButtonId::ClimAc, ButtonId::ClimRecirc, ButtonId::ClimDefrost],
         Screen::Drive => drive::controls(v.drive_view),
         Screen::Map => {
             let mode = match v.guide.phase() {
@@ -2369,6 +2604,10 @@ fn controls(v: &View, phone: bool) -> Vec<ButtonId> {
             v.map.controls(mode, &v.guide.controls())
         }
         Screen::NavSearch => [ButtonId::Back, ButtonId::Entry].into_iter().chain(CHIP_IDS).collect(),
+        Screen::NavStops => {
+            let n = v.guide.stops().len();
+            [ButtonId::Back].into_iter().chain((n < navigate::MAX_STOPS).then_some(ButtonId::NavAdd)).chain(NAV_RM.into_iter().take(n)).collect()
+        }
         // w1-calls: Connect and Pair phone, the tab's own (paired rows and recents are rows, after these), then the
         // tabs; or the call card's while a call is dialled, rings or runs.
         Screen::Phone if on_call(v) && v.tones => [drive, ButtonId::PairPhone, ButtonId::CallKeypad].into_iter().chain(KEYS.map(|k| k.0)).chain([ButtonId::CallEnd]).collect(),
@@ -2391,10 +2630,13 @@ fn controls(v: &View, phone: bool) -> Vec<ButtonId> {
         Screen::Devices => [Some(ButtonId::Back), (!devices::page(v.devices_mode, &v.devices_info, &v.settings, Instant::now()).2.is_empty()).then_some(ButtonId::DevAction)].into_iter().flatten().collect(),
         Screen::About => vec![ButtonId::Back, ButtonId::SupportBundle, ButtonId::SoftwareUpdate],
         Screen::Maps => vec![ButtonId::Back, ButtonId::CheckMaps],
+        Screen::Dashcam => dash_controls(v),
+        Screen::MicCal => vec![ButtonId::Back, ButtonId::MicCalStart, ButtonId::MicCalReset],
         Screen::Messages => [Some(ButtonId::Back), v.msg_action.then_some(ButtonId::DevAction)].into_iter().flatten().collect(),
         Screen::Radio => v.radio.controls(),
         Screen::RadioTools => v.radio.tools_controls(),
         Screen::Emergency => v.radio.emergency_controls(),
+        Screen::Hobby => v.hobby.controls(),
         // N-1: a panel's buttons alone; else Back, the switch, the country, and Restart when the switch needs it.
         Screen::Network => match &v.net_panel {
             Some(network::Panel::Saved(ssid)) => [network::can_connect(&v.net, ssid).then_some(ButtonId::NetConnect), Some(ButtonId::NetForget), Some(ButtonId::NetCancel)].into_iter().flatten().collect(),
@@ -2437,6 +2679,7 @@ fn controls(v: &View, phone: bool) -> Vec<ButtonId> {
 }
 
 /// Offline navigation: the Search page's category chips, in `navigate::CHIPS`' order.
+const NAV_RM: [ButtonId; 5] = [ButtonId::NavRm0, ButtonId::NavRm1, ButtonId::NavRm2, ButtonId::NavRm3, ButtonId::NavRm4];
 const CHIP_IDS: [ButtonId; 6] = [ButtonId::NavFuel, ButtonId::NavCharging, ButtonId::NavParking, ButtonId::NavFood, ButtonId::NavHospital, ButtonId::NavAtm];
 
 /// The rail's keys, top to bottom, then the bottom bar's on a page that has it.
@@ -2482,7 +2725,7 @@ fn media_key(v: &View, i: usize) -> Option<UiAction> {
 pub fn page_kind(s: Screen) -> PageKind {
     match s {
         // b2-split: the projection inside the shell takes the bottom bar's height too (800x480 is short).
-        Screen::Apps | Screen::Settings | Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::Messages | Screen::About | Screen::Maps | Screen::NavSearch | Screen::Network | Screen::SoftwareUpdate | Screen::Projection => PageKind::Tall,
+        Screen::Apps | Screen::Settings | Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::Messages | Screen::About | Screen::Maps | Screen::MicCal | Screen::Dashcam | Screen::NavSearch | Screen::NavStops | Screen::Climate | Screen::Network | Screen::SoftwareUpdate | Screen::Projection => PageKind::Tall,
         Screen::Map => PageKind::Map,
         _ => PageKind::Normal,
     }
@@ -2541,8 +2784,10 @@ fn line_rows(v: &View, app: &app::App) -> usize {
         Screen::Messages => v.msg_rows,
         Screen::NavSearch => v.nav_rows,
         Screen::Network => network::rows(&v.net).len(),
+        Screen::Dashcam => v.dash.as_ref().map_or(0, |d| d.clips.len()),
         Screen::Radio => v.radio.rows().len(),
         Screen::Emergency => v.radio.emergency_rows().len(),
+        Screen::Hobby => v.hobby.rows(&hobby::In { settings: &v.settings, view: &v.radio.view, source: v.radio.source, last: v.radio.settings.last, now: Instant::now() }).len(),
         _ => 0,
     }
 }
@@ -2780,6 +3025,8 @@ impl Ui {
         }
         (v.settings, v.bench) = (s.clone(), bench);
         v.guide.apply(s); // the voice on or off, its level
+        v.guide.set_speed_alert(s.navigation.speed_alert);
+        v.profiles = parts::profiles(std::path::Path::new(CLIMATE_DIR));
         crate::units::set(s.units());
         self.app.global::<app::DriveData>().set_speed_unit(s.units().speed_unit().into());
         drop(v);
@@ -2883,6 +3130,7 @@ impl Ui {
     /// The clock, from the seconds since 1970, in the `time_zone` setting's zone: redrawn when the minute (or the
     /// units' 12 or 24 hours, or the zone) changes.
     pub fn tick(&mut self, epoch_secs: i64) {
+        self.hobby_tick();
         let mut v = self.view.borrow_mut();
         let units = v.settings.units();
         let minute = (epoch_secs.div_euclid(60), units);
@@ -2981,6 +3229,10 @@ impl Ui {
         live.set_nav_remaining(nav.remaining.as_str().into());
         live.set_nav_rerouting(nav.rerouting);
         live.set_nav_current(nav.current_road.as_str().into());
+        live.set_nav_stop(nav.stop.as_str().into());
+        live.set_nav_can_skip(nav.can_skip);
+        live.set_nav_limit(nav.limit.as_str().into());
+        live.set_nav_speeding(nav.speeding);
         let lanes: Vec<app::NavLane> = nav.lanes.iter().map(|&(name, on)| app::NavLane { icon: icon(name), on }).collect();
         live.set_nav_lanes(ModelRc::new(VecModel::from(lanes)));
         (v.nav, v.nav_own) = (nav, is_own);
@@ -3017,6 +3269,13 @@ impl Ui {
         d.set_nav_problem(card.problem.as_str().into());
         d.set_nav_link(card.link);
         d.set_nav_can_start(card.can_start);
+        d.set_nav_can_add(card.can_add);
+        d.set_nav_has_stops(!card.stops.is_empty());
+        if v.screen == Screen::NavStops {
+            let names: Vec<slint::SharedString> = v.guide.stops().iter().map(|s| s.name.as_str().into()).collect();
+            self.app.set_nav_can_add(names.len() < navigate::MAX_STOPS);
+            self.app.set_nav_stop_names(ModelRc::new(VecModel::from(names)));
+        }
         if v.screen == Screen::NavSearch {
             let rows: Vec<MediaRow> = v.guide.search.rows(v.guide.here(), u).into_iter().map(|r| MediaRow { text: r.text.into(), note: r.note.into(), ..Default::default() }).collect();
             v.nav_rows = rows.len();
@@ -3040,7 +3299,11 @@ impl Ui {
         let mut v = self.view.borrow_mut();
         let (here, u) = (v.guide.here(), crate::units::cur());
         let Some(row) = v.guide.search.rows(here, u).into_iter().nth(i) else { return };
-        v.guide.choose(row.dest);
+        if v.guide.adding() {
+            v.guide.add_stop(row.dest);
+        } else {
+            v.guide.choose(row.dest);
+        }
         let typing = v.typing.is_some();
         drop(v);
         if typing {
@@ -3048,6 +3311,22 @@ impl Ui {
         }
         self.actions.borrow_mut().push(UiAction::OpenMap);
         self.nav_sync();
+    }
+
+    /// Home's Navigate entry: whether an installed pack has roads (a folder scan, no helper started), unless a test said.
+    fn scan_offline_maps(&mut self) {
+        let mut v = self.view.borrow_mut();
+        if !v.nav_ready_set {
+            v.nav_ready = v.map.media.as_ref().is_some_and(|m| oneauto_maps::packs::Packs::scan_media(m).list().iter().any(|p| p.usable() && p.route.is_some()));
+        }
+        self.app.global::<Live>().set_nav_offline(v.nav_ready);
+    }
+
+    /// Tests and previews: say whether offline maps with roads are installed (Home's Navigate entry).
+    pub fn set_offline_maps(&mut self, ready: bool) {
+        let mut v = self.view.borrow_mut();
+        (v.nav_ready, v.nav_ready_set) = (ready, true);
+        self.app.global::<Live>().set_nav_offline(ready);
     }
 
     /// A route is being asked for, shown or followed: the position keeps coming whatever the page.
@@ -3289,6 +3568,19 @@ impl Ui {
         }
     }
 
+    /// The Calibrate microphone page's model (the display thread's capture, each frame while it shows).
+    pub fn set_miccal(&mut self, p: &miccal::Page) {
+        let app = &self.app;
+        app.set_miccal_status(p.status.as_str().into());
+        app.set_miccal_hint(p.hint.as_str().into());
+        app.set_miccal_current(p.current.as_str().into());
+        app.set_miccal_action(p.action.into());
+        app.set_miccal_percent(p.percent);
+        app.set_miccal_level(p.level);
+        app.set_miccal_failed(p.failed);
+        app.set_miccal_reset_on(p.reset_on);
+    }
+
     /// N-2: Home's line for an update's outcome or one found when online (none: the wireless line). Takes effect at
     /// the next `set_wireless`.
     pub fn set_update_notice(&mut self, line: Option<String>) {
@@ -3385,9 +3677,34 @@ impl Ui {
         if changed && s == Screen::Maps {
             self.maps.get_or_insert_with(maps::Page::real).open();
         }
+        if changed && matches!(s, Screen::Settings | Screen::Devices) {
+            // The dashcam's camera choice: what is plugged in now (sysfs, a few small reads, once per visit).
+            let sys = Path::new("/sys");
+            let usb = oneauto_camera::capture_devices(sys).into_iter().map(|d| (d.path, d.name)).collect();
+            self.set_cameras(usb, oneauto_camera::csi_present(sys));
+        }
         if changed && s == Screen::Messages {
             self.msgs.get_or_insert_with(|| msgs_page(messages::Page::new, &self.view.borrow().settings)).open(Instant::now()); // f-mesh: made at the first visit
             self.show_messages();
+        }
+        if changed && s == Screen::Home {
+            self.scan_offline_maps();
+        }
+        // f-radio hobby modes: the element files and the clock read again at each visit (and for Settings' file list).
+        if changed && matches!(s, Screen::Hobby | Screen::Settings) {
+            let mut v = self.view.borrow_mut();
+            v.hobby.scan();
+            if s == Screen::Hobby {
+                v.hobby.clock = v.hobby.fixed.or_else(|| hobby::clock_set(std::path::Path::new(crate::clock::SOURCE_PATH)));
+                (v.hobby.picked, v.hobby_at) = (None, None);
+            }
+        }
+        if changed && s == Screen::NavStops {
+            self.view.borrow_mut().nav_seen = None;
+            self.nav_sync();
+        }
+        if changed && s == Screen::Climate {
+            self.show_climate();
         }
         if changed && s == Screen::NavSearch {
             let mut v = self.view.borrow_mut();
@@ -3410,8 +3727,11 @@ impl Ui {
             (self.view.borrow_mut().controls_until, self.view.borrow_mut().swallowed) = (None, false); // a video starts bare
             self.app.set_video_controls(false);
             let mut v = self.view.borrow_mut();
-            if matches!(s, Screen::Browse | Screen::Library) {
+            if matches!(s, Screen::Browse | Screen::Library | Screen::Dashcam) {
                 v.last_list = Some(s);
+            }
+            if s == Screen::Dashcam {
+                (v.dash_ask, v.dash_sel) = (false, None);
             }
             let typing = v.typing.take().is_some(); // the keyboard belongs to the screen it was opened on
             drop(v);
@@ -3422,6 +3742,7 @@ impl Ui {
             self.show_rows();
             self.show_panel();
             self.show_registry(); // the pinned slot lights on its app's page
+            self.show_dashcam();
         }
     }
 
@@ -3523,6 +3844,9 @@ impl Ui {
         if screen == Screen::Emergency {
             radio::sync_emergency(&self.app, &self.view.borrow().radio);
         }
+        if screen == Screen::Hobby {
+            self.sync_hobby();
+        }
         if media {
             self.show_rows();
         }
@@ -3535,6 +3859,67 @@ impl Ui {
             self.view.borrow_mut().media = MediaView::default();
             self.set_media(&m);
         }
+    }
+
+    /// f-radio hobby modes, for the tests and the renders: the media partition's mount point and a fixed clock (Unix
+    /// seconds) for the satellite predictions, and the Hobby page's tab.
+    pub fn set_hobby_demo(&mut self, media: PathBuf, clock: f64, tab: hobby::Tab) {
+        let mut v = self.view.borrow_mut();
+        (v.hobby.media, v.hobby.fixed, v.hobby.clock, v.hobby.tab, v.hobby.pass) = (Some(media), Some(clock), Some(clock), tab, 0);
+        v.hobby.computed = None;
+        v.hobby.scan();
+    }
+
+    /// The predictor's work waited for (at most 60 s), then the page drawn: for the tests and the renders.
+    pub fn hobby_settle(&mut self) {
+        let end = Instant::now() + Duration::from_secs(60);
+        loop {
+            {
+                let g = &mut *self.view.borrow_mut();
+                g.hobby.work(&hobby::In { settings: &g.settings, view: &g.radio.view, source: g.radio.source, last: g.radio.settings.last, now: Instant::now() });
+                if g.hobby.tab != hobby::Tab::Passes || (!g.hobby.busy() && g.hobby.computed.is_some()) || Instant::now() > end {
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        self.sync_hobby();
+    }
+
+    /// f-radio hobby modes: the Hobby page drawn from what the radio last said.
+    fn sync_hobby(&self) {
+        let v = self.view.borrow();
+        hobby::sync(&self.app, &v.hobby, &hobby::In { settings: &v.settings, view: &v.radio.view, source: v.radio.source, last: v.radio.settings.last, now: Instant::now() });
+    }
+
+    /// f-radio hobby modes, each loop: an APRS or sonde mode tuned stays on the frequency the setting names (the setting
+    /// changed under it); on the Hobby page the clock, the predictor's work and the redraw (ages, the sky plot) every
+    /// `REDRAW` (half a second while the predictor runs).
+    fn hobby_tick(&mut self) {
+        use oneauto_radio::arbiter::Mode;
+        let now = Instant::now();
+        let mut g = self.view.borrow_mut();
+        let v = &mut *g;
+        let want = match v.radio.source {
+            Some(Mode::Aprs { hz }) if hz != v.settings.aprs_hz => Some(Mode::Aprs { hz: v.settings.aprs_hz }),
+            Some(Mode::Sonde { hz }) if hz != v.settings.sonde_hz => Some(Mode::Sonde { hz: v.settings.sonde_hz }),
+            _ => None,
+        };
+        if want.is_none() {
+            v.hobby.asked = None;
+        }
+        if let Some(m) = want.filter(|m| v.hobby.asked != Some(*m)) {
+            v.hobby.asked = Some(m);
+            self.actions.borrow_mut().push(UiAction::Radio(crate::radio::RadioCmd::Tune(m)));
+        }
+        if v.screen != Screen::Hobby || v.hobby_at.is_some_and(|t| now.duration_since(t) < if v.hobby.busy() { Duration::from_millis(500) } else { hobby::REDRAW }) {
+            return;
+        }
+        v.hobby_at = Some(now);
+        v.hobby.clock = v.hobby.fixed.or_else(|| hobby::clock_set(std::path::Path::new(crate::clock::SOURCE_PATH)));
+        v.hobby.work(&hobby::In { settings: &v.settings, view: &v.radio.view, source: v.radio.source, last: v.radio.settings.last, now });
+        drop(g);
+        self.sync_hobby();
     }
 
     /// f-radio: a call rings, is dialled or runs (a gap for the radio, §5).
@@ -3784,6 +4169,90 @@ impl Ui {
         }
     }
 
+    /// Apps › Dashcam: the display thread wants the recorder's and the drive's state while the page shows.
+    pub fn dashcam_wanted(&self) -> bool {
+        self.view.borrow().screen == Screen::Dashcam
+    }
+
+    /// Apps › Dashcam: the recorder's and the drive's state; draws nothing unless it changed.
+    pub fn set_dashcam(&mut self, d: crate::dashcam::View) {
+        if self.view.borrow().dash.as_ref() == Some(&d) {
+            return;
+        }
+        self.view.borrow_mut().dash = Some(d);
+        self.show_dashcam();
+    }
+
+    /// The status bar's red dot while recording, and the strip for a few seconds after an incident is saved.
+    pub fn set_dashcam_flags(&mut self, recording: bool, incident: bool) {
+        if std::mem::replace(&mut self.view.borrow_mut().dash_flags, (recording, incident)) == (recording, incident) {
+            return;
+        }
+        let d = self.app.global::<app::DashData>();
+        d.set_recording(recording);
+        d.set_incident(incident);
+        d.set_incident_text("This clip and the one before it are protected".into());
+    }
+
+    /// The cameras the Settings and Devices choices offer (the USB capture devices and whether a CSI camera is fitted).
+    pub fn set_cameras(&mut self, usb: Vec<(String, String)>, csi: bool) {
+        let mut v = self.view.borrow_mut();
+        (v.cameras, v.csi) = (usb, csi);
+    }
+
+    /// The Dashcam page from the view.
+    fn show_dashcam(&self) {
+        let v = self.view.borrow();
+        if v.screen != Screen::Dashcam {
+            return;
+        }
+        let zone = crate::clock::zone(&v.settings.time_zone);
+        let off = |t: u64| zone.as_ref().map_or(0, |z| crate::clock::offset(z, t as i64));
+        dashcam::sync(&self.app, &dashcam::model(v.dash.as_ref(), v.dash_sel.as_deref(), v.dash_ask, &off, v.settings.units()));
+    }
+
+    /// A Dashcam page button: Save incident now, Play (the clip through the media player: MPEG-TS from the
+    /// dashcam drive's source), Protect or Unprotect, Delete (asks first) and the question's answers.
+    fn dash_button(&mut self, b: ButtonId) {
+        let mut v = self.view.borrow_mut();
+        let sel = dash_selected(&v).map(|c| (c.stem.clone(), c.protected));
+        let a = match (b, sel) {
+            (ButtonId::DashIncident, _) => Some(UiAction::Dashcam(crate::dashcam::DashCmd::Incident)),
+            (ButtonId::DashPlay, Some((stem, _))) => {
+                let rel = std::path::Path::new(oneauto_dashcam::store::DIR).join(format!("{stem}.ts"));
+                Some(UiAction::Media(Cmd::PlayItems(vec![QItem { source: DASH_SOURCE.into(), rel }], 0)))
+            }
+            (ButtonId::DashProtect, Some((stem, was))) => Some(UiAction::Dashcam(crate::dashcam::DashCmd::Protect(stem, !was))),
+            (ButtonId::DashDelete, Some(_)) => {
+                v.dash_ask = true;
+                None
+            }
+            // Only as the answer to the question: a stray press of this id (a stale knob target) deletes nothing.
+            (ButtonId::DashDelYes, Some((stem, _))) if v.dash_ask => {
+                (v.dash_ask, v.dash_sel) = (false, None);
+                Some(UiAction::Dashcam(crate::dashcam::DashCmd::Delete(stem)))
+            }
+            (ButtonId::DashDrive, _) => v.dash.as_ref().and_then(dashcam::drive_action).map(|(_, c)| UiAction::Dashcam(c)),
+            (ButtonId::DashDelNo, _) => {
+                v.dash_ask = false;
+                None
+            }
+            _ => None,
+        };
+        let ask = v.dash_ask;
+        drop(v);
+        self.actions.borrow_mut().extend(a);
+        // The knob's outline goes with the button it was on: to the safe answer of the question, and back to Back after it.
+        if self.app.get_focused() != ButtonId::None {
+            match b {
+                ButtonId::DashDelete if ask => self.app.set_focused(ButtonId::DashDelNo),
+                ButtonId::DashDelYes | ButtonId::DashDelNo => self.app.set_focused(ButtonId::Back),
+                _ => {}
+            }
+        }
+        self.show_dashcam();
+    }
+
     /// The Maps page, for tests (its packs from a simulated helper).
     pub fn set_maps(&mut self, p: maps::Page) {
         self.maps = Some(p);
@@ -3794,6 +4263,7 @@ impl Ui {
         self.map_events();
         let v = &mut *self.view.borrow_mut();
         v.map.night = v.settings.night;
+        v.map.labels = oneauto_maps::proto::LabelLang::parse(&v.settings.map.label_language).unwrap_or_default();
         v.map.sync(&self.app, v.settings.drive.demo); // the demo drive's simulated aircraft, vessels and nodes too
     }
 
@@ -4293,6 +4763,9 @@ impl Ui {
                     p.check();
                 }
             }
+            // Apps › Dashcam: its buttons, and Back from the delete question.
+            ButtonId::DashIncident | ButtonId::DashPlay | ButtonId::DashProtect | ButtonId::DashDelete | ButtonId::DashDelYes | ButtonId::DashDelNo | ButtonId::DashDrive => self.dash_button(b),
+            ButtonId::Back if self.view.borrow().screen == Screen::Dashcam && self.view.borrow().dash_ask => self.dash_button(ButtonId::DashDelNo),
             ButtonId::DevAction if self.view.borrow().screen == Screen::Messages => {
                 if let Some(p) = self.msgs.as_mut() {
                     p.action();
@@ -4355,6 +4828,14 @@ impl Ui {
         if screen == Screen::Network {
             return self.net_row(i);
         }
+        // Dashcam: a tap on a clip chooses it (Play, Protect and Delete then work on it).
+        if screen == Screen::Dashcam {
+            let mut v = self.view.borrow_mut();
+            let stem = v.dash.as_ref().and_then(|d| d.clips.iter().rev().nth(i)).map(|c| c.stem.clone());
+            v.dash_sel = stem;
+            drop(v);
+            return self.show_dashcam();
+        }
         if screen == Screen::NavSearch {
             return self.nav_row(i);
         }
@@ -4367,6 +4848,14 @@ impl Ui {
             let a = self.view.borrow_mut().radio.emergency_tap(i);
             self.actions.borrow_mut().extend(a);
             return radio::sync_emergency(&self.app, &self.view.borrow().radio);
+        }
+        if screen == Screen::Hobby {
+            let a = {
+                let v = &mut *self.view.borrow_mut();
+                v.hobby.tap(i, &hobby::In { settings: &v.settings, view: &v.radio.view, source: v.radio.source, last: v.radio.settings.last, now: Instant::now() })
+            };
+            self.actions.borrow_mut().extend(a);
+            return self.sync_hobby();
         }
         // w1-calls: the Recents tab's rows dial.
         if screen == Screen::Phone && self.view.borrow().phone_tab == 2 {
@@ -4555,6 +5044,7 @@ impl Ui {
             UiInput::Key(k) => return self.key(k, false),
             UiInput::Repeat(k) => return self.key(k, true),
             UiInput::Pinch(d) => return self.view.borrow_mut().map.pinch(d),
+            UiInput::Dial(d, by) => return self.dial(d, by),
             // Made a Key (or dropped) at the top of this function.
             UiInput::Untrusted(k) => return self.key(k, false),
         };
@@ -4636,6 +5126,22 @@ impl Ui {
     /// The cue on screen (R155); none hides it. Draws nothing unless it changed.
     pub fn set_subtitle(&mut self, cue: Option<&str>) {
         let cue = cue.unwrap_or("");
+        self.set_subtitle_styled(cue, &crate::media::ass::CueStyle::default(), 1.0);
+    }
+
+    /// A styled cue (an ASS file's): its colour, weight, slant, size, font, alignment, position and fade opacity.
+    pub fn set_subtitle_styled(&mut self, cue: &str, st: &crate::media::ass::CueStyle, opacity: f32) {
+        let c = st.color;
+        self.app.set_video_cue_color(slint::Color::from_rgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8));
+        self.app.set_video_cue_bold(st.bold);
+        self.app.set_video_cue_italic(st.italic);
+        self.app.set_video_cue_align(i32::from(st.align));
+        let (x, y) = st.pos.unwrap_or((-1.0, -1.0));
+        self.app.set_video_cue_x(x);
+        self.app.set_video_cue_y(y);
+        self.app.set_video_cue_size(st.size);
+        self.app.set_video_cue_family(st.font.as_str().into());
+        self.app.set_video_cue_opacity(opacity);
         if self.app.get_video_cue() != cue {
             self.app.set_video_cue(cue.into());
         }
@@ -4985,6 +5491,17 @@ impl Ui {
         let lights = info.values.iter().find(|v| v.0 == oneauto_sensors::chan::Chan::Lights).map(|v| (v.1 > 0.5) == self.view.borrow().settings.drive.inputs_high);
         self.lights(lights);
         let mut v = self.view.borrow_mut();
+        // Vehicle parts: a BLE tyre sensor's wheel being learnt: the first sensor whose pressure moves.
+        info.parts.learn = v.learn.clone();
+        if let Some(l) = v.learn.clone() {
+            let heard: Vec<(String, f64)> = info.heard.iter().map(|h| (h.0.clone(), h.1)).collect();
+            let taken: Vec<String> = v.settings.drive.tyres.iter().enumerate().filter(|(c, t)| *c != l.corner && !t.is_empty()).map(|(_, t)| t.clone()).collect();
+            if let Some(id) = l.feed(&heard, &taken) {
+                v.learn = None;
+                info.parts.learn = None;
+                self.actions.borrow_mut().push(UiAction::SetSetting(parts::learnt(l.corner, &id)));
+            }
+        }
         if v.devices_info != info {
             v.devices_info = info;
             drop(v);
@@ -5096,6 +5613,66 @@ impl Ui {
         self.view.borrow().screen == Screen::Devices
     }
 
+    /// Vehicle parts: the Climate page's model, from a light gathering (the channels and the CAN process's statuses), twice a
+    /// second while the Vehicle or Climate page is shown. The page's key and the Climate page follow it.
+    pub fn climate_wanted(&self) -> bool {
+        matches!(self.view.borrow().screen, Screen::Vehicle | Screen::Climate)
+    }
+
+    pub fn set_climate(&mut self, info: &devices::Info) {
+        let mut m = climate::Model::from_info(info);
+        let mut v = self.view.borrow_mut();
+        m.pending = v.climate.pending.clone();
+        if v.climate != m {
+            v.climate = m;
+            let (now, screen) = (v.climate.available(), v.screen);
+            drop(v);
+            self.app.set_clim_available(now);
+            if screen == Screen::Climate {
+                self.show_climate();
+            }
+        }
+    }
+
+    /// Vehicle parts: what the ring shows of the UI's state: night, a call, a speed limit exceeded.
+    pub fn ring_state(&self) -> (bool, bool, bool) {
+        let v = self.view.borrow();
+        (v.settings.night, on_call(&v), self.app.global::<Live>().get_nav_speeding())
+    }
+
+    /// The Climate page's properties from its model.
+    fn show_climate(&mut self) {
+        let v = self.view.borrow();
+        let p = climate::page(&v.climate, crate::units::cur());
+        drop(v);
+        self.app.set_clim_title(p.title.into());
+        self.app.set_clim_note(p.note.into());
+        self.app.set_clim_temp(p.temp.into());
+        self.app.set_clim_fan(p.fan.into());
+        self.app.set_clim_mode(p.mode.into());
+        self.app.set_clim_ac(p.ac);
+        self.app.set_clim_recirc(p.recirc);
+        self.app.set_clim_defrost(p.defrost);
+        self.app.set_clim_sendable(p.sendable);
+    }
+
+    /// The second knob's turn that is not a scroll or a volume step: the page it is on decides.
+    fn dial(&mut self, d: Dial, by: i32) {
+        let (screen, a) = {
+            let v = self.view.borrow();
+            let a = match (d, v.screen) {
+                (Dial::Temperature, Screen::Climate) => climate::dial(&v.climate, by),
+                (Dial::Tune, Screen::Radio | Screen::Emergency) => Some(UiAction::Radio(crate::radio::RadioCmd::Seek(by > 0))),
+                _ => None,
+            };
+            (v.screen, a)
+        };
+        if d == Dial::Zoom && screen == Screen::Map {
+            self.view.borrow_mut().map.zoom(by.signum());
+        }
+        self.actions.borrow_mut().extend(a);
+    }
+
     /// devices: the page's rows, line and top button from the view, each set only when it changed.
     fn show_devices(&mut self) {
         let mut v = self.view.borrow_mut();
@@ -5134,6 +5711,24 @@ impl Ui {
             }
             devices::Go::Can(c) => Some(UiAction::Can(c)),
             devices::Go::Ui(a) => Some(*a),
+            devices::Go::Parts(parts::PartsCmd::Learn(c)) => {
+                let heard: Vec<(String, f64)> = self.view.borrow().devices_info.heard.iter().map(|h| (h.0.clone(), h.1)).collect();
+                let l = parts::Learn::new(c, &heard);
+                let mut v = self.view.borrow_mut();
+                v.devices_info.parts.learn = Some(l.clone());
+                v.learn = Some(l);
+                drop(v);
+                self.show_devices();
+                None
+            }
+            devices::Go::Parts(parts::PartsCmd::LearnCancel) => {
+                let mut v = self.view.borrow_mut();
+                (v.learn, v.devices_info.parts.learn) = (None, None);
+                drop(v);
+                self.show_devices();
+                None
+            }
+            devices::Go::Parts(c) => Some(UiAction::Parts(c)),
             devices::Go::OpenControls => Some(UiAction::OpenControls),
             devices::Go::Preview => Some(UiAction::OpenCamera),
             devices::Go::StayOn => Some(UiAction::StayOn),
@@ -5424,7 +6019,7 @@ mod tests {
                     "Loudness: off | needs sound processing on | false".into(),
                 ],
                 vec!["Music sources | the card and USB drives | false | link".into()],
-                vec!["Call clean-up: on | echo and noise removed from your voice on calls | false".into()],
+                vec!["Call clean-up: on | echo and noise removed from your voice on calls | false".into(), "Calibrate microphone | tap and talk for 8 seconds: evens out a dull or boomy microphone on calls | false | link".into()],
                 vec!["Voice prompts: on | offline turn-by-turn directions, spoken over the music | false".into(), "Voice volume: 80 % |  | true".into()],
                 vec!["Pair phone | for wireless Android Auto | false | link".into()],
                 vec![format!("Wireless: on | {restart} | false"), "After unplugging: wait for Connect | the cable's phone, until you connect it | false".into()],
@@ -5432,14 +6027,43 @@ mod tests {
                 vec!["Wi-Fi internet: off |  | false".into(), "Network | Wi-Fi internet: off | false | link".into(), "Wi-Fi country: IN | the hotspot's after restart | false".into()],
                 vec!["Hotspot password: new after Forget | paired phones get the new one by themselves | false".into()],
                 vec!["Share my position: off | with the mesh radio's other units | false".into(), "Messages | the off-grid mesh messenger | false | link".into()],
-                vec!["Maps | installed map packs, check their files | false | link".into()],
-                vec!["Devices | detect and add the OBD adapter, sensors, clock, inputs and knob | false | link".into(), "Sensors and tyres | IMU calibration, tyre sensors, each sensor's state | false | link".into()],
-                vec!["Controls | keys, remotes, knobs and the steering wheel's buttons | false | link".into()],
+                vec!["Maps | installed map packs, check their files | false | link".into(), "Speed limit alert: off | says the limit once when you go over it | false".into(), "Map label language: automatic | the names the map's labels show; applies to new tiles | false".into(), "Spoken directions language: English | the language of the voice prompts; the screen stays in English | false".into()],
+                vec!["Bluetooth OBD-II adapter | scan, pair and forget under Devices | false | link".into(), "Bluetooth tyre sensors: off | looks for sensors over Bluetooth; learn their wheels under Devices | false".into()],
+                vec![
+                    "APRS region: ISS / India | 145.825 MHz | false".into(),
+                    "Radiosonde frequency: 403.000 MHz | RS41 sondes only, 400 to 406 MHz | false".into(),
+                    "Satellite passes: all files | element files in the tle folder of the media partition | false".into(),
+                    "DRM: on | needs the Dream decoder; AAC services only | false".into(),
+                ],
+                vec![
+                    "Devices | detect and add the OBD adapter, sensors, clock, inputs and knob | false | link".into(),
+                    "Sensors and tyres | IMU calibration, tyre sensors, each sensor's state | false | link".into(),
+                    "Climate profile: none | a file in dbc/ on the data partition | false".into(),
+                    "Controls | keys, remotes, knobs and the steering wheel's buttons | false | link".into(),
+                ],
                 vec!["Demo drive: off | a synthetic drive in place of the car and the sensors | false".into(), "Test alert | the strip, the block and the takeover, once | false | link".into()],
                 vec!["Coolant alert: 105 °C | the takeover from 7 °C more | true".into(), "Battery alert: below 11.8 V |  | true".into(), "Tyre alert: below 1.90 bar | a puncture below 70 % of it | true".into()],
-                vec!["Reverse camera | its picture now; set it up under Devices | false | link".into()],
+                vec![
+                    "Reverse camera | its picture now; set it up under Devices | false | link".into(),
+                    "Dashcam | clips, free space, Save incident now | false | link".into(),
+                    "Record with the ignition: off | needs a USB drive or SSD named OneAutoCam | false".into(),
+                    "Dashcam camera: Automatic |  | false".into(),
+                ],
+                vec![
+                    "Clip length: 1 min | a power cut costs about the last second | false".into(),
+                    "Storage cap: 32 GB | the oldest unprotected clips go first | false".into(),
+                    "Incident sensitivity: 2.5 G | an impact over this protects the clip | false".into(),
+                    "Record sound: off | off by default: the microphone chosen under Sound; check the law where you drive | false".into(),
+                ],
+                vec![
+                    "Second knob: off | three GPIO pins; set under Devices | false".into(),
+                    "Knob turn: Default | what a turn does on each kind of page | false".into(),
+                    "LED ring: off | WS2812 on SPI0; needs dtparam=spi=on in config.txt | false".into(),
+                    "Ring brightness: 25 % |  | true".into(),
+                ],
                 vec!["Grace period: 5:00 | from ignition off to the end | true".into(), "At its end: power off | low voltage always powers off | false".into(), "Bench mode: off | resets at boot | false".into()],
                 vec!["Restart | the Pi starts again; Android Auto reconnects | false | link".into(), "Power off | a clean shutdown; the Pi waits for power again | false | link".into(), "Power button: off | tap: screen off or on; hold 2 s: power off; wiring in docs/user/power-button-wiring.md | false".into()],
+                vec!["Fan: off | a fan on GPIO 24 by the CPU's temperature | false".into(), "Fan off below: 55 °C |  | true".into(), "Fan full at: 75 °C |  | true".into()],
                 vec!["Software update | check for and install a new version | false | link".into()],
                 vec!["Time zone: Asia/Kolkata |  | false".into(), "Clock: 12 hour |  | false".into(), "Date: Day, month |  | false".into()],
                 vec!["Performance: off | video and audio on core 3, the rest on the others; takes effect at once | false".into()],
@@ -5456,11 +6080,11 @@ mod tests {
             shown,
             ["Night mode: night", "Brightness by day: 100 %", "Brightness by night: 50 %", "Layout: Race", "Colours: Race", "Pinned app: Settings", "Display: 1280x720", "Touch calibration",
              "Units: Metric", "Speed: km/h", "Distance: km", "Temperature: °C", "Pressure: bar", "Fuel economy: L/100 km", "Altitude: m", "Coordinates: Decimal degrees", "Backlight: PWM on GPIO 18", "Turn the screen off with the ignition: off",
-             "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources", "Call clean-up: on", "Voice prompts: on", "Voice volume: 80 %",
+             "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources", "Call clean-up: on", "Calibrate microphone", "Voice prompts: on", "Voice volume: 80 %",
              "Pair phone", "Wireless: off", "After unplugging: reconnect wirelessly", "Video: 1080p", "DPI: 200", "Android Auto layout: strip",
-             "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages", "Maps",
-             "Devices", "Sensors and tyres", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera",
-             "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Restart", "Power off", "Power button: off", "Software update", "Time zone: UTC", "Clock: 24 hour", "Date: Day, month", "Performance: off", "Diagnostics", "About", "Save a support bundle"]
+             "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages", "Maps", "Speed limit alert: off", "Map label language: automatic", "Spoken directions language: English", "Bluetooth OBD-II adapter", "Bluetooth tyre sensors: off", "APRS region: ISS / India", "Radiosonde frequency: 403.000 MHz", "Satellite passes: all files", "DRM: on",
+             "Devices", "Sensors and tyres", "Climate profile: none", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera", "Dashcam", "Record with the ignition: off", "Dashcam camera: Automatic", "Clip length: 1 min", "Storage cap: 32 GB", "Incident sensitivity: 2.5 G", "Record sound: off", "Second knob: off", "Knob turn: Default", "LED ring: off", "Ring brightness: 25 %",
+             "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Restart", "Power off", "Power button: off", "Fan: off", "Fan off below: 55 °C", "Fan full at: 75 °C", "Software update", "Time zone: UTC", "Clock: 24 hour", "Date: Day, month", "Performance: off", "Diagnostics", "About", "Save a support bundle"]
         );
     }
 
@@ -5544,7 +6168,7 @@ mod tests {
         // The sizes of settings.slint's SetSize: every target 64 px each way (R40).
         let size = |b: ButtonId| match kind(b) {
             Ctl::Segmented | Ctl::Chips => 1.6,
-            Ctl::Slider if [ButtonId::Volume, ButtonId::VolStart, ButtonId::VolMax, ButtonId::BrightDay, ButtonId::BrightNight].contains(&b) => 1.6,
+            Ctl::Slider if b != ButtonId::Loudness => 1.6,
             Ctl::Cores => 118.0 / 64.0,
             Ctl::Schemes => 174.0 / 64.0,
             _ => 1.0,
@@ -5599,7 +6223,8 @@ mod tests {
         v.settings.video_tier = "720p".into();
         assert_eq!(control(&v, ButtonId::Tier).value, "720p");
         assert_eq!((control(&v, ButtonId::Volume).level, control(&v, ButtonId::Volume).text.as_str(), control(&v, ButtonId::Volume).value.as_str()), (0.8, "Volume", "80"));
-        assert_eq!(control(&v, ButtonId::AlertCoolant).level, -1.0, "minus and plus alone");
+        assert!((0.0..=1.0).contains(&control(&v, ButtonId::AlertCoolant).level), "a drive alert has a track now");
+        assert_eq!(control(&v, ButtonId::Loudness).level, -1.0, "minus and plus alone");
         assert!(control(&v, ButtonId::Wireless).on);
         assert_eq!(control(&v, ButtonId::Restart).kind, Ctl::Danger as i32);
     }
@@ -5622,7 +6247,7 @@ mod tests {
         assert_eq!(action(&mut v, ButtonId::Back), Some(UiAction::OpenApps), "then out of Settings");
         v.narrow = false;
         action(&mut v, ButtonId::CatPower);
-        assert_eq!(settings_controls(&v), [ButtonId::Back, ButtonId::Sect0, ButtonId::Sect1, ButtonId::Grace, ButtonId::Shutdown, ButtonId::Bench], "side by side");
+        assert_eq!(settings_controls(&v), [ButtonId::Back, ButtonId::Sect0, ButtonId::Sect1, ButtonId::Sect2, ButtonId::Grace, ButtonId::Shutdown, ButtonId::Bench], "side by side");
     }
 
     /// O-1: Settings › System's Restart and Power off ask first: the first press changes the row to the question, a
@@ -5755,6 +6380,36 @@ mod tests {
         assert_eq!(slide_change(&v, ButtonId::Volume, 0.9, true, &asked), Some(SettingChange::VolumeStep(70)));
         assert_eq!(slide_change(&v, ButtonId::VolMax, 1.7, true, &asked), Some(SettingChange::VolumeMaxStep(30)), "past the end is the end");
         assert_eq!(slide_change(&v, ButtonId::Dpi, 0.5, true, &asked), None);
+    }
+
+    /// Drive alert sliders: let go at a fraction of the range, they take the value there on the stored unit's grid;
+    /// while the finger is down nothing is asked; the other rows are none of this function's.
+    #[test]
+    fn drive_alert_sliders_drag_to_the_value_under_the_finger() {
+        use crate::settings::{BATTERY_LOW_DV, COOLANT_C, DriveSettings, TYRE_LOW_KPA};
+        use std::cell::Cell;
+        let d = DriveSettings { coolant_c: 100, battery_low_dv: 118, tyre_low_kpa: 200, ..DriveSettings::default() };
+        assert_eq!(alert_slide(ButtonId::AlertCoolant, 0.0), Some(DriveChange::CoolantTo(COOLANT_C.0)));
+        assert_eq!(alert_slide(ButtonId::AlertCoolant, 1.0), Some(DriveChange::CoolantTo(COOLANT_C.1)));
+        assert_eq!(alert_slide(ButtonId::AlertCoolant, 9.0), alert_slide(ButtonId::AlertCoolant, 1.0), "past the end is the end");
+        assert_eq!(alert_slide(ButtonId::AlertBattery, 1.0), Some(DriveChange::BatteryTo(BATTERY_LOW_DV.1)));
+        // 120 + 0.5 * 140 = 190 kPa, on the 5 kPa grid.
+        assert_eq!(alert_slide(ButtonId::AlertTyre, 0.5), Some(DriveChange::TyreTo(190)));
+        assert_eq!(alert_slide(ButtonId::AlertTyre, 0.013), Some(DriveChange::TyreTo(TYRE_LOW_KPA.0)), "snaps to the grid, never below the range");
+        assert_eq!(alert_slide(ButtonId::Volume, 0.5), None);
+        // The value is absolute: the same whatever the (lagging) view holds, and applying it twice is the same as once.
+        let mut s = d.clone();
+        s.apply(DriveChange::TyreTo(190));
+        s.apply(DriveChange::TyreTo(190));
+        assert_eq!(s.tyre_low_kpa, 190);
+        s.apply(DriveChange::CoolantTo(9999));
+        assert_eq!(s.coolant_c, COOLANT_C.1);
+        // Through the Settings handler: only on release.
+        let mut v = View::default();
+        v.settings.drive = d;
+        let asked = Cell::new(None);
+        assert_eq!(slide_change(&v, ButtonId::AlertCoolant, 1.0, false, &asked), None);
+        assert_eq!(slide_change(&v, ButtonId::AlertCoolant, 1.0, true, &asked), Some(SettingChange::Drive(DriveChange::CoolantTo(COOLANT_C.1))));
     }
 
     #[test]
@@ -6271,7 +6926,10 @@ mod nav_tests {
         s.drive.demo = demo;
         ui.set_settings(&s, false);
         ui.set_nav(Nav::demo());
-        let dir = std::env::temp_dir().join(format!("oneauto-navui-{}-{demo}", std::process::id()));
+        // One folder per Ui: places and recents are written there, so tests must not share it.
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!("oneauto-navui-{}-{demo}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
+        let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::create_dir_all(dir.join("data"));
         ui.set_map_dirs(dir.clone(), dir.join("data"));
         ui.set_map_reader(Arc::new(|| Err(std::io::Error::other("no map reader in this test"))));
@@ -6407,6 +7065,76 @@ mod nav_tests {
         assert_eq!((live(&ui).1, data(&ui).0), (true, 3));
     }
 
+    /// Several stops through the buttons: Add stop opens the search, the next place joins, the card and the list show
+    /// them, Remove takes one out, Start then offers Skip stop.
+    #[test]
+    fn stops_are_added_listed_removed_and_skipped_through_the_buttons() {
+        let mut ui = ui(true);
+        let t0 = Instant::now();
+        ui.set_map_fix_at(Some(FIX), t0);
+        ui.set_screen(Screen::Map);
+        ui.view.borrow_mut().guide.choose(navigate::Dest { name: "Demo Cafe".into(), pos: LatLon::new(12.9756, 77.6006) });
+        pump(&mut ui, t0, 1, Some(FIX), |u| u.guide().phase() == navigate::Phase::Preview);
+        ui.press(ButtonId::NavAdd);
+        assert_eq!(ui.take_actions(), [UiAction::OpenNavSearch]);
+        ui.set_screen(Screen::NavSearch);
+        ui.view.borrow_mut().guide.query("12.9616, 77.6066");
+        ui.press_row(0);
+        assert_eq!(ui.take_actions(), [UiAction::OpenMap]);
+        ui.set_screen(Screen::Map);
+        let s = pump(&mut ui, t0, 5, Some(FIX), |u| u.guide().phase() == navigate::Phase::Preview && u.guide().stops().len() == 2);
+        let d = ui.app.global::<app::MapData>();
+        assert!(d.get_nav_has_stops() && d.get_nav_can_add() && d.get_nav_summary().starts_with("2 stops · "), "{}", d.get_nav_summary());
+        ui.press(ButtonId::NavStops);
+        assert_eq!(ui.take_actions(), [UiAction::OpenNavStops]);
+        ui.set_screen(Screen::NavStops);
+        assert_eq!(ui.app.get_nav_stop_names().row_count(), 2);
+        assert!(ui.focus_map().iter().filter(|s| s.0.starts_with("NavRm")).count() == 2);
+        ui.press(ButtonId::NavRm0);
+        assert_eq!(ui.guide().stops().len(), 1);
+        ui.set_map_fix_at(Some(FIX), t0 + Duration::from_secs(s + 1));
+        assert_eq!(ui.app.get_nav_stop_names().row_count(), 1);
+        // Back to the map and add one more, then drive: Skip stop is offered, drops the stop, and is gone.
+        ui.press(ButtonId::Back);
+        assert_eq!(ui.take_actions(), [UiAction::OpenMap]);
+        ui.set_screen(Screen::Map);
+        let s = pump(&mut ui, t0, s + 1, Some(FIX), |u| u.guide().phase() == navigate::Phase::Preview);
+        ui.press(ButtonId::NavAdd);
+        ui.take_actions();
+        ui.set_screen(Screen::NavSearch);
+        ui.view.borrow_mut().guide.query("12.9816, 77.5896");
+        ui.press_row(0);
+        ui.take_actions();
+        ui.set_screen(Screen::Map);
+        let s = pump(&mut ui, t0, s + 1, Some(FIX), |u| u.guide().phase() == navigate::Phase::Preview && u.guide().stops().len() == 2);
+        ui.press(ButtonId::NavStart);
+        let s = pump(&mut ui, t0, s + 1, Some(FIX), |u| u.guide().output().is_some());
+        assert!(ui.app.global::<Live>().get_nav_can_skip());
+        assert_eq!(ui.app.global::<Live>().get_nav_stop().to_string(), "Stop 1 of 2");
+        ui.press(ButtonId::NavSkip);
+        pump(&mut ui, t0, s + 1, Some(FIX), |u| !u.app.global::<Live>().get_nav_can_skip());
+        assert_eq!(ui.app.global::<Live>().get_nav_stop().to_string(), "Stop 2 of 2");
+    }
+
+    /// Home offers Navigate only with offline maps (and no guidance); the speed alert reaches the guide.
+    #[test]
+    fn home_offers_navigate_with_maps_and_the_speed_alert_is_set() {
+        let mut ui = ui(false);
+        ui.set_screen(Screen::Home);
+        assert!(!ui.focus_map().iter().any(|s| s.0 == "NavGo"), "no maps");
+        ui.set_offline_maps(true);
+        ui.set_screen(Screen::Map);
+        ui.set_screen(Screen::Home);
+        assert!(ui.focus_map().iter().any(|s| s.0 == "NavGo"));
+        ui.press(ButtonId::NavGo);
+        assert_eq!(ui.take_actions(), [UiAction::OpenNavSearch]);
+        let mut s = Settings::default();
+        s.navigation.speed_alert = true;
+        ui.set_settings(&s, false);
+        ui.set_nav(Nav::demo());
+        assert!(ui.view.borrow().settings.navigation.speed_alert);
+    }
+
     #[test]
     fn the_voice_follows_the_settings() {
         let mut ui = ui(false);
@@ -6441,5 +7169,30 @@ mod nav_tests {
         let row = |b: &[u8]| b[(8 * w * 4) as usize..((8 + 40) * w * 4) as usize].to_vec();
         assert_ne!(row(&before), row(&after), "the strip is drawn over the status bar's row");
         assert!(ui.app.global::<Live>().get_nav_own());
+    }
+}
+
+#[cfg(test)]
+mod miccal_tests {
+    use super::*;
+
+    /// Calibrate microphone: a link under Phone calls, a tall page whose Start goes to the display thread, whose Reset clears
+    /// the setting itself, and whose Back returns to Settings; the page's model reaches the screen.
+    #[test]
+    fn the_calibration_page_opens_starts_resets_and_shows_its_model() {
+        assert!(GROUPS.iter().flat_map(|g| g.2.iter()).any(|s| s.0 == "Phone calls" && s.1.contains(&ButtonId::MicCalPage)));
+        assert_eq!(action(&mut View::default(), ButtonId::MicCalPage), Some(UiAction::OpenMicCal));
+        let mut ui = Ui::new(800, 480);
+        ui.load_shell(false);
+        ui.set_screen(Screen::MicCal);
+        assert_eq!(ui.app.get_page_kind(), PageKind::Tall);
+        assert_eq!(controls(&ui.view.borrow(), false), [ButtonId::Back, ButtonId::MicCalStart, ButtonId::MicCalReset]);
+        ui.press(ButtonId::MicCalStart);
+        ui.press(ButtonId::MicCalReset);
+        assert_eq!(ui.take_actions(), [UiAction::MicCalStart, UiAction::SetSetting(SettingChange::CallMicEq(String::new()))]);
+        ui.input(UiInput::Key(UiKey::Back));
+        assert_eq!(ui.take_actions(), [UiAction::OpenSettings]);
+        ui.set_miccal(&miccal::Cal::default().page("0,0,0,0,0,-3,0"));
+        assert_eq!((ui.app.get_miccal_action().to_string(), ui.app.get_miccal_current().to_string(), ui.app.get_miccal_reset_on()), ("Start".into(), "4 kHz -3 dB".into(), true));
     }
 }

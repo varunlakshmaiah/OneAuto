@@ -78,3 +78,12 @@ fn fifo_and_oversized_exit_1_at_once() {
     assert_eq!(rc, 1);
     assert!(msg.contains("cap") && msg.len() < 1000, "{}", &msg[..msg.len().min(200)]);
 }
+
+/// A typo or unknown key inside a table is rejected; a table that merely lacks keys (a field added since) passes.
+#[test]
+fn unknown_nested_key_exits_1_missing_key_passes() {
+    let (rc, msg) = check("nested-typo", Some("[speech]\nvolum = 5\n"));
+    assert_eq!(rc, 1, "{msg}");
+    assert!(msg.contains("speech"), "{msg}");
+    assert_eq!(check("nested-fewer", Some("[speech]\nvolume = 70\n")).0, 0);
+}

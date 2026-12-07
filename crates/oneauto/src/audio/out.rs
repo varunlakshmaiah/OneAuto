@@ -151,6 +151,9 @@ pub struct Card {
 /// The kinds of output, in `auto`'s order, with the `audio_out` word for each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
+    /// An I2S audio board the boot options turned on (docs/design/storage.md): the first choice in `auto`, set to 0 dB
+    /// when it is opened (`board_unity`).
+    Board,
     Usb,
     Hdmi,
     Jack,
@@ -162,12 +165,14 @@ impl Kind {
             "USB-Audio" => Some(Kind::Usb),
             "vc4-hdmi" => Some(Kind::Hdmi),
             d if d.starts_with("bcm2835") && c.name.contains("Headphones") => Some(Kind::Jack),
+            _ if oneauto_update::bootopts::is_board_card(&c.id, &c.driver, &c.name) => Some(Kind::Board),
             _ => None,
         }
     }
 
     pub fn word(self) -> &'static str {
         match self {
+            Kind::Board => "board",
             Kind::Usb => "usb",
             Kind::Hdmi => "hdmi",
             Kind::Jack => "jack",
@@ -917,11 +922,38 @@ pub fn open(t: &Target, rate: u32) -> Result<Opened, Error> {
         let (format, params) = configure(&pcm, rate, 2, frames(rate), &FORMATS).map_err(Refused::Configure)?;
         Ok((pcm, format, params))
     })?;
+    if t.kind == Some(Kind::Board) {
+        board_unity(&t.device); // OneAuto's volume is software on the samples: the board's own gain stays at 0 dB
+    }
     let line = diag_line(t, &opened, rate, format); // not inside log!: its arguments run only when info is on
     log::info!("{line}");
     log::info!("audio {}: opened {opened}, {params}", t.device);
     *DIAG_LINE.lock().unwrap_or_else(|e| e.into_inner()) = line;
     Ok(Opened { pcm: Box::new(Alsa { pcm, format, bytes: Vec::new() }), takes: takes.unwrap_or_default() })
+}
+
+/// An I2S board's own volume control to 0 dB (the board the boot options chose, `unity_control`): OneAuto applies its volume
+/// to the samples, so a hardware gain on top would clip (pcm512x's Digital reaches +24 dB) or attenuate. A board with no
+/// control (PCM5102A) or a card whose control is missing is left alone; every failure is a log line, never an error: the
+/// sound plays either way.
+fn board_unity(device: &str) {
+    use alsa::mixer::{Mixer, MilliBel, Selem, SelemId};
+    let Some(card) = device.strip_prefix("hw:CARD=").and_then(|d| d.strip_suffix(",DEV=0")) else { return };
+    // The board the card is (cached: it can't change within a boot), by what the booted sector has, not by the file's pending choice.
+    static BOARD: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let board = BOARD.get_or_init(|| {
+        let booted = oneauto_update::bootopts::OptStatus::parse(&crate::data::read_text(std::path::Path::new("/run/oneauto-update/options"), 1024).unwrap_or_default()).map(|s| s.now.audio).unwrap_or_default();
+        oneauto_update::bootopts::board_for(card, &booted).unwrap_or_default().to_string()
+    });
+    let Ok(mixer) = Mixer::new(&format!("hw:CARD={card}"), false) else { return log::info!("audio board {card}: no mixer") };
+    let names: Vec<String> = mixer.iter().filter_map(Selem::new).filter_map(|s| s.get_id().get_name().ok().map(String::from)).collect();
+    let controls: Vec<&str> = names.iter().map(String::as_str).collect();
+    let Some(name) = oneauto_update::bootopts::unity_control(board, &controls) else { return log::info!("audio board {card} ({board:?}): no hardware volume to set") };
+    let Some(selem) = mixer.find_selem(&SelemId::new(name, 0)) else { return };
+    match selem.set_playback_db_all(MilliBel(0), alsa::Round::Floor) {
+        Ok(()) => log::info!("audio board {card}: {name} set to 0 dB"),
+        Err(e) => log::warn!("audio board {card}: {name} to 0 dB: {e}"),
+    }
 }
 
 /// The `LOCAL_RATES` an open, unconfigured device takes for interleaved stereo.
@@ -1023,6 +1055,26 @@ mod tests {
         let ids = |s| pick_cards(&pi(true), s).iter().map(|(c, _)| c.id.clone()).collect::<Vec<_>>();
         assert_eq!(ids("auto"), ["DAC", "vc4hdmi0", "vc4hdmi1", "Headphones"], "auto lists every card, best first");
         assert_eq!(ids("hdmi"), ["vc4hdmi0"], "a kind keeps to its card");
+    }
+
+    /// An I2S board's card is the default output while it is there (docs/design/storage.md): before a USB DAC, HDMI and the
+    /// jack in auto, opened on `hw:` like the others; a USB card or an HDMI port is never taken for a board by its name.
+    #[test]
+    fn a_board_card_is_first_in_auto_and_a_usb_card_is_not_a_board() {
+        let mut cards = pi(true);
+        cards.insert(0, card("sndrpihifiberry", "snd_rpi_hifiberry_dacplus", "snd_rpi_hifiberry_dacplus"));
+        let ids = |c: &[Card]| pick_cards(c, "auto").iter().map(|(c, _)| c.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&cards), ["sndrpihifiberry", "DAC", "vc4hdmi0", "vc4hdmi1", "Headphones"]);
+        assert_eq!(Target::choose("", "auto", &cards)[0], Target { device: "hw:CARD=sndrpihifiberry,DEV=0".into(), name: "snd_rpi_hifiberry_dacplus".into(), kind: Some(Kind::Board) });
+        assert_eq!(Kind::Board.word(), "board");
+        // A USB audio card with a board's word in its name stays a USB card.
+        let boss = [card("BOSS", "USB-Audio", "BOSS GT-1 boss")];
+        assert_eq!(pick_cards(&boss, "auto")[0].1, Kind::Usb);
+        // The board's card falls back through plughw like the others.
+        assert_eq!(Target::choose("", "auto", &cards)[0].fallback().as_deref(), Some("plughw:CARD=sndrpihifiberry,DEV=0"));
+        // Its hardware gain: the control the boot options' table names, found by name on the card.
+        assert_eq!(oneauto_update::bootopts::unity_control("hifiberry-dacplus", &["Digital", "Analogue"]), Some("Digital"));
+        assert_eq!(oneauto_update::bootopts::unity_control("hifiberry-dac", &["Digital"]), None);
     }
 
     /// I1: auto goes past a card whose open fails (vc4 HDMI 0 with no display: ENODEV) to the next, skipping

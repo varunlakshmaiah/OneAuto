@@ -5,6 +5,7 @@ pub mod geometry;
 mod kms;
 pub mod mode;
 pub mod run;
+pub mod second;
 
-pub use kms::{CommitError, Display, PlaneCaps, VBLANK_TIMEOUT, arrow_argb, copy_i420_to_nv12, cursor_plane};
+pub use kms::{CommitError, Display, SecondCtx, SecondOutput, PlaneCaps, VBLANK_TIMEOUT, arrow_argb, copy_i420_to_nv12, cursor_plane};
 pub(crate) use kms::poll_readable;

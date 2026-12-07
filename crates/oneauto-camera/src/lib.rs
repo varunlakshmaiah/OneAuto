@@ -19,6 +19,11 @@ use serde::{Deserialize, Serialize};
 
 /// The test pattern's device name: the simulator, chosen on Devices like a real camera.
 pub const TEST: &str = "test";
+/// A ribbon-cable camera (Raspberry Pi Camera Module 2, 3 or HQ) through libcamera's `libcamerasrc`: its Bayer node
+/// is no V4L2 capture device ([`capture_devices`] leaves it out), only the ISP's output is a picture.
+pub const CSI: &str = "csi";
+/// Whichever is there when it is needed: a CSI camera first, else the first USB capture device ([`resolve`]).
+pub const AUTO: &str = "auto";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -220,7 +225,8 @@ pub struct Device {
 }
 
 /// The Pi's memory-to-memory and ISP nodes: /dev/video* that never capture a camera.
-const NOT_CAMERAS: [&str; 6] = ["bcm2835-codec", "bcm2835-isp", "rpi-hevc-dec", "rpivid", "pispbe", "unicam-embedded"];
+/// "unicam-image" (and the legacy driver's "bcm2835-unicam") is a CSI camera's raw Bayer node: libcamera's, never v4l2src's.
+const NOT_CAMERAS: [&str; 8] = ["bcm2835-codec", "bcm2835-isp", "rpi-hevc-dec", "rpivid", "pispbe", "unicam-embedded", "unicam-image", "bcm2835-unicam"];
 
 /// Whether the node with this sysfs `name` and `index` captures pictures: index 0 (a UVC camera's second node, index 1,
 /// is its metadata) and not one of the Pi's codec or ISP nodes. A USB composite-video stick (usbtv, em28xx, stk1160)
@@ -253,10 +259,31 @@ pub fn capture_devices(sys: &Path) -> Vec<Device> {
     out.into_iter().map(|d| d.1).collect()
 }
 
-/// A device setting that may go into the pipeline: the test pattern, or exactly `/dev/video` and up to three digits
-/// (the setting is a file the maintainer can edit: nothing else reaches GStreamer's parser).
+/// Whether a CSI camera's capture node is there: the Unicam driver binds only when a sensor's overlay (config.txt)
+/// found one on the ribbon cable, so its `unicam-image` node is the sign. Sysfs alone; nothing is opened.
+pub fn csi_present(sys: &Path) -> bool {
+    use std::io::Read;
+    let Ok(dir) = std::fs::read_dir(sys.join("class/video4linux")) else { return false };
+    dir.flatten().any(|e| {
+        let mut s = String::new();
+        std::fs::File::open(e.path().join("name")).and_then(|f| f.take(64).read_to_string(&mut s)).is_ok() && (s.starts_with("unicam-image") || s.starts_with("bcm2835-unicam"))
+    })
+}
+
+/// The device a setting means now: [`AUTO`] is the CSI camera if there is one, else the first USB capture device (""
+/// when there is none); anything else is itself.
+pub fn resolve(device: &str, sys: &Path) -> String {
+    if device != AUTO {
+        return device.to_string();
+    }
+    if csi_present(sys) { CSI.to_string() } else { capture_devices(sys).into_iter().next().map_or(String::new(), |d| d.path) }
+}
+
+/// A device setting that may go into the pipeline: the test pattern, the CSI camera, [`AUTO`] (resolved before the
+/// pipeline is made), or exactly `/dev/video` and up to three digits (the setting is a file the maintainer can edit:
+/// nothing else reaches GStreamer's parser).
 pub fn valid_device(d: &str) -> bool {
-    d == TEST || d.strip_prefix("/dev/video").is_some_and(|n| (1..=3).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()))
+    d == TEST || d == CSI || d == AUTO || d.strip_prefix("/dev/video").is_some_and(|n| (1..=3).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The appsink's name in [`pipeline`].
@@ -268,6 +295,30 @@ pub fn pipeline(s: &Settings) -> Result<String, String> {
     pipeline_for(s, false)
 }
 
+/// The source half of a pipeline for a resolved `device` (never [`AUTO`]): the picture as raw frames. The dashcam's
+/// pipeline begins with the same text, so one camera is described once.
+pub fn source_desc(device: &str, mjpeg: bool, (w, h): (u32, u32)) -> Option<String> {
+    Some(match device {
+        // The simulator: a moving pattern at a camera's size and rate.
+        TEST => "videotestsrc is-live=true pattern=ball ! video/x-raw,width=640,height=480,framerate=30/1".to_string(),
+        // libcamera's ISP gives a finished picture (debayered, white balanced, autofocus on a Module 3), at the size asked
+        // for (the reverse view's 720p, the dashcam's own choice): not scaled up from 720p.
+        CSI => format!("libcamerasrc ! video/x-raw,width={w},height={h},framerate=30/1"),
+        AUTO => return None,
+        d => format!("v4l2src device={d} ! {}", if mjpeg { "image/jpeg ! v4l2jpegdec" } else { "video/x-raw" }),
+    })
+}
+
+/// videoflip's `video-direction` for the mirror and flip settings.
+pub fn flip_dir(mirror: bool, flip: bool) -> &'static str {
+    match (mirror, flip) {
+        (false, false) => "identity",
+        (true, false) => "horiz",
+        (false, true) => "vert",
+        (true, true) => "180",
+    }
+}
+
 /// `pipeline`, or with `mjpeg` a UVC camera's MJPEG through the Pi's hardware JPEG decoder (`v4l2jpegdec`). M5
 /// (security review 0.12.0): explicit elements only, no `decodebin`, so whatever a USB device claims to send never
 /// picks a software decoder inside OneAuto (FFmpeg's H.264, say): raw, or MJPEG decoded in the codec block.
@@ -275,18 +326,8 @@ pub fn pipeline_for(s: &Settings, mjpeg: bool) -> Result<String, String> {
     if !valid_device(&s.device) {
         return Err(if s.device.is_empty() { "no camera added".into() } else { format!("{:?} is not a camera device", s.device) });
     }
-    let src = if s.device == TEST {
-        // The simulator: a moving pattern at a camera's size and rate.
-        "videotestsrc is-live=true pattern=ball ! video/x-raw,width=640,height=480,framerate=30/1".to_string()
-    } else {
-        format!("v4l2src device={} ! {}", s.device, if mjpeg { "image/jpeg ! v4l2jpegdec" } else { "video/x-raw" })
-    };
-    let dir = match (s.mirror, s.flip) {
-        (false, false) => "identity",
-        (true, false) => "horiz",
-        (false, true) => "vert",
-        (true, true) => "180",
-    };
+    let src = source_desc(&s.device, mjpeg, (1280, 720)).ok_or("the camera is not chosen yet (automatic is resolved first)")?;
+    let dir = flip_dir(s.mirror, s.flip);
     Ok(format!("{src} ! videoconvert ! videoflip video-direction={dir} ! video/x-raw,format=I420 ! appsink name={SINK} max-buffers=2 drop=true sync=false"))
 }
 
@@ -433,7 +474,51 @@ mod tests {
                 })
                 .collect();
             let ok = valid_device(&s);
-            assert!(!ok || s == TEST || (s.starts_with("/dev/video") && !s.contains(' ')), "{s:?}");
+            assert!(!ok || s == TEST || s == CSI || s == AUTO || (s.starts_with("/dev/video") && !s.contains(' ')), "{s:?}");
         }
+    }
+
+    fn fake_sys(nodes: &[(&str, &str)], tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("oneauto-camera-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (node, name) in nodes {
+            let d = dir.join("class/video4linux").join(node);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("name"), format!("{name}\n")).unwrap();
+            std::fs::write(d.join("index"), "0\n").unwrap();
+        }
+        dir
+    }
+
+    /// A CSI camera is found by its Unicam node, is never offered as a V4L2 camera, and automatic prefers it to USB.
+    #[test]
+    fn csi_is_detected_and_automatic_picks_it_before_usb() {
+        let csi = fake_sys(&[("video0", "unicam-image"), ("video10", "bcm2835-codec-decode"), ("video2", "usbtv")], "csi");
+        assert!(csi_present(&csi));
+        assert_eq!(capture_devices(&csi).iter().map(|d| d.path.as_str()).collect::<Vec<_>>(), ["/dev/video2"], "no Bayer node in the list");
+        assert_eq!(resolve(AUTO, &csi), CSI);
+        assert_eq!(resolve("/dev/video7", &csi), "/dev/video7", "a chosen device is kept");
+        let usb = fake_sys(&[("video10", "bcm2835-codec-decode"), ("video2", "usbtv")], "usb");
+        assert!(!csi_present(&usb));
+        assert_eq!(resolve(AUTO, &usb), "/dev/video2");
+        let none = fake_sys(&[("video10", "bcm2835-codec-decode")], "none");
+        assert_eq!(resolve(AUTO, &none), "");
+        assert!(!csi_present(&none.join("missing")));
+        for d in [csi, usb, none] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
+    fn the_csi_pipeline_uses_libcamera_and_automatic_must_be_resolved() {
+        let mut s = Settings { device: CSI.into(), ..Default::default() };
+        let p = pipeline(&s).unwrap();
+        assert!(p.starts_with("libcamerasrc ! video/x-raw,width=1280,height=720,framerate=30/1 ! videoconvert"), "{p}");
+        assert!(p.ends_with("appsink name=cam max-buffers=2 drop=true sync=false"));
+        s.device = AUTO.into();
+        assert!(pipeline(&s).is_err());
+        assert_eq!(source_desc(AUTO, false, (1280, 720)), None);
+        assert_eq!(source_desc(CSI, false, (1920, 1080)).unwrap(), "libcamerasrc ! video/x-raw,width=1920,height=1080,framerate=30/1");
+        assert_eq!((flip_dir(false, false), flip_dir(true, false), flip_dir(false, true), flip_dir(true, true)), ("identity", "horiz", "vert", "180"));
     }
 }

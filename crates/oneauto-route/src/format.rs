@@ -3,7 +3,9 @@
 //! reader unpacks costs exactly what the builder's hierarchy was built with).
 
 pub const MAGIC: &[u8; 8] = b"ONEAUTOR";
-pub const VERSION: u32 = 1;
+/// Version 2 stores the posted speed limit in the last byte of a segment record (0 in version 1 files).
+pub const VERSION: u32 = 2;
+pub const MIN_VERSION: u32 = 1;
 pub const HEADER_LEN: usize = 96;
 pub const SEC_ENTRY_LEN: usize = 32;
 pub const MAX_SECTIONS: u32 = 64;

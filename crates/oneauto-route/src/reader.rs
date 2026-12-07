@@ -95,6 +95,8 @@ pub(crate) struct Seg {
     pub name: u32,
     pub geom: u32,
     pub speed: u8,
+    /// Posted limit km/h, 0 unknown.
+    pub limit: u8,
     #[allow(dead_code)] // in the format (docs), for tools; the router does not need it
     pub class: u8,
     pub flags: u8,
@@ -121,6 +123,8 @@ pub struct Snap {
     pub fwd: bool,
     pub bwd: bool,
     pub street: Option<String>,
+    /// The posted speed limit of the road here, km/h.
+    pub limit_kmh: Option<u16>,
 }
 
 /// An open `route.oar`.
@@ -178,7 +182,7 @@ impl Graph {
         if &h[0..8] != MAGIC {
             return Err("not a route.oar (bad magic)".into());
         }
-        if le32(&h, 8) != VERSION {
+        if !(MIN_VERSION..=VERSION).contains(&le32(&h, 8)) {
             return Err(format!("unsupported route.oar version {}", le32(&h, 8)));
         }
         if le64(&h, 88) != fnv64(&h[..88], FNV_START) {
@@ -359,6 +363,7 @@ impl Graph {
             speed: b[20],
             class: b[21],
             flags: b[22],
+            limit: b[23],
         };
         if s.a >= self.n_nodes || s.b >= self.n_nodes {
             return Err(Bad);
@@ -574,6 +579,13 @@ impl Graph {
         Ok(best.filter(|(_, s)| s.dist_m <= MAX_SNAP_M).map(|(_, s)| s))
     }
 
+    /// The direction (degrees from north, a to b) of the road a snap lies on, at the snapped point; None if unreadable.
+    pub fn road_bearing(&self, s: &Snap) -> Option<f64> {
+        let seg = self.seg(s.seg).ok()?;
+        let pts: Vec<LatLon> = self.polyline(s.seg, &seg).ok()?.iter().map(|&(a, o)| LatLon::new(a as f64 * 1e-7, o as f64 * 1e-7)).collect();
+        pts.windows(2).min_by(|x, y| dist_to(x, s.point).total_cmp(&dist_to(y, s.point))).map(|w| w[0].bearing_to(w[1]))
+    }
+
     fn eval_seg(&self, si: u32, p: LatLon, heading: Option<f64>, kx: f64, ky: f64) -> R<Option<(f64, Snap)>> {
         let s = self.seg(si)?;
         let poly = self.polyline(si, &s)?;
@@ -625,7 +637,7 @@ impl Graph {
             score += pen / 180.0 * 60.0;
         }
         let street = self.name(s.name)?;
-        Ok(Some((score, Snap { point, seg: si, frac, dist_m: d, fwd, bwd, street })))
+        Ok(Some((score, Snap { point, seg: si, frac, dist_m: d, fwd, bwd, street, limit_kmh: (s.limit > 0).then_some(s.limit as u16) })))
     }
 
     // ---- verification ----
@@ -709,4 +721,10 @@ impl Graph {
         }
         Ok(())
     }
+}
+
+/// Rough distance (metres) from `p` to the straight piece `w`, by its end points and middle.
+fn dist_to(w: &[LatLon], p: LatLon) -> f64 {
+    let mid = LatLon::new((w[0].lat + w[1].lat) / 2.0, (w[0].lon + w[1].lon) / 2.0);
+    p.distance_m(w[0]).min(p.distance_m(w[1])).min(p.distance_m(mid))
 }

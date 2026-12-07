@@ -373,6 +373,49 @@ fn strip_tags(s: &str) -> String {
 mod tests {
     use super::*;
 
+    /// Directory and header parsers on their own: random bytes, varints of every length, counts of 2^63, headers with
+    /// every byte changed: an answer each time, and a directory's size follows its bytes, never its claimed count.
+    #[test]
+    fn directory_and_header_parsers_survive_hostile_bytes() {
+        let mut s: u64 = 0xD6E8_FEB8_6659_FD93;
+        let mut rnd = || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s
+        };
+        for _ in 0..20_000 {
+            let n = (rnd() % 64) as usize;
+            let b: Vec<u8> = (0..n).map(|_| if rnd() % 3 == 0 { 0x80 | rnd() as u8 } else { rnd() as u8 }).collect();
+            if let Ok(d) = parse_dir(&b) {
+                assert!(d.len() <= b.len());
+            }
+        }
+        for count in [1u64 << 63, u64::MAX, 1 << 40, ENTRIES + 1] {
+            let mut b = Vec::new();
+            let mut v = count;
+            while v >= 0x80 {
+                b.push(v as u8 | 0x80);
+                v >>= 7;
+            }
+            b.push(v as u8);
+            b.resize(b.len() + 64, 1);
+            assert!(parse_dir(&b).is_err(), "{count}");
+        }
+        let mut h = vec![0u8; HEADER];
+        h[..7].copy_from_slice(b"PMTiles");
+        h[7] = 3;
+        for _ in 0..20_000 {
+            let mut c = h.clone();
+            for _ in 0..1 + rnd() % 6 {
+                let i = (rnd() as usize) % c.len();
+                c[i] = if rnd() % 2 == 0 { 0xFF } else { rnd() as u8 };
+            }
+            let _ = Header::parse(&c, rnd() % (1 << 40));
+            let _ = Header::parse(&c[..(rnd() as usize) % c.len()], 1 << 30);
+        }
+    }
+
     /// The spec's own examples.
     #[test]
     fn tile_ids_follow_the_spec() {

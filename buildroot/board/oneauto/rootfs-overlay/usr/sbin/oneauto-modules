@@ -12,7 +12,7 @@
 # Root's state is in /run/oneauto-late (root's, 0755), never in /run/oneauto, which oneauto can write (the M4b rule);
 # ui-up, oneauto's file, is only tested and read as oneauto, bounded (M5's R143). Each step goes to the kernel log with
 # the uptime.
-kmsg=/dev/kmsg run=/run dev=/dev etc=/etc proc=/proc list=/etc/oneauto/modules sbin=/usr/sbin wait=0.1 backstop=90
+kmsg=/dev/kmsg run=/run dev=/dev etc=/etc proc=/proc data=/var/lib/oneauto list=/etc/oneauto/modules sbin=/usr/sbin wait=0.1 backstop=90
 log() { up=; read -r up _ <"$proc/uptime"; echo "oneauto-modules: $* ${up}s" >>"$kmsg"; }
 # fw: brcmfmac's parameter. Empty for the access point (M5's load, unchanged); feature_disable=0x2000 for the dev
 # image's Wi-Fi client: with its firmware supplicant (BRCMF_FEAT_FWSUP) the chip ran the 4-way handshake but never
@@ -74,18 +74,50 @@ log "sensor modules loaded"
 # overlay at OneAuto's first CAN request; OneAuto's own processes start only on first use.
 load uvcvideo usbtv em28xx em28xx_v4l saa7115 tuner stk1160
 log "camera modules loaded"
+# A CSI camera: its modules only when the device tree has a sensor node (config.txt's overlay), so a car with no camera
+# loads nothing and pays nothing. The nodes are a few levels down; the search is bounded.
+if find "$proc/device-tree" -maxdepth 6 \( -name 'imx219*' -o -name 'imx477*' -o -name 'imx708*' \) 2>/dev/null | grep -q .; then
+  load i2c-mux i2c-mux-pinctrl bcm2835-unicam bcm2835-isp dw9807-vcm imx219 imx477 imx708
+  log "CSI camera modules loaded"
+fi
 load can can_raw can_dev spi_bcm2835 mcp251x
 log "CAN modules loaded"
+# Vehicle parts (docs/user/knobs-and-rings.md): spidev, for the optional LED ring's /dev/spidev0.0, only when OneAuto's parts
+# file says the ring is on (its fifth number), read as oneauto like ui-up: 64 bytes at most, within 2 s. The default image loads
+# nothing here.
+pr=''
+{ [ -f "$data/parts" ] && [ ! -L "$data/parts" ]; } && pr=$(timeout -s KILL 2 setpriv --nnp chpst -u oneauto:oneauto head -c 64 "$data/parts" 2>/dev/null | head -n 1)
+set -f
+# shellcheck disable=SC2086  # split on purpose, globbing off
+set -- $pr
+set +f
+if [ "${5:-0}" = 1 ]; then
+  load spidev
+  log "ring module loaded"
+fi
 
 # R127 (dev): one radio. wifi.txt on p1 keeps it for dev's Wi-Fi client (oneauto-wifi) unless oneauto-ap is there too,
 # when oneauto-wifi steps aside. Both look at the same two files, so the radio has one owner, and brcmfmac is loaded for
 # it: radio is ap, client, or p1 (unreadable: neither; oneauto-wifi gives up on it too). The car's is the AP, and
 # with wireless off it is off.
+# bootp N: the boot disk's partition N, found from the data partition's mount (p5): /dev/mmcblk0pN on the SD card, /dev/sdXN on a
+# USB SSD the unit boots from (docs/design/storage.md; never another USB drive's). Without that mount (the tests', an early
+# boot), the card's: mmcblk[0-9]pN.
+bootp() {
+  while read -r s at _; do
+    [ "$at" = /var/lib/oneauto ] || continue
+    case $s in
+      # The data partition names the boot disk: its pN or nothing, never another disk's.
+      "$dev"/mmcblk[0-9]p5 | "$dev"/sd[a-z]5 | "$dev"/sd[a-z][a-z]5) if [ -e "${s%5}$1" ]; then echo "${s%5}$1"; return 0; fi; return 1 ;;
+    esac
+  done <"${mounts:-/proc/mounts}" 2>/dev/null
+  for s in "$dev"/mmcblk[0-9]p"$1"; do [ -e "$s" ] && { echo "$s"; return 0; }; done
+  return 1
+}
 radio=off
 [ "$wireless" != on ] || radio=ap
 if [ "$radio" = ap ] && [ "$img" = dev ]; then
-  p1=''
-  for d in "$dev"/mmcblk[0-9]p1; do [ -e "$d" ] && { p1=$d; break; }; done
+  p1=$(bootp 1) || p1=''
   mnt=$late/p1
   mkdir -m 0700 "$mnt"
   i=0
@@ -134,11 +166,13 @@ echo "$radio" >"$late/radio.tmp" && chmod 0644 "$late/radio.tmp" && mv -f "$late
 [ "$internet" = on ] || internet=off
 echo "$internet" >"$late/internet.tmp" && chmod 0644 "$late/internet.tmp" && mv -f "$late/internet.tmp" "$late/internet"
 
-# The dev image's USB-C network link (modules.dev, oneauto-usb), only with dtoverlay=dwc2: the controller's node on.
+# USB drive mode (oneauto-storage-mode; the dev image's USB-C network link too, modules.dev, oneauto-usb), only with
+# dtoverlay=dwc2: the controller's node on, which only the boot option "USB-C as a USB device" (or dev's config-dev.txt) does.
 dwc2=
-[ "$img" = car ] || [ "$(tr -d '\0' <"$proc/device-tree/soc/usb@7e980000/status" 2>/dev/null)" != okay ] || dwc2=1
+[ "$(tr -d '\0' <"$proc/device-tree/soc/usb@7e980000/status" 2>/dev/null)" != okay ] || dwc2=1
 if [ -n "$dwc2" ]; then
-  load dwc2 libcomposite u_ether usb_f_ncm
+  load dwc2 libcomposite usb_f_mass_storage
+  [ "$img" = car ] || load u_ether usb_f_ncm
   log "USB gadget modules loaded (dtoverlay=dwc2)"
 fi
 # R153: local video's HEVC block (tier 3: OneAuto opens it only for an HEVC video), whatever the wireless setting. Last,

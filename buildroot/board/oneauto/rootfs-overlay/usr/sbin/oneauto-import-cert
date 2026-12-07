@@ -8,11 +8,11 @@
 # data partition only through a process running as oneauto.
 mounts=/proc/mounts kmsg=/dev/kmsg data=/var/lib/oneauto mnt=/run/oneauto-boot
 log() { echo "oneauto-import-cert: $*" >"$kmsg"; }
-# p1 is on the data partition's card (p5; mmcblk0 on the Pi, mmcblk1 in QEMU). Without it there is nowhere to put
-# them: leave p1 alone.
+# p1 is on the data partition's disk (p5; the card, mmcblk0 on the Pi and mmcblk1 in QEMU, or a USB SSD's sdX). Without it
+# there is nowhere to put them: leave p1 alone.
 p5=$(awk -v d="$data" '$2 == d { print $1 }' "$mounts")
 case $p5 in
-  /dev/mmcblk*p5) p1=${p5%5}1 ;;
+  /dev/mmcblk*p5 | /dev/sd[a-z]5 | /dev/sd[a-z][a-z]5) p1=${p5%5}1 ;;
   *) log "the data partition (p5) is not mounted at $data; nothing imported"; exit 0 ;;
 esac
 # As oneauto, which owns the data partition: each file from root's descriptor to NAME.tmp (0600), synced, renamed into place, and

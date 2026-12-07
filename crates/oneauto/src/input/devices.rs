@@ -106,6 +106,19 @@ pub fn run(outbox: Outbox, screen: ScreenSize, projection: SessionProjection, cu
     // Failed opens: retried every scan (udev may not have handed the node to `input` yet), logged once.
     let mut failed: Vec<PathBuf> = Vec::new();
     // vehnet: the canbox's steering-wheel keys, as one more keyboard ("Canbox").
+    // Vehicle parts: the second knob, the fan and the ring, once their settings say so (nothing runs before).
+    {
+        let (o, r, h, m) = (outbox.clone(), router.clone(), hub.clone(), music.clone());
+        let make = move || {
+            let k = KeyRoute::new(o.clone(), r.clone(), h.clone());
+            match &m {
+                Some(m) => k.with_music(m.clone()),
+                None => k,
+            }
+        };
+        let (r2, h2) = (router.clone(), hub.clone());
+        let _ = std::thread::Builder::new().name("parts-supervisor".into()).spawn(move || crate::parts::supervise(h2, r2, make, PathBuf::from(crate::power::REQUEST_PATH)));
+    }
     let keys = KeyRoute::new(outbox.clone(), router.clone(), hub.clone()).untrusted();
     crate::vehicle::can::serve_keys(match &music {
         Some(m) => keys.with_music(m.clone()),

@@ -1,0 +1,11 @@
+[package]
+name = "oneauto-ctl"
+description = "OneAuto's small hardware controls: the second knob's quadrature decoder and context mapping, the WS2812 ring's SPI byte stream and colours, the temperature-driven fan"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Pure std: decoders, tables and curves; the files they read and write (sysfs, spidev) are taken as paths.
+[dependencies]

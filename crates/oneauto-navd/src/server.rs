@@ -6,7 +6,13 @@
 //!
 //! Which pack answers: a route or snap uses the first pack, in the order of `oneauto_maps::packs` (the smaller area
 //! first, then the newer), whose box covers every point and that has a `route.oar`; a search asks every pack with a
-//! `search.oas`, those covering `near` first, and merges what they find (the same place in two packs once).
+//! `search.oas`, those covering `near` first, and merges what they find (the same place in two packs once). When no one
+//! pack covers every point, the route is cut at a crossing in the overlap of neighbouring packs (`oneauto_route::route_chain`);
+//! a pack whose road graph does not open is left out and named in the error if that leaves no route.
+//!
+//! A Check hashes megabyte by megabyte; between megabytes the server takes one waiting connection from its `side` hook
+//! and answers it in full (route, search, snap, packs; a second Check is refused), so a long Check stalls nothing for more
+//! than one chunk and no thread is needed (the helper may not create one).
 
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -14,8 +20,8 @@ use std::rc::Rc;
 use std::time::SystemTime;
 
 use oneauto_maps::packs::{Pack, Packs};
-use oneauto_navtypes::{LatLon, RouteError};
-use oneauto_route::Graph;
+use oneauto_navtypes::{LatLon, Route, RouteError};
+use oneauto_route::{Graph, join_routes, route_chain};
 use oneauto_search::{Hit, Index};
 
 use crate::proto::{self, CheckReport, ErrKind, NavError, PackInfo, Progress, Reply, Request, SnapInfo};
@@ -33,7 +39,16 @@ fn stamp(p: &Path) -> Stamp {
     std::fs::metadata(p).map_or((0, None), |m| (m.len(), m.modified().ok()))
 }
 
+/// A connection the server can answer.
+pub trait Conn: Read + Write {}
+impl<T: Read + Write> Conn for T {}
+
+/// Hands out the next waiting connection, if one is waiting (never blocks).
+pub type Side = Box<dyn FnMut() -> Option<Box<dyn Conn>>>;
+
 pub struct Server {
+    side: Option<Side>,
+    checking: bool,
     media: PathBuf,
     graphs: Vec<(PathBuf, Stamp, Rc<Graph>)>,
     indexes: Vec<(PathBuf, Stamp, Rc<Index>)>,
@@ -49,7 +64,23 @@ fn covers(p: &Pack, at: LatLon) -> bool {
 
 impl Server {
     pub fn new(media: PathBuf) -> Server {
-        Server { media, graphs: Vec::new(), indexes: Vec::new() }
+        Server { side: None, checking: false, media, graphs: Vec::new(), indexes: Vec::new() }
+    }
+
+    /// Requests that arrive during a Check are taken from `side` between its chunks.
+    pub fn with_side(mut self, side: Side) -> Server {
+        self.side = Some(side);
+        self
+    }
+
+    /// At most one waiting connection, answered completely (its watchdog re-armed first).
+    fn serve_side(&mut self, tick: &mut dyn FnMut()) {
+        let Some(mut side) = self.side.take() else { return };
+        if let Some(mut c) = side() {
+            tick();
+            let _ = self.serve(&mut c, &mut || {});
+        }
+        self.side = Some(side);
     }
 
     /// Serves one connection: one request read within its bounds, its replies written. A request that is not well
@@ -78,7 +109,13 @@ impl Server {
             Request::Search { text, near, limit } => self.search(&packs, &text, near, limit),
             Request::Route { from, to, via } => self.route(&packs, from, to, &via),
             Request::Snap { pos, heading } => self.snap(&packs, pos, heading),
-            Request::Check { pack } => return self.check(&packs, &pack, out, tick),
+            Request::Check { .. } if self.checking => err(ErrKind::Refused, "a check is already running"),
+            Request::Check { pack } => {
+                self.checking = true;
+                let r = self.check(&packs, &pack, out, tick);
+                self.checking = false;
+                return r;
+            }
         };
         out(r)
     }
@@ -146,52 +183,128 @@ impl Server {
         Reply::Hits(hits)
     }
 
-    /// The pack that answers for `pts` (each with the words the error uses), or the typed reason there is none.
-    fn route_pack<'a>(packs: &'a Packs, pts: &[(LatLon, String)]) -> Result<&'a Pack, NavError> {
-        let usable = || packs.list().iter().filter(|p| p.usable() && p.bbox.is_some());
-        for (at, what) in pts {
-            if !usable().any(|p| covers(p, *at)) {
-                return Err(NavError::new(ErrKind::NoPack, format!("no map pack covers {what}")));
-            }
+    /// Opens the graphs of `chain`; the first that does not open is named (`Err`) so the caller leaves it out.
+    fn open_chain(&mut self, chain: &[&Pack]) -> Result<Vec<Rc<Graph>>, (String, String)> {
+        let mut v = Vec::new();
+        for p in chain {
+            let Some(file) = &p.route else { return Err((p.id.clone(), format!("{}: has no road graph", p.name))) };
+            v.push(self.graph(file).map_err(|e| (p.id.clone(), format!("{}: {e}", p.name)))?);
         }
-        let all = |p: &&Pack| pts.iter().all(|(at, _)| covers(p, *at));
-        if let Some(p) = usable().filter(all).find(|p| p.route.is_some()) {
-            return Ok(p);
-        }
-        match usable().find(all) {
-            Some(p) => Err(NavError::new(ErrKind::NoRouteFile, format!("the map {} has no road graph (route.oar): routing needs a pack built with OSM data", p.name))),
-            None => Err(NavError::new(ErrKind::NoPack, "no single map pack covers every point of the route")),
-        }
-    }
-
-    fn graph_for(&mut self, packs: &Packs, pts: &[(LatLon, String)]) -> Result<Rc<Graph>, NavError> {
-        let p = Server::route_pack(packs, pts)?;
-        let file = p.route.clone().ok_or_else(|| NavError::new(ErrKind::NoRouteFile, "no road graph"))?;
-        self.graph(&file).map_err(|e| NavError::new(ErrKind::Damaged, format!("the road graph of {} is damaged ({e})", p.name)))
+        Ok(v)
     }
 
     fn route(&mut self, packs: &Packs, from: LatLon, to: LatLon, via: &[LatLon]) -> Reply {
-        let mut pts = vec![(from, "the start".to_string()), (to, "the destination".to_string())];
+        let mut pts = vec![(from, "the start".to_string())];
         pts.extend(via.iter().enumerate().map(|(i, p)| (*p, format!("stop {}", i + 1))));
-        let g = match self.graph_for(packs, &pts) {
-            Ok(g) => g,
-            Err(e) => return Reply::Error(e),
-        };
-        match g.route(from, to, via) {
+        pts.push((to, "the destination".to_string()));
+        let usable = || packs.list().iter().filter(|p| p.usable() && p.bbox.is_some());
+        for (at, what) in &pts {
+            if !usable().any(|p| covers(p, *at)) {
+                return err(ErrKind::NoPack, format!("no map pack covers {what}"));
+            }
+        }
+        // Each try leaves out the packs whose graph did not open (named at the end if nothing else answers).
+        let mut skipped: Vec<(String, String)> = Vec::new();
+        for _ in 0..=proto::MAX_PACKS {
+            let skip: Vec<String> = skipped.iter().map(|s| s.0.clone()).collect();
+            let all = |p: &&Pack| p.route.is_some() && !skip.contains(&p.id) && pts.iter().all(|(at, _)| covers(p, *at));
+            if let Some(p) = usable().find(all) {
+                // One pack holds every stop: its graph routes through the via points as one.
+                match self.open_chain(&[p]) {
+                    Ok(g) => return Self::finish(g[0].route(from, to, via)),
+                    Err(bad) => {
+                        skipped.push(bad);
+                        continue;
+                    }
+                }
+            }
+            // No one pack: each leg through the chain of overlapping packs that takes it from one stop to the next.
+            let mut whole: Option<Route> = None;
+            let mut retry = false;
+            for w in pts.windows(2) {
+                let (a, b) = (w[0].0, w[1].0);
+                let Some(chain) = packs.route_chain(a, b, &skip) else {
+                    return self.no_route(packs, &pts, &skipped);
+                };
+                let graphs = match self.open_chain(&chain) {
+                    Ok(g) => g,
+                    Err(bad) => {
+                        skipped.push(bad);
+                        retry = true;
+                        break;
+                    }
+                };
+                let refs: Vec<&Graph> = graphs.iter().map(|g| &**g).collect();
+                match route_chain(&refs, a, b) {
+                    Ok(leg) => {
+                        whole = Some(match whole {
+                            Some(w) => join_routes(w, leg),
+                            None => leg,
+                        })
+                    }
+                    Err(RouteError::PacksDoNotConnect) => return self.no_route(packs, &pts, &skipped),
+                    Err(e) => return Self::finish(Err(e)),
+                }
+            }
+            if retry {
+                continue;
+            }
+            if let Some(w) = whole {
+                return Self::finish(Ok(w));
+            }
+        }
+        self.no_route(packs, &pts, &skipped)
+    }
+
+    /// The typed reason there is no route from the packs found: a damaged graph that was left out, a covering pack with
+    /// no road graph, or packs that do not connect.
+    fn no_route(&self, packs: &Packs, pts: &[(LatLon, String)], skipped: &[(String, String)]) -> Reply {
+        if !skipped.is_empty() {
+            let who: Vec<&str> = skipped.iter().map(|s| s.1.as_str()).collect();
+            return err(ErrKind::Damaged, format!("the road graph of a pack is damaged and was left out, and no other pack connects ({})", who.join("; ")));
+        }
+        let covering = packs.list().iter().find(|p| p.usable() && p.bbox.is_some() && pts.iter().all(|(at, _)| covers(p, *at)));
+        match covering {
+            Some(p) => err(ErrKind::NoRouteFile, format!("the map {} has no road graph (route.oar): routing needs a pack built with OSM data", p.name)),
+            None => err(ErrKind::NoRoute, "the map packs do not connect here: the start and the destination are in different packs and no road crosses where they overlap (build the packs with --margin so they overlap)"),
+        }
+    }
+
+    fn finish(r: Result<Route, RouteError>) -> Reply {
+        match r {
             Ok(r) if r.points.len() > proto::MAX_POINTS || r.maneuvers.len() > proto::MAX_MANEUVERS => err(ErrKind::NoRoute, "the route is too long to send"),
             Ok(r) => Reply::Route(r),
             Err(RouteError::NoGraph(e)) => err(ErrKind::Damaged, format!("the road graph is damaged ({e})")),
             Err(RouteError::NoRoadNear) => err(ErrKind::NoRoadNear, "no road near the start or the destination"),
             Err(RouteError::NoRoute) => err(ErrKind::NoRoute, "no road connects the start and the destination"),
+            Err(RouteError::PacksDoNotConnect) => err(ErrKind::NoRoute, "the map packs do not connect here"),
         }
     }
 
     fn snap(&mut self, packs: &Packs, pos: LatLon, heading: Option<f64>) -> Reply {
-        let g = match self.graph_for(packs, &[(pos, "the position".into())]) {
+        let g = match self.snap_graph(packs, pos) {
             Ok(g) => g,
             Err(e) => return Reply::Error(e),
         };
-        Reply::Snap(g.snap(pos, heading).map(|s| SnapInfo { point: s.point, dist_m: s.dist_m, street: s.street }))
+        Reply::Snap(g.snap(pos, heading).map(|s| SnapInfo { point: s.point, dist_m: s.dist_m, street: s.street, speed_limit_kmh: s.limit_kmh }))
+    }
+
+    /// The graph of the first usable pack with a road graph that covers `pos`.
+    fn snap_graph(&mut self, packs: &Packs, pos: LatLon) -> Result<Rc<Graph>, NavError> {
+        let usable = || packs.list().iter().filter(|p| p.usable() && p.bbox.is_some() && covers(p, pos));
+        let Some(first) = usable().next() else { return Err(NavError::new(ErrKind::NoPack, "no map pack covers the position")) };
+        let mut bad = None;
+        for p in usable() {
+            let Some(file) = &p.route else { continue };
+            match self.graph(file) {
+                Ok(g) => return Ok(g),
+                Err(e) => bad = bad.or(Some(format!("the road graph of {} is damaged ({e})", p.name))),
+            }
+        }
+        match bad {
+            Some(m) => Err(NavError::new(ErrKind::Damaged, m)),
+            None => Err(NavError::new(ErrKind::NoRouteFile, format!("the map {} has no road graph (route.oar): routing needs a pack built with OSM data", first.name))),
+        }
     }
 
     /// Hashes each file of the pack against its manifest; a progress frame each `STEP` bytes; the report last. A client
@@ -210,7 +323,7 @@ impl Server {
             let total = std::fs::metadata(path).map_or(0, |m| m.len());
             let problem = match want {
                 None => Some("the manifest has no checksum for it".to_string()),
-                Some(w) => match hash(path, total, &name, out, tick)? {
+                Some(w) => match self.hash(path, total, &name, out, tick)? {
                     Err(e) => Some(format!("can't be read: {e}")),
                     Ok(got) if !got.eq_ignore_ascii_case(w) => Some("differs from the manifest: damaged or changed".to_string()),
                     Ok(_) => match what {
@@ -226,8 +339,9 @@ impl Server {
     }
 }
 
+impl Server {
 /// The file's SHA-256, its progress sent; the inner `Err` is the file being unreadable, the outer one the client gone.
-fn hash(path: &Path, total: u64, name: &str, out: &mut dyn FnMut(Reply) -> io::Result<()>, tick: &mut dyn FnMut()) -> io::Result<Result<String, String>> {
+fn hash(&mut self, path: &Path, total: u64, name: &str, out: &mut dyn FnMut(Reply) -> io::Result<()>, tick: &mut dyn FnMut()) -> io::Result<Result<String, String>> {
     let mut f = match std::fs::File::open(path) {
         Ok(f) => f,
         Err(e) => return Ok(Err(e.to_string())),
@@ -246,11 +360,13 @@ fn hash(path: &Path, total: u64, name: &str, out: &mut dyn FnMut(Reply) -> io::R
         h.update(&buf[..n]);
         done += n as u64;
         tick();
+        self.serve_side(tick);
         if done - said >= STEP {
             said = done;
             out(Reply::Progress(Progress { file: name.into(), done, total: total.max(done) }))?;
         }
     }
+}
 }
 
 fn info(p: &Pack) -> PackInfo {

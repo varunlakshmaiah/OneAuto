@@ -31,6 +31,11 @@ pub enum Request {
     Install { base: Base, rel: String, allow_older: bool },
     /// Restart into the slot this run armed.
     Restart,
+    /// Write the hardware options in `boot-options` on the data partition into the boot sectors (bootopts.rs).
+    BootOptions,
+    /// The user kept the new display setting on trial, or didn't (bootopts.rs).
+    Keep,
+    Revert,
 }
 
 /// One request: `install PATH`, `install-older PATH` or `restart`. The path is absolute, under one of the two bases,
@@ -47,6 +52,12 @@ pub fn parse_request(line: &[u8]) -> Option<Request> {
     if s == "restart" {
         return Some(Request::Restart);
     }
+    match s {
+        "bootopts" => return Some(Request::BootOptions),
+        "keep" => return Some(Request::Keep),
+        "revert" => return Some(Request::Revert),
+        _ => {}
+    }
     let (allow_older, path) = match s.split_once(' ')? {
         ("install", p) => (false, p),
         ("install-older", p) => (true, p),
@@ -55,6 +66,8 @@ pub fn parse_request(line: &[u8]) -> Option<Request> {
     for base in [Base::Data, Base::Media] {
         let Some(rel) = path.strip_prefix(base.dir()).and_then(|r| r.strip_prefix('/')) else { continue };
         let ok = !rel.is_empty() && rel.split('/').all(|c| !c.is_empty() && c != "." && c != "..");
+        // Not the dashcam's drive either: oneauto can write to it, so what the helper verified there could change under it.
+        let ok = ok && !(base == Base::Media && rel.split('/').next() == Some("dashcam"));
         return ok.then(|| Request::Install { base, rel: rel.into(), allow_older });
     }
     None

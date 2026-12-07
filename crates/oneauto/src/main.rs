@@ -75,6 +75,7 @@ fn load_tls(cert: &str, key: &str, state: &AtomicU8) -> Result<TlsClient, TlsErr
 
 /// Reloads the certificate every round, so fixing the files needs no restart.
 /// The config is for the display open now, or 1920x1080 if none is, with the settings' tier and DPI (R39).
+#[allow(clippy::too_many_arguments)] // the session's whole context, passed once
 fn session(
     link: &mut Box<dyn Link>,
     sink: &mut PipelineSink,
@@ -183,6 +184,9 @@ fn main() {
     let mut loaded = settings::load(Path::new(SETTINGS_PATH));
     settings::at_start(&mut loaded); // pre2: the External DSP profile's start-up level (a min, nothing loaded)
     log::info!("settings loaded in {} ms", t.elapsed().as_millis());
+    if loaded.perf.renderer != loaded.perf.effective() {
+        log::warn!("perf: renderer {:?} asked for, but this build has only the software renderer", loaded.perf.renderer);
+    }
     let isolate_decode = loaded.media.isolate_decode;
     let hub = SettingsHub::new(loaded, PathBuf::from(SETTINGS_PATH)); // the display, input, audio, mic and session threads share it
     // The display thread first, so the splash is drawn as early as it can be; the phone search
@@ -218,6 +222,8 @@ fn main() {
     // The mixer's queue is made here: the spoken directions' voice (tier 3: no thread, no helper before its first prompt) and
     // the audio thread below share it.
     let (audio, audio_rx) = AudioSink::new();
+    // Waits for the splash like audio; the mic setting or ONEAUTO_MIC names the device, else the first capture card.
+    let mic = Mic::spawn(outbox.clone(), std::env::var("ONEAUTO_MIC").ok(), first_commit.clone(), Some(hub.clone()));
     let link = UiLink {
         router: router.clone(),
         input: ui_input,
@@ -233,6 +239,7 @@ fn main() {
         net: net.clone(),
         update: update.clone(),
         speech: Some(std::sync::Arc::new(oneauto::speech::Voice::new(audio.clone(), &hub.get()))),
+        mic: Some(mic.clone()),
     };
     let screen = std::thread::Builder::new()
         .name("display".into())
@@ -288,8 +295,6 @@ fn main() {
     };
     let start_media = move || oneauto::media::run::run(gate, media_io, engine);
     std::thread::Builder::new().name("media".into()).spawn(start_media).expect("start the media thread");
-    // Waits for the splash like audio; the mic setting or ONEAUTO_MIC names the device, else the first capture card.
-    let mic = Mic::spawn(outbox.clone(), std::env::var("ONEAUTO_MIC").ok(), first_commit.clone(), Some(hub.clone()));
     let metadata = diag.metadata.clone();
     let phone_at = diag.boot.phone_connected.clone();
     let cert_state = diag.cert.clone();
@@ -413,7 +418,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         for f in ["headunit.crt", "headunit.key", "import-cert.txt"] {
-            mknodat(CWD, &d.join(f), FileType::Fifo, Mode::from_raw_mode(0o600), 0).unwrap();
+            mknodat(CWD, d.join(f), FileType::Fifo, Mode::from_raw_mode(0o600), 0).unwrap();
         }
         let (tx, rx) = std::sync::mpsc::channel();
         let p = d.clone();

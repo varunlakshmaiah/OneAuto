@@ -132,7 +132,15 @@ pub fn parse_maxspeed(s: &str) -> Option<u8> {
     best.filter(|v| (5.0..=140.0).contains(v)).map(|v| v.round() as u8)
 }
 
+/// The posted limit in km/h: like `parse_maxspeed` but country defaults ("IN:urban") and "none" give nothing.
+pub fn parse_limit(s: &str) -> Option<u8> {
+    let kept: Vec<&str> = s.split(';').filter(|p| !p.contains(':')).collect();
+    parse_maxspeed(&kept.join(";"))
+}
+
 pub struct WayInfo {
+    /// Posted `maxspeed` in km/h, 0 when none is posted.
+    pub limit: u8,
     pub class: u8,
     pub speed: u8,
     pub flags: u8,
@@ -209,7 +217,8 @@ pub fn way_info(tags: &[(String, String)]) -> Option<WayInfo> {
         }
         name.truncate(n);
     }
-    Some(WayInfo { class, speed, flags, reverse, name })
+    let limit = tag(tags, "maxspeed").and_then(parse_limit).unwrap_or(0);
+    Some(WayInfo { limit, class, speed, flags, reverse, name })
 }
 
 // ---- the build ----
@@ -240,6 +249,7 @@ struct WayRec {
     id: i64,
     class: u8,
     speed: u8,
+    limit: u8,
     flags: u8,
     name: u32,
     start: usize,
@@ -261,6 +271,7 @@ struct SegB {
     geom: usize, // start in the pool
     geom_n: usize,
     speed: u8,
+    limit: u8,
     class: u8,
     flags: u8,
     way: i64,
@@ -368,7 +379,7 @@ pub fn build_bytes(src: &mut dyn Source, bbox: Bbox, opts: &BuildOptions, progre
                     names.len() as u32 - 1
                 })
             };
-            ways.push(WayRec { id, class: info.class, speed: info.speed, flags: info.flags, name, start: wnodes.len(), len: nodes.len() });
+            ways.push(WayRec { id, class: info.class, speed: info.speed, limit: info.limit, flags: info.flags, name, start: wnodes.len(), len: nodes.len() });
             wnodes.extend(nodes);
         }
         Element::Relation { members, tags, .. } => {
@@ -486,6 +497,7 @@ pub fn build_bytes(src: &mut dyn Source, bbox: Bbox, opts: &BuildOptions, progre
                 geom: g0,
                 geom_n: pool.len() - g0,
                 speed: w.speed,
+                limit: w.limit,
                 class: w.class,
                 flags: w.flags,
                 way: w.id,
@@ -531,7 +543,7 @@ pub fn build_bytes(src: &mut dyn Source, bbox: Bbox, opts: &BuildOptions, progre
         for v in [renum[s.a as usize], renum[s.b as usize], s.len_dm, s.name, n_geom] {
             seg_bytes.extend_from_slice(&v.to_le_bytes());
         }
-        seg_bytes.extend_from_slice(&[s.speed, s.class, s.flags, 0]);
+        seg_bytes.extend_from_slice(&[s.speed, s.class, s.flags, s.limit]);
         n_geom += s.geom_n as u32;
     }
     drop(pool);
@@ -715,6 +727,18 @@ mod tests {
 
     fn t(kv: &[(&str, &str)]) -> Tags {
         kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn limit_forms() {
+        assert_eq!(parse_limit("50"), Some(50));
+        assert_eq!(parse_limit("30 mph"), Some(48));
+        assert_eq!(parse_limit("IN:urban"), None);
+        assert_eq!(parse_limit("none"), None);
+        assert_eq!(parse_limit("60;IN:urban"), Some(60));
+        assert_eq!(parse_limit("40;60"), Some(40));
+        assert_eq!(way_info(&t(&[("highway", "primary"), ("maxspeed", "60")])).unwrap().limit, 60);
+        assert_eq!(way_info(&t(&[("highway", "primary"), ("maxspeed", "IN:urban")])).unwrap().limit, 0);
     }
 
     #[test]

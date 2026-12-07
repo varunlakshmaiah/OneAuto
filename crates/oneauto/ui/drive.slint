@@ -10,6 +10,7 @@ import { Icons } from "icons.slint";
 import { Live } from "live.slint";
 import { ButtonId, DriveTile, TyreCell, DriveFig, SensorRow } from "types.slint";
 import { Panel, Label, Btn } from "parts.slint";
+import { LimitSign } from "guide.slint";
 
 // The semantic colours: the same in every theme.
 global Sem {
@@ -536,6 +537,14 @@ export component DrivePage inherits Rectangle {
                 border-radius: self.width / 2;
                 background: self.lit ? Theme.text : Theme.off;
             }
+            // The posted limit of the road, while OneAuto guides and the map has one.
+            if Live.nav-limit != "": LimitSign {
+                x: parent.width - self.width - root.g;
+                y: root.g;
+                width: Theme.tap;
+                limit: Live.nav-limit;
+                over: Live.nav-speeding;
+            }
             Figure {
                 x: 0;
                 y: parent.cy - parent.r * 0.55;
@@ -580,7 +589,7 @@ export component DrivePage inherits Rectangle {
                 y: 8px * Theme.u;
                 width: parent.width - 28px * Theme.u;
                 height: Theme.t-xs * 1.6;
-                text: "NEXT TURN · ANDROID AUTO";
+                text: Live.nav-own ? "NEXT TURN" : "NEXT TURN · ANDROID AUTO";
             }
             Text {
                 x: 14px * Theme.u;

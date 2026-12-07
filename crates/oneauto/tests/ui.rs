@@ -136,7 +136,8 @@ fn settings_at(ui: &mut Ui, g: usize, s: usize) {
         ui.input(UiInput::Key(UiKey::Back));
     }
     tap(ui, 2, 2); // a touch hides the focus; another page forgets where it was: the next key shows it on the first stop
-    (ui.set_screen(Screen::Home), ui.set_screen(Screen::Settings));
+    ui.set_screen(Screen::Home);
+    ui.set_screen(Screen::Settings);
 
     for k in [vec![UiKey::Next; 6 + g], vec![UiKey::Enter], vec![UiKey::Next; s], vec![UiKey::Enter]].concat() {
         ui.input(UiInput::Key(k));
@@ -231,11 +232,11 @@ fn keys_press_the_focused_button() {
     assert_eq!(keys(&mut ui, &[UiKey::Enter]), [], "nothing focused yet: the first key only shows the focus, on the first card");
     assert_eq!(keys(&mut ui, &[UiKey::Enter]), [UiAction::OpenConnect]);
     for want in [UiAction::OpenMedia, UiAction::OpenPhone, UiAction::OpenVehicle] {
-        assert_eq!(keys(&mut ui, &down(1)), [want.clone()], "Home's cards");
+        assert_eq!(keys(&mut ui, &down(1)), std::slice::from_ref(&want), "Home's cards");
     }
     let rail = [UiAction::Home, UiAction::OpenConnect, UiAction::OpenMedia, UiAction::OpenPhone, UiAction::OpenVehicle, UiAction::OpenApps, UiAction::PhoneKey(KEY_ASSISTANT)];
     for want in rail {
-        assert_eq!(keys(&mut ui, &down(1)), [want.clone()], "the rail");
+        assert_eq!(keys(&mut ui, &down(1)), std::slice::from_ref(&want), "the rail");
     }
     assert_eq!(keys(&mut ui, &down(9)), [UiAction::SetSetting(SettingChange::Mute(true))], "the bottom bar; stops at the last");
     assert_eq!(keys(&mut ui, &up(1)), [UiAction::SetSetting(SettingChange::NightMode("night".into()))]);
@@ -500,7 +501,7 @@ fn confirm_and_cancel_call_back() {
     for (x, yes) in [(w as i32 * 28 / 100, true), (w as i32 * 72 / 100, false)] {
         let hits = column(&mut ui, x);
         let want = UiAction::ConfirmPairing(shown.clone(), yes);
-        assert_eq!(buttons(&hits), [want.clone()], "yes {yes}");
+        assert_eq!(buttons(&hits), std::slice::from_ref(&want), "yes {yes}");
         assert!(hits.len() >= 64, "{want:?} is {} px tall", hits.len());
     }
     // The keys: Confirm, Cancel.
@@ -1129,7 +1130,7 @@ fn touch_targets_at_least_64px() {
                     let mut hit = |x, y| {
                         let a = tap(&mut ui, x, y).into_iter().next().map(same_seek);
                         if a == Some(UiAction::Vehicle(oneauto_obd::run::Command::ReadCodes)) {
-                            (ui.set_screen(Screen::Home), ui.set_screen(screen)); // Codes opened its panel: close it
+                            ui.set_screen(Screen::Home); ui.set_screen(screen); // Codes opened its panel: close it
                         }
                         if ui.entry_text().is_some() {
                             ui.input(UiInput::Key(UiKey::Back)); // the queue's Save brought the keyboard up: put it away
@@ -1225,7 +1226,7 @@ fn projection_draws_nothing_when_the_shell_changes() {
     assert!(ui.render_into(&mut buf), "the side's clock");
     ui.set_layout(None);
     ui.render_into(&mut buf);
-    assert!(buf.chunks_exact(4).all(|p| p[3] == 0), "Full: all of it transparent again");
+    assert!(buf.as_chunks::<4>().0.iter().all(|p| p[3] == 0), "Full: all of it transparent again");
     ui.tick(1_795_893_840 + 10_800);
     assert!(!ui.render_into(&mut buf), "Full: nothing over the video");
     ui.set_screen(Screen::Home);
@@ -1803,7 +1804,7 @@ fn distinct(hits: impl IntoIterator<Item = UiAction>) -> Vec<UiAction> {
 /// its columns (four at 800×480, five from 1280 px), Home's bottom row and the rail's pinned slot.
 #[test]
 fn the_registry_feeds_apps_home_and_the_pinned_slot() {
-    let all = [UiAction::OpenConnect, UiAction::OpenMedia, UiAction::OpenPhone, UiAction::OpenVehicle, UiAction::OpenDrive, UiAction::OpenMap, UiAction::OpenCamera, UiAction::OpenMessages, UiAction::OpenEmergency, UiAction::OpenSettings, UiAction::OpenDiagnostics];
+    let all = [UiAction::OpenConnect, UiAction::OpenMedia, UiAction::OpenPhone, UiAction::OpenVehicle, UiAction::OpenDrive, UiAction::OpenMap, UiAction::OpenCamera, UiAction::OpenDashcam, UiAction::OpenMessages, UiAction::OpenEmergency, UiAction::OpenSettings, UiAction::OpenDiagnostics];
     for (w, h, cols) in [(800u32, 480u32, 4), (1280, 720, 5), (1920, 1080, 5)] {
         let mut ui = shell(w, h);
         ui.set_screen(Screen::Apps);
@@ -1907,7 +1908,7 @@ fn long_press_on_the_clock_opens_settings() {
 /// does nothing else.
 #[test]
 fn the_boot_animation_is_short_and_any_input_skips_it() {
-    assert!(BOOT_MS <= 800);
+    const { assert!(BOOT_MS <= 800) };
     for ev in [UiInput::Key(UiKey::Next), UiInput::Pointer { x: 400, y: 240, down: true }, UiInput::Key(UiKey::Menu)] {
         let mut ui = Ui::new(800, 480);
         ui.set_screen(Screen::Home);
@@ -1931,7 +1932,7 @@ fn the_overlay_covers_any_page_and_gives_it_back() {
         let taps = tap_map(&mut ui, w, h); // first: on Settings its taps choose a category
         let page = draw(&mut ui, w, h);
         ui.set_overlay(true);
-        assert!(draw(&mut ui, w, h).chunks_exact(4).all(|p| p[3] == 0), "{screen:?}: transparent");
+        assert!(draw(&mut ui, w, h).as_chunks::<4>().0.iter().all(|p| p[3] == 0), "{screen:?}: transparent");
         assert!(tap_map(&mut ui, w, h).iter().all(Option::is_none), "{screen:?}: no taps through it");
         for k in [UiKey::Next, UiKey::Enter, UiKey::Back, UiKey::Menu] {
             ui.input(UiInput::Key(k));
@@ -2099,7 +2100,7 @@ fn controls_send_cmds() {
     tap(&mut ui, 400, 200);
     let m = UiAction::Media;
     assert_eq!(
-        targets_in(&mut ui, (0, 0, w as i32, h as i32), 8),
+        targets_in(&mut ui, (0, 0, w, h), 8),
         [
             UiAction::OpenMedia,
             m(Cmd::Seek(0)),
@@ -2125,7 +2126,7 @@ fn controls_send_cmds() {
     // No phone: no Android Auto button.
     let mut ui = on_video(false);
     tap(&mut ui, 400, 200);
-    assert!(!targets_in(&mut ui, (0, 0, w as i32, h as i32), 8).contains(&UiAction::BackToAndroidAuto));
+    assert!(!targets_in(&mut ui, (0, 0, w, h), 8).contains(&UiAction::BackToAndroidAuto));
 }
 
 #[test]
@@ -2465,7 +2466,7 @@ fn equaliser_advanced_view() {
         _ => None,
     };
     // Off the values they hold, so each tap changes one.
-    let (body_x, body_y) = (|i: usize| cx + if i % 2 == 0 { cw / 8 } else { cw * 9 / 10 }, |i: usize| cy + ch * if i < 2 { 50 } else { 85 } / 100);
+    let (body_x, body_y) = (|i: usize| cx + if i.is_multiple_of(2) { cw / 8 } else { cw * 9 / 10 }, |i: usize| cy + ch * if i < 2 { 50 } else { 85 } / 100);
     let got: Vec<Option<Field>> = (0..4).map(|i| field(&tap(&mut ui, body_x(i), body_y(i)))).collect();
     assert_eq!(got, [Some(Field::Freq(0)), Some(Field::Gain(0)), Some(Field::Q(0)), Some(Field::Preamp)]);
     // The type: band 1 a peak or a low shelf.
@@ -2720,8 +2721,8 @@ fn incoming_call_over_every_screen() {
             if screen == Screen::Projection {
                 assert!(ui.holds_knob(), "over the projection the knob is the panel's");
             }
-            assert_eq!(press(&mut ui, &[UiKey::Enter]), [answer.clone()], "{screen:?}: the knob is on Answer");
-            assert_eq!(press(&mut ui, &[UiKey::Next, UiKey::Enter]), [reject.clone()], "{screen:?}: then Reject");
+            assert_eq!(press(&mut ui, &[UiKey::Enter]), std::slice::from_ref(&answer), "{screen:?}: the knob is on Answer");
+            assert_eq!(press(&mut ui, &[UiKey::Next, UiKey::Enter]), std::slice::from_ref(&reject), "{screen:?}: then Reject");
             // Taps, every `step` px (1 at 480 lines): each button at least 64 px each way.
             let (y, half, step) = (r.y + r.h as i32 - 40, r.w as i32 / 2, (h / 480) as i32);
             let hits = |ui: &mut Ui, x0: i32, x1: i32, want: &UiAction| (x0..x1).step_by(step as usize).filter(|&x| tap(ui, x, y).contains(want)).count() as i32 * step;
@@ -2981,7 +2982,7 @@ fn focus_moves_on_every_page() {
             (Screen::Settings, false), (Screen::Diagnostics, false), (Screen::Phone, true), (Screen::Vehicle, false), (Screen::Connect, false),
             (Screen::ConnectWired, false), (Screen::ConnectWireless, false), (Screen::Apps, false), (Screen::Apps, true), (Screen::Drive, true),
             (Screen::Video, true), (Screen::Equaliser, false), (Screen::Speakers, false), (Screen::Library, false),
-            (Screen::SoftwareUpdate, false),
+            (Screen::SoftwareUpdate, false), (Screen::MicCal, false),
             // f-install: the reverse camera's screen (Back alone).
             (Screen::Camera, false),
             // f-install: the touch calibration's page (Back alone).
@@ -2991,7 +2992,7 @@ fn focus_moves_on_every_page() {
             // f-maps: the Map page; offline navigation's Search page.
             (Screen::Map, false), (Screen::NavSearch, false),
             // f-radio: the Radio page, its tools, the Emergency page.
-            (Screen::Radio, false), (Screen::RadioTools, false), (Screen::Emergency, false),
+            (Screen::Radio, false), (Screen::RadioTools, false), (Screen::Emergency, false), (Screen::Hobby, false),
         ];
         let sides = [LayoutMode::Shell, LayoutMode::Split, LayoutMode::Strip].map(|l| (Screen::Projection, true, l));
         for (screen, phone, layout) in screens.into_iter().map(|(s, p)| (s, p, LayoutMode::Full)).chain(sides) {
@@ -3038,6 +3039,23 @@ fn focus_moves_on_every_page() {
         let presets = oneauto::radio::RadioSettings { presets: radio_presets(), ..Default::default() };
         ui.set_radio(&oneauto::radio::RadioView::default(), &presets, Some(oneauto_radio::arbiter::Mode::Fm { hz: 98_300_000 }), true);
         assert_focus_graph(&mut ui, &format!("{theme} {w}x{h} Radio with presets"));
+        ui.set_radio(&oneauto::radio::RadioView::default(), &Default::default(), None, false);
+        // f-radio hobby modes: the Hobby page's four tabs, with stations, sondes and a DRM status in the lists.
+        let now = std::time::Instant::now();
+        let heard = oneauto::radio::RadioView {
+            position: Some((13.0, 80.0)),
+            aprs: vec![oneauto::radio::AprsHeard { st: oneauto_radio::aprs::Station { call: "VU2ABC-9".into(), lat: 13.1, lon: 80.0, symbol: ('/', '>'), course: None, speed_kt: None, comment: "Test".into() }, at: now, count: 2 }; 5],
+            sondes: vec![oneauto::radio::SondeHeard { fix: oneauto_radio::sonde::Fix { serial: "T1234567".into(), frame: 7, lat: 13.2, lon: 80.1, alt_m: 12_345.0, climb: -4.5, sats: 9 }, hz: 403_000_000, snr: 14.0, at: now }; 5],
+            ..Default::default()
+        };
+        ui.set_radio(&heard, &Default::default(), None, false);
+        for tab in 0..4 {
+            ui.set_screen(Screen::Home);
+            ui.set_screen(Screen::Hobby);
+            tap(&mut ui, 1, 1);
+            press(&mut ui, &[vec![UiKey::Next; tab + 2], vec![UiKey::Enter]].concat());
+            assert_focus_graph(&mut ui, &format!("{theme} {w}x{h} Hobby tab {tab}"));
+        }
         ui.set_radio(&oneauto::radio::RadioView::default(), &Default::default(), None, false);
         // drive: each Drive view (its keys change the page, so each is its own line); and the takeover's Acknowledge.
         ui.set_screen(Screen::Drive);
@@ -3101,6 +3119,19 @@ fn focus_moves_on_every_page() {
             assert_eq!(ui.take_actions(), [], "{what}");
             assert_focus_graph(&mut ui, &format!("{theme} {w}x{h} Network, {what}"));
         }
+        // Apps › Dashcam: no drive; recording with clips (Save incident now, Back, the rows); a clip chosen (Play, Protect,
+        // Delete); the delete question.
+        ui.set_screen(Screen::Dashcam);
+        ui.set_dashcam(dash_view(false, oneauto_dashcam::recorder::State::NoDrive));
+        assert_focus_graph(&mut ui, &format!("{theme} {w}x{h} Dashcam, no drive"));
+        ui.set_dashcam(dash_view(true, oneauto_dashcam::recorder::State::Recording));
+        assert_focus_graph(&mut ui, &format!("{theme} {w}x{h} Dashcam, recording"));
+        for _ in 0..4 {
+            ui.input(UiInput::Key(UiKey::Next)); // Back, Save incident, Forget drive, the first row
+        }
+        ui.input(UiInput::Key(UiKey::Enter)); // the first row
+        assert_eq!(ui.take_actions(), []);
+        assert_focus_graph(&mut ui, &format!("{theme} {w}x{h} Dashcam, a clip chosen"));
         ui.set_screen(Screen::Home);
         ui.set_settings(&Settings { core: if theme == "race" { "race" } else { "main" }.into(), scheme: if theme == "race" { "race" } else { "amber" }.into(), ..Default::default() }, false);
         ui.set_net(&Default::default());
@@ -3288,7 +3319,7 @@ fn partial_frames_match_whole_ones_on_every_drive_view() {
         ui.redraw();
         assert!(ui.render_into(&mut whole));
         for (i, b) in bufs.iter().enumerate() {
-            let differ = b.chunks_exact(4).zip(whole.chunks_exact(4)).filter(|(x, y)| x != y).count();
+            let differ = b.as_chunks::<4>().0.iter().zip(whole.as_chunks::<4>().0).filter(|(x, y)| x != y).count();
             assert_eq!(differ, 0, "view {view}: buffer {i} differs from the whole frame in {differ} pixels");
         }
         // A whole frame counts as a change for the next: draw once more into each so the swap order holds.
@@ -3364,6 +3395,19 @@ fn radio_tile_page_and_keys() {
     for a in [UiAction::Radio(RadioCmd::Calibrate), UiAction::Radio(RadioCmd::SaveCal), UiAction::OpenRadio] {
         assert!(find(&mut ui, w, h, &a).is_some(), "{a:?} on Tools");
     }
+    // Tools › Hobby: the knob's line is Back, the four tabs, Listen and the two steps; Listen tunes the tab's mode (the
+    // setting's frequency); the Passes tab has no Listen; Back returns to Tools.
+    ui.set_screen(Screen::RadioTools);
+    assert!(find(&mut ui, w, h, &UiAction::OpenHobby).is_some(), "Hobby on Tools");
+    ui.set_screen(Screen::Hobby);
+    tap(&mut ui, 1, 1);
+    assert_eq!(press(&mut ui, &[[UiKey::Next; 6].as_slice(), &[UiKey::Enter]].concat()), [UiAction::Radio(RadioCmd::Tune(Mode::Aprs { hz: 145_825_000 }))], "Listen, on APRS");
+    assert_eq!(press(&mut ui, &[[UiKey::Next; 2].as_slice(), &[UiKey::Enter]].concat()), [UiAction::SetSetting(SettingChange::AprsHz(144_390_000))], "the next region");
+    assert_eq!(press(&mut ui, &[[UiKey::Prev; 5].as_slice(), &[UiKey::Enter]].concat()), [], "the Sondes tab");
+    assert_eq!(press(&mut ui, &[[UiKey::Next; 3].as_slice(), &[UiKey::Enter]].concat()), [UiAction::Radio(RadioCmd::Tune(Mode::Sonde { hz: 403_000_000 }))], "Listen, on Sondes");
+    assert_eq!(press(&mut ui, &[[UiKey::Prev; 2].as_slice(), &[UiKey::Enter]].concat()), [], "the Passes tab");
+    assert_eq!(press(&mut ui, &[[UiKey::Next; 2].as_slice(), &[UiKey::Enter]].concat()), [], "Passes: the step keys only (no Listen), no passes yet");
+    assert_eq!(press(&mut ui, &[[UiKey::Prev; 5].as_slice(), &[UiKey::Enter]].concat()), [UiAction::OpenRadioTools(98_300_000)], "Back");
     // Apps › Emergency: a group off asks for the licence first.
     ui.set_screen(Screen::Emergency);
     assert!(find(&mut ui, w, h, &UiAction::Radio(RadioCmd::Squelch)).is_some(), "the squelch");
@@ -3440,6 +3484,18 @@ fn navigation_pages_are_reachable_and_big_enough_in_every_core() {
             tap(ui, (x + bw / 2.0) as i32, (y + bh / 2.0) as i32)
         };
         ui.set_map_fix_at(Some(FIX), t0);
+        // Home with offline maps installed: the idle card offers Navigate (with a phone, and without), which opens the search.
+        assert!(!has(&mut ui, "NavGo"), "no maps: no Navigate on Home");
+        ui.set_offline_maps(true);
+        for phone in [true, false] {
+            ui.set_phone(phone);
+            ui.set_screen(Screen::Home);
+            check(&mut ui, "Home, Navigate");
+            assert!(has(&mut ui, "NavGo"));
+        }
+        assert_eq!(press(&mut ui, "NavGo"), [UiAction::OpenNavSearch], "{core} {w}x{h}");
+        ui.set_phone(false);
+        ui.set_offline_maps(false);
         ui.set_screen(Screen::Map);
         check(&mut ui, "Map, idle");
         assert!(has(&mut ui, "NavGo"));
@@ -3457,10 +3513,42 @@ fn navigation_pages_are_reachable_and_big_enough_in_every_core() {
         pump(&mut ui, &|ui| ui.guide().phase() == Phase::Preview);
         check(&mut ui, "Map, route preview");
         assert!(has(&mut ui, "NavStart") && has(&mut ui, "NavCancel"));
+        // Several stops: Add stop opens the search, a second place (typed coordinates) joins, the list has Remove keys.
+        assert!(has(&mut ui, "NavAdd") && !has(&mut ui, "NavStops"));
+        assert_eq!(press(&mut ui, "NavAdd"), [UiAction::OpenNavSearch]);
+        ui.set_screen(Screen::NavSearch);
+        press(&mut ui, "Entry");
+        for c in "12.9756, 77.6006".chars() {
+            for _ in 0..2 {
+                let labels = ui.key_labels();
+                let key = if c == ' ' { "Space".to_string() } else { c.to_string() };
+                if let Some(i) = labels.iter().position(|l| *l == key) {
+                    ui.press_key_index(i);
+                    break;
+                }
+                let i = labels.iter().position(|l| l == "123" || l == "ABC").unwrap();
+                ui.press_key_index(i);
+            }
+        }
+        let done = ui.key_labels().iter().position(|l| l == "Done").unwrap();
+        ui.press_key_index(done);
+        assert_eq!(press(&mut ui, "Row(0)"), [UiAction::OpenMap]);
+        ui.set_screen(Screen::Map);
+        pump(&mut ui, &|ui| ui.guide().phase() == Phase::Preview);
+        assert_eq!(ui.guide().stops().len(), 2);
+        check(&mut ui, "Map, two stops");
+        assert!(has(&mut ui, "NavAdd") && has(&mut ui, "NavStops") && has(&mut ui, "NavStart"));
+        assert_eq!(press(&mut ui, "NavStops"), [UiAction::OpenNavStops]);
+        ui.set_screen(Screen::NavStops);
+        check(&mut ui, "Stops list");
+        assert!(has(&mut ui, "NavRm0") && has(&mut ui, "NavRm1") && !has(&mut ui, "NavRm2") && has(&mut ui, "Back") && has(&mut ui, "NavAdd"));
+        assert_eq!(press(&mut ui, "Back"), [UiAction::OpenMap]);
+        ui.set_screen(Screen::Map);
+        pump(&mut ui, &|ui| ui.guide().phase() == Phase::Preview);
         press(&mut ui, "NavStart");
         pump(&mut ui, &|ui| ui.guide().output().is_some());
         check(&mut ui, "Map, guiding");
-        assert!(has(&mut ui, "NavStop"));
+        assert!(has(&mut ui, "NavStop") && has(&mut ui, "NavSkip"), "Skip stop while a stop is ahead");
         // The pages around: the strip is not a knob stop (a tap opens the map), and nothing else changed.
         ui.set_screen(Screen::Media);
         check(&mut ui, "Media while guiding");
@@ -3493,4 +3581,80 @@ fn navigation_pages_are_reachable_and_big_enough_in_every_core() {
         assert!(has(&mut ui, "NavMaps") && !has(&mut ui, "NavStart"));
         assert_eq!(press(&mut ui, "NavMaps"), [UiAction::OpenMaps]);
     }
+}
+
+/// The dashcam's view for the Dashcam page: two clips (the older protected), in `state`.
+fn dash_view(drive: bool, state: oneauto_dashcam::recorder::State) -> oneauto::dashcam::View {
+    use oneauto_dashcam::store::{Clip, stem_time};
+    let clip = |stem: &str, bytes, protected| Clip { stem: stem.into(), bytes, protected, start: stem_time(stem).unwrap(), modified: 0 };
+    let clips = if drive { vec![clip("20261203-100500", 45_000_000, true), clip("20261203-100600", 12_000_000, false)] } else { vec![] };
+    oneauto::dashcam::View {
+        settings: oneauto_dashcam::Settings { enabled: true, ..Default::default() },
+        current: drive.then(|| "20261203-100600".to_string()),
+        state,
+        drive,
+        free: drive.then_some(118_000_000_000),
+        clips,
+        older: 0,
+        used: 0,
+        incident: false,
+        incident_failed: false,
+        note: None,
+        candidate: None,
+    }
+}
+
+/// Apps › Dashcam by touch and keys: Save incident now only while recording; a clip tapped enables Play (through the
+/// player, from the dashcam source), Protect and Delete; Delete asks and Keep it changes nothing.
+#[test]
+fn dashcam_page_buttons_and_the_delete_question() {
+    use oneauto::dashcam::DashCmd;
+    use oneauto_dashcam::recorder::State;
+    let mut ui = shell(800, 480);
+    ui.set_screen(Screen::Dashcam);
+    ui.set_dashcam(dash_view(true, State::Recording));
+    let names = |ui: &mut Ui| ui.focus_map().into_iter().map(|s| s.0).collect::<Vec<_>>();
+    let before = names(&mut ui);
+    assert!(before.contains(&"DashIncident".to_string()) && !before.contains(&"DashPlay".to_string()), "{before:?}");
+    ui.set_dashcam(dash_view(true, State::Idle));
+    assert!(!names(&mut ui).contains(&"DashIncident".to_string()), "not recording: nothing to save");
+    ui.set_dashcam(dash_view(true, State::Recording));
+    let k = |ui: &mut Ui, key| ui.input(UiInput::Key(key));
+    (0..4).for_each(|_| k(&mut ui, UiKey::Next)); // Back, Save incident, Forget drive, the first row
+    k(&mut ui, UiKey::Enter);
+    let after = names(&mut ui);
+    for b in ["DashPlay", "DashProtect", "DashDelete"] {
+        assert!(after.contains(&b.to_string()), "{b} once a clip is chosen: {after:?}");
+    }
+    // Protect: the newest clip is the first row, unprotected: it asks to protect.
+    (0..2).for_each(|_| k(&mut ui, UiKey::Prev));
+    k(&mut ui, UiKey::Enter);
+    assert_eq!(ui.take_actions(), [UiAction::Dashcam(DashCmd::Protect("20261203-100600".into(), true))]);
+    // Delete asks first; Back keeps it.
+    k(&mut ui, UiKey::Next);
+    k(&mut ui, UiKey::Enter);
+    assert_eq!(ui.take_actions(), []);
+    assert_eq!(names(&mut ui)[..2], ["DashDelYes", "DashDelNo"], "the question first, then the rail");
+    k(&mut ui, UiKey::Back);
+    assert!(names(&mut ui).contains(&"DashDelete".to_string()), "kept");
+    assert_eq!(ui.take_actions(), []);
+}
+
+/// M5: a labelled drive nobody paired is offered with a button that pairs it; the paired drive offers Forget.
+#[test]
+fn the_dashcam_page_pairs_and_forgets_a_drive() {
+    use oneauto::dashcam::DashCmd;
+    use oneauto_dashcam::recorder::State;
+    let mut ui = Ui::new(800, 480);
+    ui.load_shell(false);
+    ui.set_screen(Screen::Dashcam);
+    let cand = oneauto_dashcam::store::Candidate { fs: "FAT".into(), size: 31_914_983_424 };
+    ui.set_dashcam(oneauto::dashcam::View { candidate: Some(cand), ..dash_view(false, State::NoDrive) });
+    let k = |ui: &mut Ui, key| ui.input(UiInput::Key(key));
+    (0..2).for_each(|_| k(&mut ui, UiKey::Next)); // Back, then the drive button
+    k(&mut ui, UiKey::Enter);
+    assert_eq!(ui.take_actions(), [UiAction::Dashcam(DashCmd::Pair)]);
+    ui.set_dashcam(dash_view(true, State::Idle)); // the same button, now Forget
+    k(&mut ui, UiKey::Enter);
+    assert_eq!(ui.take_actions(), [UiAction::Dashcam(DashCmd::Forget)]);
 }

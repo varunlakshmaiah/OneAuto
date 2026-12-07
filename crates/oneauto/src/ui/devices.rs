@@ -16,7 +16,7 @@ use crate::settings::{Analog, DriveChange, SettingChange, Settings};
 use crate::vehicle::drive::DriveCmd;
 
 /// Each kind: its id (the settings' and the sensor process's), its name, and what the wizard says while it looks.
-pub const KINDS: [(&str, &str, &str); 18] = [
+pub const KINDS: [(&str, &str, &str); 20] = [
     ("obd", "OBD-II adapter", "an OBD-II adapter"),
     ("imu", "Motion sensor", "a motion sensor"),
     ("gnss", "GNSS receiver", "a GNSS receiver"),
@@ -30,6 +30,8 @@ pub const KINDS: [(&str, &str, &str); 18] = [
     ("adc", "Analogue inputs (ADS1115)", "an ADS1115"),
     // f-install: the reverse camera (oneauto-camera): a USB camera or composite-video capture stick, or the test pattern.
     ("camera", "Reverse camera", "a camera"),
+    // The dashcam: the same cameras (a CSI one too) and the drive labelled OneAutoCam; set up on its panel.
+    ("dashcam", "Dashcam", "a dashcam camera and drive"),
     // f-install: the display itself: touch calibration, night by the clock.
     ("screen", "Display and touch", "the display"),
     // vehnet (ui::vehnet): the CAN interfaces, the maintainer's sensor bus and the canbox.
@@ -40,6 +42,8 @@ pub const KINDS: [(&str, &str, &str); 18] = [
     ("mesh", "Mesh radio (Meshtastic)", "a mesh radio board"),
     // The monitor's own brightness (DDC/CI) and power (CEC) over its HDMI cable, through the display helper.
     ("hdmi", "HDMI display control", "an HDMI monitor that takes DDC/CI or CEC"),
+    // Vehicle parts (ui::parts): a fan on a GPIO and a WS2812 LED ring on SPI0; the knob's second one is on the knob's panel.
+    ("parts", "Fan and LED ring", "a fan or an LED ring"),
 ];
 
 /// How long the wizard waits for the sensor process's answers (GNSS listens at three speeds on each port).
@@ -80,6 +84,9 @@ pub struct Info {
     pub clock: String,
     /// f-install: the V4L2 nodes that can capture (sysfs, oneauto_camera::capture_devices): path and name.
     pub cameras: Vec<(String, String)>,
+    /// A CSI camera (the Unicam node is in sysfs) and the dashcam drive (labelled OneAutoCam) are there.
+    pub csi: bool,
+    pub dash_drive: bool,
     /// f-install: the display's mode as opened ("1024x600@60").
     pub display: String,
     /// Today's sunrise and sunset in local minutes at the last known position; `None` without one, or where the sun does not set.
@@ -95,6 +102,10 @@ pub struct Info {
     pub radio_noise: Vec<(u32, f32)>,
     pub radio_sim: bool,
     pub radio_link: String,
+    /// Vehicle parts: the Bluetooth OBD adapter, BLE tyre sensors, fan, second knob and ring.
+    pub parts: super::parts::Info,
+    /// Boot options, booted-from, USB drive mode's state and the second screen's connectors (crate::hardware).
+    pub hw: crate::hardware::Hw,
 }
 
 impl Info {
@@ -150,7 +161,9 @@ pub fn added(s: &Settings, id: &str) -> bool {
     match id {
         "obd" => s.vehicle_connect_at_start,
         "sound" | "knob" | "screen" | "sensorbus" | "mesh" => true,
+        "parts" => s.parts.fan || s.parts.ring,
         "camera" => s.camera.added(),
+        "dashcam" => s.dashcam.enabled,
         _ => s.drive.has(id),
     }
 }
@@ -165,11 +178,18 @@ pub fn detected(i: &Info, id: &str) -> Option<(bool, String)> {
         "sound" => Some((false, "no sound card".into())),
         "mesh" => i.mesh.clone(),
         "hdmi" => i.hdmi.map(|c| (c.ddc || c.cec, if c.ddc || c.cec { c.words().to_string() } else { "Not supported: the monitor answers neither DDC/CI nor CEC (some monitors, docks and adapters hide them)".into() })),
+        "parts" => Some((i.parts.fan.is_some() || (!i.parts.ring.is_empty() && !i.parts.ring.contains("cannot")), "optional: turn the fan or the ring on in its panel; neither can be detected by looking".into())),
         "knob" if !i.knobs.is_empty() => Some((true, format!("Seen: {}", i.knobs.join(", ")))),
         "knob" => Some((false, "no key pressed on a knob or keypad yet: press one".into())),
         "screen" => Some((true, if i.display.is_empty() { "the display is starting".into() } else { format!("{}, the shell at its own size", i.display) })),
-        "camera" if !i.cameras.is_empty() => Some((true, i.cameras.iter().map(|c| format!("{} at {}", c.1, c.0)).collect::<Vec<_>>().join(", "))),
-        "camera" => Some((false, "no USB camera or composite-video capture stick that can capture; the test pattern is on its panel".into())),
+        "camera" | "dashcam" if i.csi || !i.cameras.is_empty() => {
+            let mut found: Vec<String> = i.cameras.iter().map(|c| format!("{} at {}", c.1, c.0)).collect();
+            if i.csi {
+                found.insert(0, "CSI camera on the ribbon cable".into());
+            }
+            Some((true, found.join(", ")))
+        }
+        "camera" | "dashcam" => Some((false, "no CSI or USB camera or composite-video capture stick that can capture (a CSI camera needs its overlay line in config.txt); the test pattern is on its panel".into())),
         "can" | "sensorbus" | "canbox" => super::vehnet::detected(i, id),
         _ => i.detected(sensor_of(id)?).map(|(f, t)| (f, t.to_string())),
     }
@@ -188,9 +208,23 @@ pub fn state(i: &Info, s: &Settings, id: &str) -> (State, String) {
     let fresh = |c| i.value(c).is_some();
     let (ok, why) = match id {
         "obd" => (i.obd_live, i.obd.clone()),
+        "parts" => (i.parts.fan.as_ref().is_some_and(|f| f.error.is_none()) || (s.parts.ring && !i.parts.ring.is_empty() && !i.parts.ring.contains("cannot")), if s.parts.fan { super::parts::fan_words_for(&i.parts, s) } else { i.parts.ring.clone() }),
         "sound" | "knob" | "screen" | "mesh" | "hdmi" => (found.as_ref().is_some_and(|f| f.0), found.map(|f| f.1).unwrap_or_default()),
+        "dashcam" => match (found.as_ref().is_some_and(|f| f.0), i.dash_drive) {
+            (true, true) => (true, "camera and drive found".into()),
+            (true, false) => (false, "camera found; no drive labelled OneAutoCam (ext4 or FAT32) is plugged in".into()),
+            (false, _) => (false, "no camera found".into()),
+        },
         "camera" if s.camera.device == oneauto_camera::TEST => (true, "the test pattern (the simulator)".into()),
-        "camera" => (i.cameras.iter().any(|c| c.0 == s.camera.device), format!("{}: {}", s.camera.device, if i.cameras.iter().any(|c| c.0 == s.camera.device) { "plugged in" } else { "not plugged in" })),
+        // The CSI camera is no V4L2 capture node in `cameras` (that list is the USB ones): `csi` says it is fitted.
+        "camera" => {
+            let here = match s.camera.device.as_str() {
+                oneauto_camera::CSI => i.csi,
+                oneauto_camera::AUTO => i.csi || !i.cameras.is_empty(),
+                d => i.cameras.iter().any(|c| c.0 == d),
+            };
+            (here, format!("{}: {}", s.camera.device, if here { "plugged in" } else { "not plugged in" }))
+        }
         "can" | "sensorbus" | "canbox" => return super::vehnet::state(i, s, id),
         "power" => (fresh(Chan::Ignition), i.sensor("gpio").map(|x| x.1.to_string()).unwrap_or_default()),
         "body" => (fresh(Chan::Reverse) || fresh(Chan::Lights), i.sensor("gpio").map(|x| x.1.to_string()).unwrap_or_default()),
@@ -228,6 +262,8 @@ pub enum Go {
     Sniff(String),
     Can(oneauto_can::proto::Cmd),
     OpenMessages,
+    /// Vehicle parts: a Bluetooth scan, pair or forget, or a tyre sensor's wheel being learnt.
+    Parts(super::parts::PartsCmd),
     /// f-radio: the radio's own (the simulator, its tools).
     Ui(Box<super::UiAction>),
 }
@@ -242,11 +278,11 @@ pub struct Row {
     pub go: Go,
 }
 
-fn row(text: impl Into<String>, note: impl Into<String>, go: Go) -> Row {
+pub(super) fn row(text: impl Into<String>, note: impl Into<String>, go: Go) -> Row {
     Row { text: text.into(), note: note.into(), info: false, bad: false, go }
 }
 
-fn info(text: impl Into<String>, note: impl Into<String>) -> Row {
+pub(super) fn info(text: impl Into<String>, note: impl Into<String>) -> Row {
     Row { text: text.into(), note: note.into(), info: true, bad: false, go: Go::Nothing }
 }
 
@@ -266,7 +302,7 @@ pub enum Mode {
 pub fn page(mode: Mode, i: &Info, s: &Settings, now: Instant) -> (Vec<Row>, String, &'static str) {
     match mode {
         Mode::List => {
-            let rows = KINDS
+            let mut rows: Vec<Row> = KINDS
                 .iter()
                 .enumerate()
                 .map(|(k, (id, name, _))| {
@@ -274,9 +310,12 @@ pub fn page(mode: Mode, i: &Info, s: &Settings, now: Instant) -> (Vec<Row>, Stri
                     Row { text: format!("{name}: {}. {why}", st.words()), note: String::new(), info: false, bad: st == State::NoData, go: Go::Open(k) }
                 })
                 .collect();
+            // Storage and hardware: the pages after the device kinds (ui::hardware).
+            rows.extend((0..super::hardware::PANELS.len()).map(|n| Row { text: super::hardware::list_line(n, &i.hw), note: String::new(), info: false, bad: false, go: Go::Open(KINDS.len() + n) }));
             (rows, "Plug a part in, then Detect hardware: what it finds is added with one tap.".into(), "Detect hardware")
         }
         Mode::Wizard { since, added } => wizard(i, s, since, added, now),
+        Mode::Panel(k) if k >= KINDS.len() => super::hardware::panel((k - KINDS.len()).min(super::hardware::PANELS.len() - 1), &i.hw, s),
         Mode::Panel(k) => panel(k.min(KINDS.len() - 1), i, s),
         Mode::Sniffer => super::vehnet::sniffer(i),
     }
@@ -299,7 +338,7 @@ fn step(i: &Info, k: usize, since: Instant, now: Instant) -> (Option<bool>, Stri
 /// Add all found adds these when found: not the GPIO roles (a pin always reads something: the maintainer checks the level
 /// changes with the key first), and not what is always there.
 fn auto_add(id: &str) -> bool {
-    !matches!(id, "power" | "body" | "sound" | "knob" | "camera" | "screen" | "sensorbus" | "mesh" | "hdmi")
+    !matches!(id, "power" | "body" | "sound" | "knob" | "camera" | "screen" | "sensorbus" | "mesh" | "hdmi" | "parts" | "dashcam")
 }
 
 /// The changes Add all found makes: each device found and not yet added; nothing already added is touched.
@@ -386,9 +425,11 @@ fn panel(k: usize, i: &Info, s: &Settings) -> (Vec<Row>, String, &'static str) {
         "sound" => rows.push(row("Open Output and microphone", "", Go::OpenAudio)),
         "knob" => rows.push(row("Open Controls: learn its keys", "", Go::OpenControls)),
         "camera" => rows.extend(camera_choice(i, s)),
+        "dashcam" => rows.extend(dashcam_rows(i, s)),
         "screen" => rows.extend(screen_rows(s, i)),
         "sensorbus" => {}
         "mesh" => rows.push(row("Open Messages: the radio's set-up, name and region", "", Go::OpenMessages)),
+        "parts" => {}
         _ if added(s, id) => rows.push(row(format!("Remove {name}"), if matches!(id, "rtc" | "power" | "body" | "gnss") { "Stops at the next start" } else { "" }, Go::Remove(k))),
         _ => rows.push(row(format!("Add {name}"), "", Go::Add(k))),
     }
@@ -408,6 +449,7 @@ fn panel(k: usize, i: &Info, s: &Settings) -> (Vec<Row>, String, &'static str) {
             rows.push(row("Fill-up: the tank is full now", "", Go::Set(SettingChange::Drive(DriveChange::FillUp(i.trip_fuel_l)))));
             rows.extend(super::vehnet::gear_rows(i, s)); // vehnet 7
             rows.extend(port_rows(i, s));
+            rows.extend(super::parts::obd_rows(&i.parts, s));
         }
         "mesh" => rows.extend(port_rows(i, s)),
         "hdmi" => {
@@ -482,6 +524,7 @@ fn panel(k: usize, i: &Info, s: &Settings) -> (Vec<Row>, String, &'static str) {
             rows.push(row("Radio spectrum and calibration", "Open", Go::Ui(Box::new(super::UiAction::OpenRadioTools(98_300_000)))));
             let next = crate::units::Press::KEYS[(crate::units::Press::KEYS.iter().position(|&k| k == u.press.key()).unwrap_or(0) + 1) % crate::units::Press::KEYS.len()];
             rows.push(row(format!("Units: {}", u.press_unit()), "Change (every pressure)", Go::Set(SettingChange::Unit("pressure", next.into()))));
+            rows.extend(super::parts::tyre_rows(&i.parts, s, &i.heard.iter().map(|h| (h.0.clone(), h.1)).collect::<Vec<_>>()));
             rows.push(row(format!("Band: {}", if d.tpms_315 { "315 MHz" } else { "433.92 MHz" }), "Change", Go::Set(SettingChange::Drive(DriveChange::Tpms315(!d.tpms_315)))));
             let up = if d.tyre_low_kpa >= crate::settings::TYRE_LOW_KPA.1 { -((crate::settings::TYRE_LOW_KPA.1 - crate::settings::TYRE_LOW_KPA.0) as i32) } else { 10 };
             rows.push(row(format!("Warn below: {}", u.fmt_press(f64::from(d.tyre_low_kpa))), "Puncture below 70 %", Go::Set(SettingChange::Drive(DriveChange::TyreStep(up)))));
@@ -517,7 +560,11 @@ fn panel(k: usize, i: &Info, s: &Settings) -> (Vec<Row>, String, &'static str) {
             rows.push(info(format!("Outputs: {}", if i.outputs.is_empty() { "none".into() } else { i.outputs.join(", ") }), ""));
             rows.push(info(format!("Microphones: {}", if i.mics.is_empty() { "none".into() } else { i.mics.join(", ") }), ""));
         }
-        "knob" => rows.push(info("A Raspberry Pi Pico knob: hardware/knob-pico in the source (untested)", "")),
+        "knob" => {
+            rows.push(info("A Raspberry Pi Pico knob: hardware/knob-pico in the source (untested)", ""));
+            rows.extend(super::parts::knob_rows(&i.parts, s));
+        }
+        "parts" => rows.extend(super::parts::parts_rows(&i.parts, s, u)),
         "camera" => rows.extend(camera_rows(s, d)),
         "adc" => {
             for (n, a) in d.analog.iter().enumerate().take(4) {
@@ -527,7 +574,7 @@ fn panel(k: usize, i: &Info, s: &Settings) -> (Vec<Row>, String, &'static str) {
         "can" | "sensorbus" | "canbox" => rows.extend(super::vehnet::panel(id, i, s)),
         _ => {}
     }
-    (rows, note, if matches!(id, "sound" | "knob" | "screen") { "" } else { "Detect" })
+    (rows, note, if matches!(id, "sound" | "knob" | "screen" | "parts") { "" } else { "Detect" })
 }
 
 /// g-batch 7: each USB serial port plugged in or with a role saved, and its role: a tap steps auto, mesh radio, OBD-II
@@ -591,14 +638,34 @@ fn screen_rows(s: &Settings, i: &Info) -> Vec<Row> {
 
 /// f-install: the camera's choice: each capture device found, the test pattern, or none.
 fn camera_choice(i: &Info, s: &Settings) -> Vec<Row> {
-    use oneauto_camera::{Change, TEST};
+    use oneauto_camera::{AUTO, CSI, Change, TEST};
     let set = |d: &str| Go::Set(SettingChange::Camera(Change::Device(d.into())));
     let mut rows: Vec<Row> = i.cameras.iter().map(|(p, n)| row(format!("Use {n} ({p})"), if s.camera.device == *p { "In use" } else { "" }, set(p))).collect();
+    rows.push(row(format!("Use the CSI camera{}", if i.csi { "" } else { " (none found)" }), if s.camera.device == CSI { "In use" } else { "" }, set(CSI)));
+    rows.push(row("Use automatic: the CSI camera, else the first USB one", if s.camera.device == AUTO { "In use" } else { "" }, set(AUTO)));
     rows.push(row("Use the test pattern (the simulator)", if s.camera.device == TEST { "In use" } else { "" }, set(TEST)));
     if s.camera.added() {
         rows.push(row("Remove the camera", "Reverse shows nothing then", set("")));
         rows.push(row("Preview: the picture with its guides", "", Go::Preview));
     }
+    rows
+}
+
+/// The dashcam's panel: on or off, its camera (CSI, automatic or USB), and the page.
+fn dashcam_rows(i: &Info, s: &Settings) -> Vec<Row> {
+    use oneauto_dashcam::Change;
+    let d = &s.dashcam;
+    let set = |c| Go::Set(SettingChange::Dashcam(c));
+    let mut rows = vec![
+        row(format!("Record with the ignition: {}", if d.enabled { "on" } else { "off" }), "Change", set(Change::Enabled(!d.enabled))),
+        row("Open the Dashcam page: clips and free space", "", Go::Ui(Box::new(super::UiAction::OpenDashcam))),
+        row(format!("Camera: {}", d.camera), "In use", Go::Nothing),
+    ];
+    rows.push(row(format!("Use the CSI camera{}", if i.csi { "" } else { " (none found)" }), if d.camera == oneauto_camera::CSI { "In use" } else { "" }, set(Change::Camera(oneauto_camera::CSI.into()))));
+    rows.push(row("Use automatic: the CSI camera, else the first USB one", if d.camera == oneauto_camera::AUTO { "In use" } else { "" }, set(Change::Camera(oneauto_camera::AUTO.into()))));
+    rows.extend(i.cameras.iter().map(|(p, n)| row(format!("Use {n} ({p})"), if d.camera == *p { "In use" } else { "" }, set(Change::Camera(p.clone())))));
+    rows.push(info(if i.dash_drive { "Drive: labelled OneAutoCam, plugged in" } else { "Drive: none. Plug in a USB drive or SSD named OneAutoCam, ext4 or FAT32; nothing is formatted or erased" }, ""));
+    rows.push(info("Clip length, storage cap, incident sensitivity and sound: Settings › Vehicle › Dashcam recording", ""));
     rows
 }
 

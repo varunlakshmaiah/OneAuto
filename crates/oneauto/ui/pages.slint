@@ -243,7 +243,7 @@ export component HomePage inherits Rectangle {
             vertical-alignment: center;
         }
         // The way on: a pill under the text (the whole card is the target).
-        if !Live.nav-active: Rectangle {
+        if !Live.nav-active && !Live.nav-offline: Rectangle {
             x: root.p;
             y: parent.height - self.height - root.p;
             width: root.nearby != "" && !root.phone ? parent.width - root.p * 2 : min(parent.width - root.p * 2, 230px * Theme.u);
@@ -276,7 +276,7 @@ export component HomePage inherits Rectangle {
             y: root.p + 152px * Theme.u;
             width: parent.width - root.p * 2;
             height: parent.height - self.y - root.p - 48px * Theme.u;
-            text: root.phone ? "Start a route on Android Auto, and the next turn shows here."
+            text: root.phone ? (Live.nav-offline ? "Navigate on the offline maps, or start a route on Android Auto: the next turn shows here." : "Start a route on Android Auto, and the next turn shows here.")
                 : root.cert-mismatch ? "Certificate and key don't match. Copy the headunit.key made with headunit.crt to the card's boot partition."
                 : root.cert-missing ? "No Android Auto certificate. Copy headunit.crt and headunit.key to the card's boot partition."
                 : root.nearby != "" ? root.nearby-line
@@ -288,6 +288,18 @@ export component HomePage inherits Rectangle {
             overflow: elide;
             vertical-alignment: top;
         }
+    }
+
+    // Offline maps installed: Navigate on the idle card (a sibling after the card, which would take the touch).
+    if !Live.nav-active && Live.nav-offline: Btn {
+        x: root.p;
+        y: root.height - self.height - root.p;
+        width: Theme.tap * 2.4;
+        height: Theme.tap;
+        label: "Navigate";
+        primary: true;
+        focused: root.focused == ButtonId.nav-go;
+        clicked => { root.clicked(ButtonId.nav-go); }
     }
 
     // What is playing: the local player first, then Android Auto's; the tile opens Now Playing or Media (R163).
@@ -1433,6 +1445,8 @@ export component VehiclePage inherits Rectangle {
     in property <bool> codes-open;
     in property <string> codes-text;
     in property <bool> clear-armed;
+    // Vehicle parts: a Climate profile is loaded and its signals are seen: a fifth key opens the Climate page.
+    in property <bool> climate;
     in property <ButtonId> focused;
     callback clicked(ButtonId);
     property <length> g: Theme.gap;
@@ -1443,7 +1457,8 @@ export component VehiclePage inherits Rectangle {
     property <length> grid-h: root.height - root.grid-y - root.g - 2 * root.line-h - root.g - root.button-h;
     property <length> tw: (root.width - 3 * root.g) / 4;
     property <length> th: (root.grid-h - 2 * root.g) / 3;
-    property <length> bw: (root.width - 3 * root.g) / 4;
+    property <int> nb: root.climate ? 5 : 4;
+    property <length> bw: (root.width - (root.nb - 1) * root.g) / root.nb;
     if root.simulated: Badge {
         x: 0;
         y: (root.head-h - self.height) / 2;
@@ -1495,7 +1510,9 @@ export component VehiclePage inherits Rectangle {
         { id: ButtonId.codes, label: "Codes", icon: Icons.warn },
         { id: ButtonId.log, label: root.log-label, icon: Icons.queue },
         { id: ButtonId.reset-trip, label: "Reset trip", icon: Icons.repeat },
+        { id: ButtonId.open-climate, label: "Climate", icon: Icons.gauge },
     ]: Btn {
+        visible: i < root.nb;
         x: i * (root.bw + root.g);
         y: root.height - root.button-h;
         width: root.bw;
@@ -1771,6 +1788,15 @@ export component ConnectPage inherits Rectangle {
 export component VideoPage inherits Rectangle {
     in property <bool> controls;
     in property <string> cue;
+    in property <color> cue-color: white;
+    in property <bool> cue-bold;
+    in property <bool> cue-italic;
+    in property <int> cue-align: 2;
+    in property <float> cue-x: -1;
+    in property <float> cue-y: -1;
+    in property <float> cue-size: 1;
+    in property <string> cue-family;
+    in property <float> cue-opacity: 1;
     in property <bool> heavy;
     in property <bool> start-over;
     in property <bool> phone;
@@ -1791,7 +1817,10 @@ export component VideoPage inherits Rectangle {
     property <length> wide: root.width * 22%;
     property <length> bar-y: root.height - root.pad - root.button-h;
     property <length> seek-y: root.bar-y - root.g - root.button-h;
-    property <length> cue-line: root.height / 18;
+    property <length> cue-line: root.height / 18 * root.cue-size;
+    // The numpad alignment's column (0 left, 1 middle, 2 right) and row (0 bottom, 1 middle, 2 top).
+    property <int> cue-col: Math.mod(root.cue-align - 1, 3);
+    property <int> cue-row: Math.floor((root.cue-align - 1) / 3);
     // The picture itself, under the controls: a touch there (not on a control) hides them (`ButtonId.none`).
     if root.controls: TouchArea {
         clicked => { root.clicked(ButtonId.none); }
@@ -1805,6 +1834,9 @@ export component VideoPage inherits Rectangle {
             visible: false;
             text: root.cue;
             font-size: root.cue-line;
+            font-weight: root.cue-bold ? 700 : 400;
+            font-italic: root.cue-italic;
+            font-family: root.cue-family;
         }
     }
     // Dark bands under the controls, top and foot, so they read over any picture.
@@ -1820,20 +1852,27 @@ export component VideoPage inherits Rectangle {
     }
     if root.cue != "": Rectangle {
         property <length> line: root.cue-line;
-        x: (root.width - self.width) / 2;
-        y: (root.controls ? root.seek-y - root.g * 4 : root.height * 95%) - self.height;
+        // The anchor: `\pos` (fractions of the picture), else the alignment's edge; the box keeps inside the picture.
+        property <length> want-x: root.cue-x >= 0 ? root.cue-x * root.width : (root.cue-col == 0 ? root.width * 3% : root.cue-col == 1 ? root.width * 50% : root.width * 97%);
+        property <length> want-y: root.cue-y >= 0 ? root.cue-y * root.height : (root.cue-row == 0 ? (root.controls ? root.seek-y - root.g * 4 : root.height * 95%) : root.cue-row == 1 ? root.height * 50% : (root.controls ? root.pad * 2 + root.button-h + root.g : root.height * 5%));
+        x: max(0px, min(root.width - self.width, self.want-x - self.width * root.cue-col / 2));
+        y: max(0px, min(root.height - self.height, self.want-y - self.height * (root.cue-row == 0 ? 1 : root.cue-row == 1 ? 0.5 : 0)));
         width: min(root.width * 90%, measure.preferred-width + self.line);
         height: cue.preferred-height + self.line / 2;
         background: #000000b0;
         border-radius: self.line / 4;
+        opacity: root.cue-opacity;
         cue := Text {
             x: parent.line / 2;
             width: parent.width - parent.line;
             text: root.cue;
-            color: white;
+            color: root.cue-color;
             font-size: parent.line;
+            font-weight: root.cue-bold ? 700 : 400;
+            font-italic: root.cue-italic;
+            font-family: root.cue-family;
             wrap: word-wrap;
-            horizontal-alignment: center;
+            horizontal-alignment: root.cue-col == 0 ? left : root.cue-col == 1 ? center : right;
             vertical-alignment: center;
         }
     }

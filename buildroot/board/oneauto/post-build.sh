@@ -45,6 +45,17 @@ while [ -n "$gone" ]; do
     rm -f "$l" && gone=1
   done
 done
+# 0.19.0: the C++ programs and libraries (espeak-ng, libcamera, dream, AIS-catcher) need libstdc++.so.6, and the speech
+# helper dlopens espeak-ng, so nothing in a static NEEDED list may have kept it. If any file names it and it is gone,
+# put the toolchain's back (post-build.sh runs with STAGING_DIR in the environment); the build fails if it is still missing.
+# shellcheck disable=SC2086  # the directories, one word each
+if grep -rlF -- libstdc++.so $elfdirs 2>/dev/null | grep -qvF "/libstdc++.so"; then
+  if ! [ -e "$t/usr/lib/libstdc++.so.6" ] && [ -n "${STAGING_DIR:-}" ]; then
+    cp -a "$STAGING_DIR"/usr/lib/libstdc++.so.6 "$STAGING_DIR"/usr/lib/libstdc++.so.6.[0-9]* "$t/usr/lib/"
+    rm -f "$t"/usr/lib/libstdc++.so.6.*-gdb.py
+  fi
+  [ -e "$t/usr/lib/libstdc++.so.6" ] || { echo "post-build.sh: files need libstdc++.so.6 and the target has none" >&2; exit 1; }
+fi
 rm -f "$t"/usr/bin/pcre2test "$t"/usr/bin/pcre2grep "$t"/usr/bin/gi-compile-repository "$t"/usr/bin/gi-decompile-typelib \
   "$t"/usr/bin/gi-inspect-typelib "$t"/usr/bin/gio "$t"/usr/bin/gio-querymodules "$t"/usr/bin/gdbus "$t"/usr/bin/gsettings \
   "$t"/usr/bin/aserver
@@ -56,6 +67,8 @@ rm -f "$t"/usr/bin/hostapd_cli "$t"/usr/bin/dbus-launch "$t"/usr/bin/dbus-run-se
 # M6 (R146): exfatprogs for mkfs.exfat alone; the Pi never checks, relabels or dumps an exFAT (its mounts are read-only).
 # devices: of librtlsdr's tools only rtl_sdr (f-radio: the radio process reads its raw I/Q; rtl_tcp is a network
 # server); rtl_433 links the library itself.
+# 0.19.0: faad2 installs its command-line decoder; only its libraries (libfaad_drm, which dream loads) are wanted.
+rm -f "$t"/usr/bin/faad
 for f in "$t"/usr/bin/rtl_*; do case ${f##*/} in rtl_433 | rtl_sdr) ;; *) rm -f "$f" ;; esac; done
 rm -f "$t"/usr/sbin/fsck.exfat "$t"/usr/sbin/tune.exfat "$t"/usr/sbin/exfatlabel "$t"/usr/sbin/dump.exfat "$t"/usr/sbin/exfat2img
 # The radio firmware of the Pi 4 B only, its CYW43455's (about 2 MB of other boards' goes). brcmfmac and btbcm ask for
@@ -163,6 +176,8 @@ if [ "${2:-}" = dev ]; then
   # modules (modules.dev) follow the car's in the one module list.
   install -D -m 0755 "$board/oneauto-wifi" "$t/usr/sbin/oneauto-wifi"
   install -D -m 0755 "$board/oneauto-usb" "$t/usr/sbin/oneauto-usb"
+  # The QEMU smoke's per-helper sandbox checks (tools/qemu-smoke.sh); its probe binary comes from build-br-app.sh, dev only.
+  install -D -m 0755 "$board/oneauto-sandbox-check" "$t/usr/sbin/oneauto-sandbox-check"
   mkdir -p "$t/etc/oneauto" && cat "$board/rootfs-overlay/etc/oneauto/modules" "$board/modules.dev" >"$t/etc/oneauto/modules"
   # The timed AP test window (oneauto-ap-test on p1). oneauto-logcopy's one look at p1 at sysinit takes the test's file
   # too (its debug flag for this boot), and the loader's dev check the test's mark (its oneauto-ap for this boot).

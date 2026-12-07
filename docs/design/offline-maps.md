@@ -128,8 +128,19 @@ is refused with a reason). Nothing here changes raster maps: PNG, JPEG and WebP 
   so holes work); lines are distance fields with round joins and round or butt caps; one coverage mask a colour class,
   composited once; roads drawn lowest class first, each with its casing. Overzoom: a tile up to 6 levels deeper than the
   archive's deepest is drawn from the ancestor's data (`View::child`) with the requested zoom's widths.
-- **Labels are not drawn yet** (no font in the helper). `render::labels` returns the place names and their pixel
-  positions so the UI or a later pass can draw them; road names, a built-in bitmap font and collision are the TODO.
+- **Labels** (`render/text.rs`): names come from the schema's `name` (or `name:en` when the local name has characters the
+  font lacks). Font: Barlow Condensed Bold (SIL OFL, `crates/oneauto/ui/fonts/race`), read with skrifa (already in the
+  lock), outlines flattened once per character and cached, filled with the same rasteriser (antialiased, rotatable), a
+  halo (`Palette::halo`) grown from the text and painted before it in `Palette::text`, both per palette (day, night).
+  Latin and Latin Extended only: Devanagari, Kannada and Tamil need shaping and their own fonts, so those characters are
+  skipped (never boxes) and a name with nothing drawable is dropped (`name:en` is the fallback). Order and collision:
+  places (city, town, village, hamlet and neighbourhoods by zoom), then roads (minor and up, class then length; straight
+  stretches only, text rotated upright along the road, at most 2 labels per name per tile), then POI names from z16
+  (at most 16); a label touching an earlier one's glyph boxes is dropped. Tile edges: a label belongs to the tile
+  holding its anchor and is drawn whole or not at all (a place is slid inward; a road label must fit inside with 2 px
+  to spare), so nothing is cut and no neighbour repeats it, at the price of fewer labels near edges. `render::labels`
+  still returns the place names and positions. Cost on a dense tile (41 named roads, 40 places), dev machine, release:
+  about 2 ms on top of 4.7 ms.
 - Protocol: `tile z x y` is unchanged (day); `tile z x y day|night` (`Req::Styled`) picks the style. The style is
   ignored for raster maps. `Info` is unchanged: the client sends the style it wants and never needs the file's kind.
 - Looking at it: `tools/render-tile.sh FILE.pmtiles Z X Y [day|night] out.png`, or `--fixture out.png`; the tests write
@@ -170,15 +181,33 @@ is refused with a reason). Nothing here changes raster maps: PNG, JPEG and WebP 
   `oneauto`, modes 0640/0750, so group access is how it reads packs (the map reader is the owner). `/run/oneauto-navd`
   `navd:oneauto 0750`, started by root on request byte `q` at the first request. Order: bind the socket, set the limits
   (512 MiB, no file written, 64 descriptors, no core), install the filters (no socket may be created, so no network and no
-  connection to another helper; no exec, clone, file made or changed), then one connection and one request at a time,
-  10 s watchdog (SIGALRM), re-armed for each megabyte a Check reads.
+  connection to another helper; no exec, clone, file made or changed), then one connection and one request at a time
+  (during a Check, others are answered between its megabytes, below), 10 s watchdog (SIGALRM), re-armed for each megabyte a Check reads.
 - **Protocol (`proto.rs`):** frames `[kind u8][len u32][payload]`, requests at most 4 KiB, replies at most 4 MiB; Packs,
   Search{text<=100 bytes, near, limit<=50}, Route{from, to, via<=8}, Snap{pos, heading}, Check{pack id}. Replies: Packs, Hits,
   Route, Snap, Progress (Check, not final), Checked, Error{kind, msg} (NoPack, NoRouteFile, NoSearchFiles, NoRoadNear,
   NoRoute, Damaged, UnknownPack, Refused). Counts are checked against the bytes left before anything is allocated.
 - **Which pack answers:** packs are scanned for every request; a route or snap uses the first usable pack (smaller area first)
-  whose box covers every point and that has `route.oar`; a search asks every `search.oas`, those covering `near` first, same
+  whose box covers every point and that has `route.oar` (else a chain of overlapping packs, below); a search asks every `search.oas`, those covering `near` first, same
   place in two packs once. Road graphs and indexes are opened at first use and kept until the file changes.
+- **Routes across packs (0.19):** a route whose stops no one pack covers is routed through a chain of at most 4 packs
+  with road graphs whose boxes overlap (`Packs::route_chain`, shortest chain, smaller area first). Chosen: transfer
+  points in the overlap (leg by leg), not a merged or virtual graph. Both graphs stay open read-only as today (no extra RAM,
+  no new file format, and the contraction hierarchies stay valid, which a stitched graph would invalidate). A **crossing** is a
+  point on a road in both graphs (within 4 m, within 25 degrees of the same direction: a bridge over a street is no crossing),
+  found by snapping a 10x10 grid of the overlap plus 13 points on the straight line, keeping the 8 with least detour at
+  least 250 m apart. Per boundary the best partial route to each crossing is kept (a step of dynamic programming; the next
+  leg starts at the crossing in the direction the last one arrived, so no U-turn), so cost is about N+N+N*N routes per
+  middle pack (about 4 ms and 11 ms for two and three small packs). `oneauto_route::join_routes` drops the inner Arrive
+  and Depart, adds a manoeuvre only if the street name changes at the join, and recomputes distances. Exact among the
+  candidates only; a crossing needs both packs to hold the road, hence the pack tool's `--margin KM`. Errors: a pack whose
+  graph does not open is left out (`Damaged`, naming it, only if nothing else connects); no chain or no crossing is
+  `RouteError::PacksDoNotConnect` (kind `NoRoute`, "the map packs do not connect here"). Via points: each leg is routed
+  separately and joined.
+- **Check does not block (0.19):** the helper may not create a thread, so while a Check hashes, between its 1 MiB reads, it
+  polls its listener (zero timeout), accepts one waiting connection and answers that request completely (a second Check is
+  refused with `Refused`), then re-arms the watchdog; a request waits at most one chunk plus the previous request's time.
+  The client gives Checks their own worker and connection. Protocol, limits and filters are unchanged.
 - **Client:** `oneauto::nav::Nav` (API in the header of `crates/oneauto-navd/src/client.rs`), `Nav::demo()` simulated city.
 
 ## 9. The navigation screens (wave 2b)
@@ -199,6 +228,47 @@ is refused with a reason). Nothing here changes raster maps: PNG, JPEG and WebP 
   hidden and silent (the phone's own prompts speak); a call also silences prompts. Ours resumes after, still on its route.
 - **Reroute:** `NeedReroute` asks `Nav::route` from the fix; the Navigator rate-limits (at once, 5 s, doubling to 60 s), the
   banner says Recalculating, a failed request shows why (busy helper and so on) until the next try.
-- **Not done:** several stops, lane guidance, speed limits, traffic, road names on the map, a Home tile for Navigate, a
-  second language.
+- **Not done:** lane guidance, traffic, a second language (road and place names on the map and the Home entry came in
+  0.19.0, §10).
+- **0.19.0 additions.** *Stops:* `Guide` keeps the ordered `Dest` list (last = destination, at most `MAX_STOPS` = 5);
+  the preview asks one `Route` per leg (position to stop 1, stop 1 to stop 2, ...) and draws and totals them all, Start
+  hands the navigator `set_stops` and the first leg, and later legs and reroutes come back as `NeedReroute.target`.
+  `Add stop` sets `adding`, so the next chosen search row is appended (`add_stop`) instead of replacing the trip;
+  `Screen::NavStops` lists the stops with a Remove key each (five rows of one touch target fit at 800x480; the card
+  itself could not hold them). While guiding the banner's third line says "Stop k of n" and the stop's name, `Skip stop`
+  calls `skip_stop`. `Prompt::StopReached` and `Prompt::Speeding` go to `Voice` (the limit is spoken in the user's speed
+  unit). *Speed limit:* `NavView.limit` (the number in the user's unit) and `speeding` fill `Live.nav-limit` and
+  `nav-speeding`; `LimitSign` (guide.slint, white face and red ring, warning face and heavier ring over the limit, one
+  round shape in every core, thicker ring in Race) is drawn on the Map page's guidance state and on the Drive page's
+  Touring dial. `[navigation] speed_alert` is Settings > Connections > Offline maps > Speed limit alert and reaches
+  `Navigator::set_speed_alert` from `set_settings`. *Home:* `Live.nav-offline` (a folder scan of `maps` for a usable
+  pack with a road graph, made when Home opens; no helper is started) turns the idle turn card's wording into "Navigate
+  here, or start on Android Auto" and adds a Navigate key (`ButtonId::NavGo`) to the card in all five cores. *Problems:*
+  a `NoRoute` whose message says the packs do not connect maps to `Problem::NoConnect` ("The map packs do not connect
+  here ..."), with the Maps settings link. *Labels:* the map's `Palette` colours for names (`text`, `halo`) belong to the
+  two map styles (day, night), not to the cores, so every core and scheme shows names the same way; Latin script only.
+  *Not done:* reordering stops, a stop-by-stop flag on the map (only the destination is flagged), speed limits in the
+  simulated city, and Home's Back from the search page goes to the Map page, not back to Home.
 
+
+## 10. Speed limits and several stops (0.19.0, wave 3, simulator and unit tests only)
+
+- **Speed limits.** `route.oar` version 2 keeps the posted `maxspeed` in the last byte of each 24-byte segment record
+  (it was padding; 0 = none posted, so version 1 files open unchanged with no limits and file size does not grow). The
+  builder reads `maxspeed` in km/h, mph, knots and `walk`, takes the lowest of a `;` list, ignores country defaults
+  (`IN:urban`) and `none`; the router's own speed estimate (which still falls back to class defaults) is separate from the
+  posted limit. `maxspeed:forward/backward` is not read (one limit per segment, both ways). `Route::limits` is a list of
+  `LimitSpan{at, kmh}` (from route point `at` on; `None` = not posted; `Route::limit_at(i)`), `Snap::limit_kmh` the limit of
+  the snapped road, and navd's Route and Snap replies carry them (appended fields, same requests). Guidance reports
+  `OnRoute::speed_limit_kmh` and `OnRoute::speeding` (over max(limit + 3 km/h, limit + 5%); clears 2 km/h lower).
+  Voice: `Navigator::set_speed_alert(true)` (config `[navigation] speed_alert`, default `false`) adds `Prompt::Speeding`
+  once per excursion, spoken as "Speed limit 50" (`phrases::speeding`).
+- **Several stops.** `Navigator::set_stops(&[via.., destination])` (1 to 5 points). The client routes one leg at a time
+  with the unchanged `Route` request: first the leg from the position to `target()`, then each time `Output::reroute`
+  arrives with `target` set (a reroute off the route or the next leg). At an intermediate stop guidance says
+  `Guidance::AtStop{index, of}` and `Prompt::StopReached` ("Stop reached", `phrases::stop_reached`) once, and asks for the
+  next leg after 15 s or as soon as the car drives off (30 m at 3 m/s), repeating every 5 s until `set_route` answers.
+  `skip_stop()` drops the next stop. Reordering is not done.
+- **Lane hints: not done.** OSM `turn:lanes` is rare in India and mapping each junction's lanes onto the maneuvers
+  needs per-edge strings and a junction-to-way mapping that is not reliable at the shipped data quality; shipping a
+  guess would mislead, so no `Maneuver::lanes` exists.

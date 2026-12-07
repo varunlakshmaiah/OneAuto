@@ -38,6 +38,7 @@ mod linux {
     use oneauto_can::dbc::{self, Decoder};
     use oneauto_can::engine::Engine;
     use oneauto_can::canbox;
+    use oneauto_can::climate;
     use oneauto_can::frame::{Frame, Player};
     use oneauto_can::proto::{Cmd, LINE, Line, Role};
     use oneauto_can::sim;
@@ -286,31 +287,65 @@ mod linux {
     /// The DBC files and their mappings: root's copy of the maintainer's (`DBC_DIR`; on a bench, `<socket dir>/dbc`) and the
     /// image's, at most 16
     /// files of 1 MiB each; the invented test car's for the simulator.
-    fn decoder(dir: &Path, sim: bool) -> Decoder {
+    fn decoder(dir: &Path, sim: bool, climate: Option<&climate::Unit>) -> Decoder {
         let (mut dbcs, mut maps): (Vec<(Option<String>, String)>, Vec<String>) = (Vec::new(), Vec::new());
-        let own = if dir == Path::new(SOCKET).parent().unwrap_or(Path::new("/")) { PathBuf::from(DBC_DIR) } else { dir.join("dbc") };
-        for d in [own, PathBuf::from("/usr/share/oneauto/dbc")] {
-            for e in std::fs::read_dir(&d).into_iter().flatten().flatten().take(16) {
-                let Ok(name) = e.file_name().into_string() else { continue };
-                let Ok(f) = std::fs::File::open(e.path()) else { continue };
-                let mut t = String::new();
-                if f.take(dbc::MAX_FILE as u64).read_to_string(&mut t).is_err() {
-                    continue;
-                }
-                if name.ends_with(".dbc") {
-                    dbcs.push((dbc::iface_of(&name), t));
-                } else if name.ends_with(".map") {
-                    maps.push(t);
-                }
+        for (name, t) in dbc_files(dir) {
+            if name.ends_with(".dbc") {
+                dbcs.push((dbc::iface_of(&name), t));
+            } else if name.ends_with(".map") {
+                maps.push(t);
             }
         }
         if sim {
             dbcs.push((Some(sim::CAR.into()), dbc::SIM_DBC.into()));
             maps.push(dbc::SIM_MAP.into());
         }
+        // The Climate profile's `show` lines are an ordinary mapping; the example's DBC is added for the simulator's.
+        if let Some(u) = climate {
+            maps.push(u.profile.map_text());
+            if sim {
+                dbcs.push((Some(sim::CAR.into()), dbc::CLIMATE_DBC.into()));
+            }
+        }
         let d: Vec<(Option<String>, &str)> = dbcs.iter().map(|(i, t)| (i.clone(), t.as_str())).collect();
         let m: Vec<&str> = maps.iter().map(String::as_str).collect();
         Decoder::new(&d, &m)
+    }
+
+    /// The directories the maintainer's files live in: root's copy (`DBC_DIR`; on a bench `<socket dir>/dbc`), then the
+    /// image's.
+    fn dbc_dirs(dir: &Path) -> [PathBuf; 2] {
+        let own = if dir == Path::new(SOCKET).parent().unwrap_or(Path::new("/")) { PathBuf::from(DBC_DIR) } else { dir.join("dbc") };
+        [own, PathBuf::from("/usr/share/oneauto/dbc")]
+    }
+
+    /// Every `.dbc`, `.map` and `.profile` file there, at most 16 a directory, each read up to `dbc::MAX_FILE`.
+    fn dbc_files(dir: &Path) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for d in dbc_dirs(dir) {
+            for e in std::fs::read_dir(&d).into_iter().flatten().flatten().take(16) {
+                let Ok(name) = e.file_name().into_string() else { continue };
+                let Ok(f) = std::fs::File::open(e.path()) else { continue };
+                let mut b = Vec::new();
+                // Lossy: a multibyte character cut by the limit must not drop the file.
+                if f.take(dbc::MAX_FILE as u64).read_to_end(&mut b).is_ok() {
+                    out.push((name, String::from_utf8_lossy(&b).into_owned()));
+                }
+            }
+        }
+        out
+    }
+
+    /// The Climate profile `stem` (a `<stem>.profile` file; in the simulator `example` is the built-in one) with the DBCs'
+    /// messages for its `send` lines.
+    fn load_climate(dir: &Path, stem: &str, sim: bool) -> Option<climate::Unit> {
+        let files = dbc_files(dir);
+        let text = files.iter().find(|f| f.0 == format!("{stem}.profile")).map(|f| f.1.clone()).or_else(|| (sim && stem == "example").then(|| climate::EXAMPLE.to_string()))?;
+        let mut dbcs: Vec<&str> = files.iter().filter(|f| f.0.ends_with(".dbc")).map(|f| f.1.as_str()).collect();
+        if sim && stem == "example" {
+            dbcs.push(dbc::CLIMATE_DBC);
+        }
+        Some(climate::Unit::new(stem, &text, &dbcs).0)
     }
 
     /// vehnet 3: a capture of the sniffed interface to the media partition, in candump's format.
@@ -339,6 +374,10 @@ mod linux {
         tx: Sender<Ev>,
         want: Vec<(String, Role, u32)>,
         sim: bool,
+        /// Vehicle parts: the Climate profile OneAuto asked for (its stem, the loaded unit) and, in the simulator, the
+        /// made-up unit that shows what it is told.
+        climate: Option<(String, Option<climate::Unit>)>,
+        loopback: climate::Loopback,
     }
 
     impl Run {
@@ -358,13 +397,19 @@ mod linux {
             }
             let generation = self.shared.generation.fetch_add(1, SeqCst) + 1;
             (self.want, self.sim) = (ifaces, sim);
+            // The built-in `example` profile exists only in the simulator: reload the selected one when that changes.
+            self.climate = self.climate.take().map(|(n, _)| {
+                let u = load_climate(&self.dir, &n, sim);
+                (n, u)
+            });
             let mut all = self.want.clone();
             if sim {
                 all.push((sim::CAR.into(), Role::Car, 500_000));
                 all.push((sim::BUS.into(), Role::Bus, 500_000));
             }
             self.engine.configure(&all);
-            self.engine.decoder = decoder(&self.dir, sim);
+            self.engine.decoder = decoder(&self.dir, sim, self.climate.as_ref().and_then(|c| c.1.as_ref()));
+            self.climate_status();
             let (state, text) = if self.engine.decoder.is_empty() { ("absent", format!("nothing decoded: put a DBC and its .map in dbc/ on the data partition ({})", self.engine.decoder.summary)) } else { ("data", self.engine.decoder.summary.clone()) };
             status(&self.tx, "dbc", state, &text);
             for (name, role, _) in self.want.clone() {
@@ -502,7 +547,79 @@ mod linux {
                     status(&self.tx, "detect", "data", "");
                 }
                 Cmd::Announce => self.engine.announce(),
+                Cmd::Climate(stem) => {
+                    self.climate = stem.map(|n| {
+                        let u = load_climate(&self.dir, &n, self.sim);
+                        (n, u)
+                    });
+                    self.loopback = Default::default();
+                    self.engine.decoder = decoder(&self.dir, self.sim, self.climate.as_ref().and_then(|c| c.1.as_ref()));
+                    self.climate_status();
+                }
+                Cmd::ClimSet(role, v) => self.climate_set(role, v),
             }
+        }
+
+        /// The interface frames to the climate unit may go to: the sensor bus (the one root marked), or the simulator's.
+        fn bus(&self) -> Option<String> {
+            self.want.iter().find(|w| w.1 == Role::Bus).map(|w| w.0.clone()).or_else(|| self.sim.then(|| sim::BUS.to_string()))
+        }
+
+        fn climate_status(&self) {
+            match &self.climate {
+                None => status(&self.tx, "climate", "off", ""),
+                Some((n, None)) => status(&self.tx, "climate", "absent", &format!("no {n}.profile in the DBC directory (the data partition's dbc/)")),
+                Some((_, Some(u))) => {
+                    let (state, text) = u.status(self.bus().as_deref());
+                    status(&self.tx, "climate", state, &text);
+                }
+            }
+        }
+
+        fn climate_set(&mut self, role: climate::Role, v: f64) {
+            let Some((_, Some(u))) = &self.climate else { return status(&self.tx, "climate-send", "error", "no Climate profile is loaded") };
+            let bus = self.bus();
+            let now = Instant::now();
+            // What the unit shows: the simulator's own state, or what the car's frames last said.
+            let seen = |r: climate::Role| if bus.as_deref() == Some(sim::BUS) { self.loopback.value(r) } else { self.engine.seen(r.chan(), now) };
+            match u.send(role, v, bus.as_deref(), &seen) {
+                Err(e) => status(&self.tx, "climate-send", "error", &e),
+                Ok((iface, f)) if iface == sim::BUS => {
+                    // The simulator: its unit shows the change a moment later (the loopback's values go out each second).
+                    let _ = f;
+                    let p = u.profile.clone();
+                    self.loopback.apply(&p, role, v);
+                    status(&self.tx, "climate-send", "sent", &format!("{} to {v} (simulated unit)", role.word()));
+                }
+                Ok((iface, f)) => match self.shared.talkers.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|t| t.0 == iface) {
+                    Some(t) => match t.1.send(&f) {
+                        Ok(()) => status(&self.tx, "climate-send", "sent", &format!("{} to {v} on {iface}", role.word())),
+                        Err(e) => status(&self.tx, "climate-send", "error", &format!("{iface}: {e}")),
+                    },
+                    None => status(&self.tx, "climate-send", "error", &format!("{iface} is not up")),
+                },
+            }
+        }
+    }
+
+    #[cfg(test)]
+    #[allow(clippy::items_after_test_module)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_example_profile_exists_only_in_the_simulator_and_is_reloaded_with_it() {
+            let d = std::env::temp_dir().join(format!("oneauto-can-clim-{}", std::process::id()));
+            std::fs::create_dir_all(d.join("dbc")).unwrap();
+            assert!(load_climate(&d, "example", false).is_none());
+            assert!(load_climate(&d, "example", true).is_some());
+            // A multibyte character on the 1 MiB cut keeps the file.
+            let mut t = "x".repeat(dbc::MAX_FILE - 1);
+            t.push('\u{e9}');
+            std::fs::write(d.join("dbc/big.dbc"), &t).unwrap();
+            let files = dbc_files(&d);
+            assert!(files.iter().any(|f| f.0 == "big.dbc" && f.1.len() >= dbc::MAX_FILE - 1), "kept, lossy");
+            let _ = std::fs::remove_dir_all(&d);
         }
     }
 
@@ -531,12 +648,13 @@ mod linux {
             }
         });
         let dir = path.parent().unwrap_or(Path::new("/")).to_path_buf();
-        let mut run = Run { box_cmd: None, box_port: None, box_log: None, sim_bus: None, capture: None, dir, engine: Engine::new(), shared: Arc::new(Shared::default()), tx: tx.clone(), want: Vec::new(), sim: false };
+        let mut run = Run { box_cmd: None, box_port: None, box_log: None, sim_bus: None, capture: None, dir, engine: Engine::new(), shared: Arc::new(Shared::default()), tx: tx.clone(), want: Vec::new(), sim: false, climate: None, loopback: Default::default() };
         log(&format!("ready at {}", path.display()));
         let mut out: Option<UnixStream> = None;
         // Each part's last state, sent first to each new connection.
         let mut last: Vec<Line> = Vec::new();
         let mut kernel_at = Instant::now();
+        let mut climate_at = Instant::now();
         loop {
             let ev = match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(e) => Some(e),
@@ -607,6 +725,10 @@ mod linux {
                 }
             }
             lines.extend(run.engine.tick(now));
+            if run.sim && run.climate.as_ref().is_some_and(|c| c.1.is_some()) && now.saturating_duration_since(climate_at) >= Duration::from_secs(1) {
+                climate_at = now;
+                lines.extend(run.loopback.values().map(|(chan, v)| Line::Value { src: oneauto_can::proto::Src::Can, chan, v }));
+            }
             // vehnet 4: the announce requests the sensor bus allows, on its own socket (a Talker) or to the simulator.
             for (iface, f) in run.engine.outbox() {
                 if iface == sim::BUS {

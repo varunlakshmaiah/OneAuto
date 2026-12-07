@@ -66,9 +66,23 @@ const LINE_POINTS: usize = 4000;
 const DRAG_REDRAW: u32 = 4;
 /// The layers' targets are read again this often (they move; the picture under them does not).
 const TARGETS_EVERY: Duration = Duration::from_secs(1);
-/// The layer keys' order: aircraft, vessels, mesh nodes, the track.
-const LAYER_KEYS: [ButtonId; 4] = [ButtonId::MapAircraft, ButtonId::MapVessels, ButtonId::MapMesh, ButtonId::MapTrack];
-const KINDS: [Kind; 3] = [Kind::Aircraft, Kind::Vessel, Kind::Node];
+/// The layer keys' order: aircraft, vessels, mesh nodes, APRS stations, radiosondes, the track.
+const LAYER_KEYS: [ButtonId; 6] = [ButtonId::MapAircraft, ButtonId::MapVessels, ButtonId::MapMesh, ButtonId::MapAprs, ButtonId::MapSondes, ButtonId::MapTrack];
+const KINDS: [Kind; 5] = [Kind::Aircraft, Kind::Vessel, Kind::Node, Kind::Station, Kind::Sonde];
+/// A radiosonde's trail: its last positions, at most this many (one a second while it is heard).
+const TRAIL: usize = 90;
+/// A sonde's id and its trail (latitude, longitude, unused), newest last.
+type Trail = (String, Vec<(f64, f64, i64)>);
+/// The layer a kind is under (the index in `hidden`).
+fn layer_of(k: Kind) -> usize {
+    match k {
+        Kind::Aircraft => 0,
+        Kind::Vessel => 1,
+        Kind::Node => 2,
+        Kind::Station => 3,
+        Kind::Sonde => 4,
+    }
+}
 
 /// The receiver's position now, from the channel store.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -187,6 +201,8 @@ pub struct Map {
     pub heading_up: bool,
     /// The app's night state: vector maps are drawn in the night style.
     pub night: bool,
+    /// `[map] label_language`: which names the vector maps' labels show.
+    pub labels: oneauto_maps::proto::LabelLang,
     /// The knob holds the map (Move pushed): the arrows pan it and a turn zooms, until a push or Back.
     pub moving: bool,
     fix: Option<Fix>,
@@ -218,13 +234,15 @@ pub struct Map {
     said: Option<(String, Instant)>,
     /// Where the last sync put each mark, for a tap.
     marks: Vec<(Sel, f32, f32)>,
-    /// The layers hidden by their keys: aircraft, vessels, mesh nodes, the track.
-    pub hidden: [bool; 4],
+    /// The layers hidden by their keys: aircraft, vessels, mesh nodes, APRS stations, radiosondes, the track.
+    pub hidden: [bool; 6],
     /// The sources of targets (f-radio's cache, f-mesh's nodes: `Ui::add_map_layer`), and the demo's simulators.
     sources: Vec<Box<dyn Layer>>,
     sims: Vec<Sim>,
     targets: Vec<Target>,
     targets_at: Option<Instant>,
+    /// Each sonde's trail (by id), newest last.
+    trails: Vec<Trail>,
     /// Offline navigation (ui::navigate): the route, the destination and the next manoeuvre to draw; a route to fit
     /// on the page when its view exists.
     nav: Overlay,
@@ -439,6 +457,21 @@ impl Map {
         let mut all: Vec<Target> = self.sims.iter_mut().flat_map(|s| s.targets(now)).collect();
         all.extend(self.sources.iter_mut().flat_map(|s| s.targets(now)));
         all.retain(|t| !t.gone(now));
+        // A sonde's trail grows when it moved; one that is gone loses it.
+        self.trails.retain(|t| all.iter().any(|a| a.id == t.0));
+        for t in all.iter().filter(|t| t.kind == Kind::Sonde && !t.stale(now)) {
+            let i = self.trails.iter().position(|x| x.0 == t.id).unwrap_or_else(|| {
+                self.trails.push((t.id.clone(), Vec::new()));
+                self.trails.len() - 1
+            });
+            let trail = &mut self.trails[i].1;
+            if trail.last().is_none_or(|l| (l.0, l.1) != (t.lat, t.lon)) {
+                trail.push((t.lat, t.lon, 0));
+                if trail.len() > TRAIL {
+                    trail.remove(0);
+                }
+            }
+        }
         (self.targets, self.targets_at, self.dirty) = (all, Some(now), true);
     }
 
@@ -636,6 +669,10 @@ impl Map {
             t.set_style(style);
             self.dirty = true;
         }
+        if let Some(t) = self.tiles.as_mut().filter(|t| t.labels() != self.labels) {
+            t.set_labels(self.labels);
+            self.dirty = true;
+        }
         let fresh = self.tiles.as_mut().is_some_and(Tiles::poll);
         if self.said.as_ref().is_some_and(|s| s.1.elapsed() >= SAID_FOR) {
             (self.said, self.dirty) = (None, true);
@@ -745,18 +782,16 @@ impl Map {
         }
         let now = Instant::now();
         for t in &self.targets {
-            let k = match t.kind {
-                Kind::Aircraft => 0,
-                Kind::Vessel => 1,
-                Kind::Node => 2,
-            };
+            let k = layer_of(t.kind);
+            // The marks' kinds: 2 an aircraft, 3 a vessel, 4 a mesh node, 7 an APRS station, 8 a radiosonde.
+            let mk = if k < 3 { k as i32 + 2 } else { k as i32 + 4 };
             let (x, y) = view.to_screen(t.lat, t.lon);
             if self.hidden[k] || !(-50.0..f64::from(view.w) + 50.0).contains(&x) || !(-50.0..f64::from(view.h) + 50.0).contains(&y) {
                 continue;
             }
             let picked = sel.as_ref() == Some(&Sel::Target(t.id.clone()));
-            let glyph = glyph(k as i32 + 2, t.heading.map(|h| h - view.rot));
-            marks.push(MapMark { x: x as f32, y: y as f32, kind: k as i32 + 2, label: t.label().into(), glyph: glyph.into(), faded: t.stale(now), selected: picked });
+            let glyph = glyph(mk, t.heading.map(|h| h - view.rot));
+            marks.push(MapMark { x: x as f32, y: y as f32, kind: mk, label: t.label().into(), glyph: glyph.into(), faded: t.stale(now), selected: picked });
             at.push((Sel::Target(t.id.clone()), x as f32, y as f32));
         }
         // Navigation: the destination's flag, and the next manoeuvre's point ringed.
@@ -768,7 +803,8 @@ impl Map {
         d.set_route(line(view, &self.nav.route.iter().map(|p| (p.0, p.1, 0)).collect::<Vec<_>>()).into());
         self.marks = at;
         d.set_marks(ModelRc::new(VecModel::from(marks)));
-        d.set_track(self.track.as_ref().filter(|_| !self.hidden[3] && !guiding).map_or(String::new(), |t| line(view, &t.points)).into());
+        d.set_trails(if self.hidden[4] { String::new() } else { self.trails.iter().map(|t| line(view, &t.1)).collect::<Vec<_>>().join(" ") }.into());
+        d.set_track(self.track.as_ref().filter(|_| !self.hidden[5] && !guiding).map_or(String::new(), |t| line(view, &t.points)).into());
         d.set_layers(ModelRc::new(VecModel::from(self.hidden.iter().map(|h| !h).collect::<Vec<bool>>())));
         let (title, text, place) = match &sel {
             Some(Sel::Place(i)) => match self.places().get(*i) {
@@ -809,6 +845,8 @@ fn target_text(t: &Target, fix: Option<Fix>, now: Instant) -> String {
         Kind::Aircraft => "Aircraft",
         Kind::Vessel => "Vessel",
         Kind::Node => "Mesh node",
+        Kind::Station => "APRS station",
+        Kind::Sonde => "Radiosonde",
     };
     let mut first = format!("{kind} {}", t.id);
     if let Some(a) = t.alt_m {
@@ -859,6 +897,9 @@ fn glyph(kind: i32, dir: Option<f64>) -> String {
         // The destination's flag; the next manoeuvre's point (a round dot, ringed by the page).
         5 => &[(5.0, 2.0), (23.0, 8.0), (8.0, 14.0), (8.0, 26.0), (5.0, 26.0)],
         6 => &[(14.0, 6.0), (19.0, 8.0), (22.0, 14.0), (19.0, 20.0), (14.0, 22.0), (9.0, 20.0), (6.0, 14.0), (9.0, 8.0)],
+        // An APRS station: a mast with its signal; a radiosonde: a balloon over its payload.
+        7 => &[(14.0, 2.0), (22.0, 24.0), (17.0, 24.0), (14.0, 14.0), (11.0, 24.0), (6.0, 24.0)],
+        8 => &[(14.0, 1.5), (19.0, 3.5), (22.0, 8.5), (21.0, 14.0), (16.0, 18.5), (16.0, 21.0), (17.5, 21.0), (17.5, 26.0), (10.5, 26.0), (10.5, 21.0), (12.0, 21.0), (12.0, 18.5), (7.0, 14.0), (6.0, 8.5), (9.0, 3.5)],
         _ => &[(14.0, 3.0), (25.0, 14.0), (14.0, 25.0), (3.0, 14.0)],
     };
     let (s, c) = dir.unwrap_or(0.0).to_radians().sin_cos();
@@ -1033,12 +1074,12 @@ mod tests {
         m.demo(true);
         let now = Instant::now();
         m.read_targets(now);
-        assert_eq!(m.targets().len(), 7, "three aircraft, two vessels, two nodes");
-        assert_eq!(m.targets().iter().filter(|t| t.stale(now)).count(), 3, "the last of each kind long unheard");
+        assert_eq!(m.targets().len(), 12, "three aircraft, two vessels, two nodes, three APRS stations, two sondes");
+        assert_eq!(m.targets().iter().filter(|t| t.stale(now)).count(), 5, "the last of each kind long unheard");
         let shared: layers::Shared = std::sync::Arc::new(std::sync::Mutex::new(vec![Target { id: "!0001".into(), kind: Kind::Node, lat: 13.001, lon: 80.0, heading: None, speed_kph: None, alt_m: None, name: "Gate".into(), seen: now }]));
         m.add_layer(Box::new(shared));
         m.read_targets(now);
-        assert_eq!(m.targets().len(), 8);
+        assert_eq!(m.targets().len(), 13);
         m.button(ButtonId::MapMesh);
         assert!(m.hidden[2]);
         let t = m.targets().iter().find(|t| t.id == "!0001").cloned().unwrap();

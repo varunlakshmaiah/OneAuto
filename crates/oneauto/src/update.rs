@@ -294,9 +294,14 @@ fn keys() -> Vec<[u8; 32]> {
     crate::data::read_text(Path::new(KEYS), 4096).unwrap_or_default().lines().filter_map(|l| hex32(l.trim())).collect()
 }
 
-/// The drives' top directories: each mount under /run/media (root's, read-only).
+/// The drives' top directories: each mount under /run/media (root's, read-only), but not the dashcam's drive: oneauto can
+/// write to that one, so a signed update file on it could be swapped between the check and the apply.
 fn drives() -> Vec<PathBuf> {
-    std::fs::read_dir(MEDIA).map(|d| d.flatten().map(|e| e.path()).take(16).collect()).unwrap_or_default()
+    drives_in(Path::new(MEDIA))
+}
+
+fn drives_in(media: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(media).map(|d| d.flatten().filter(|e| e.file_name() != crate::media::sources::DASHCAM).map(|e| e.path()).take(16).collect()).unwrap_or_default()
 }
 
 /// One check: the drives first (no download), then the index at `url`. The newest acceptable wins.
@@ -374,6 +379,20 @@ mod tests {
         let release = Release { version: Version::parse(v).unwrap(), build: "b".into(), kind: Kind::Car, from: Version::parse("0.1.0").unwrap() };
         let source = if drive { Source::Drive("/run/media/usb/x.oaupd".into()) } else { Source::Online(download::Want { url: String::new(), size: 1, sha256: [0; 32] }) };
         Offer { release, source, notes: Vec::new(), size: 1 }
+    }
+
+    /// M4 (cameras review): the update scan lists the drives root mounted read-only, never the dashcam's writable one.
+    #[test]
+    fn the_update_scan_skips_the_dashcam_drive() {
+        let m = std::env::temp_dir().join(format!("oneauto-update-drives-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&m);
+        for d in ["internal", "usb-1234-abcd", "dashcam"] {
+            std::fs::create_dir_all(m.join(d)).unwrap();
+        }
+        let mut names: Vec<String> = drives_in(&m).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names, ["internal", "usb-1234-abcd"]);
+        let _ = std::fs::remove_dir_all(m);
     }
 
     #[test]

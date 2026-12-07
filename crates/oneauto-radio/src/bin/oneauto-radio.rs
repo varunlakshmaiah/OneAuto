@@ -73,6 +73,9 @@ mod linux {
     pub fn main() -> ExitCode {
         let args: Vec<String> = std::env::args().skip(1).collect();
         let sim = args.iter().any(|a| a == "--sim");
+        if !oneauto_radio::drm::protect_process() {
+            log("could not make the process undumpable");
+        }
         let path = PathBuf::from(args.iter().find(|a| !a.starts_with("--")).cloned().unwrap_or_else(|| SOCKET.into()));
         if let Err(e) = oneauto_data::sandbox::install_sockets(&[libc::AF_UNIX as u32, libc::AF_NETLINK as u32]) {
             log(&format!("no system-call filter: {e}"));

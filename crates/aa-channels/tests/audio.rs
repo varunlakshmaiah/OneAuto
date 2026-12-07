@@ -155,10 +155,10 @@ fn mic_open_replies_then_starts() {
     assert_eq!(wire(&r), [response.clone(), (9, Some(0x8001), vec![0x08, 0x01, 0x10, 0x00])]);
     assert_eq!(without_info(e), [Event::MicOpen]);
     let (r, e) = mic.on_message(&open(true));
-    assert_eq!(wire(&r), [response.clone()]);
+    assert_eq!(wire(&r), std::slice::from_ref(&response));
     assert!(without_info(e).is_empty());
     let (r, e) = mic.on_message(&open(false));
-    assert_eq!(wire(&r), [response.clone()]);
+    assert_eq!(wire(&r), std::slice::from_ref(&response));
     assert_eq!(without_info(e), [Event::MicClose]);
     mic.on_message(&open(true));
     let (r, e) = mic.on_message(&m(CH_MIC, MSG_AV_STOP_INDICATION, &AvStopIndication {}));
@@ -172,7 +172,7 @@ fn mic_open_replies_then_starts() {
 #[test]
 fn mic_message_layout() {
     let msg = mic_message(0x0102030405060708, &[9, 9]);
-    assert_eq!(wire(&[msg.clone()]), [(9, Some(0), vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 9])]);
+    assert_eq!(wire(std::slice::from_ref(&msg)), [(9, Some(0), vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 9])]);
     assert_eq!(frame_flags(&msg), 0x0b, "R27: FIRST|LAST|ENCRYPTED, not CONTROL");
 }
 

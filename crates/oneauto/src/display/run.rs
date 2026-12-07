@@ -87,12 +87,16 @@ pub enum Action {
     FocusNative,
     /// A change from the settings page, for the hub.
     Setting(SettingChange),
+    /// The Dashcam page's button, for the recorder.
+    Dashcam(crate::dashcam::DashCmd),
     /// R125: the wireless handle's pairing window, and the answer to the code shown.
     PairWindow,
     ClosePairWindow,
     ConfirmPairing(Confirmation, bool),
     /// R163: a command for the player, to the media thread.
     Media(Cmd),
+    /// Storage and hardware: a boot option, or USB drive mode's start and end (crate::hardware).
+    Hw(crate::hardware::HwCmd),
     /// Browse's folder (source id, path from its root), read off this thread.
     List(String, PathBuf),
     /// A Vehicle screen command for the OBD-II polling thread.
@@ -103,6 +107,8 @@ pub enum Action {
     Detect,
     /// vehnet: a command for the CAN process.
     Can(oneauto_can::proto::Cmd),
+    /// Vehicle parts: a Bluetooth OBD scan, pair or forget.
+    Parts(crate::ui::parts::PartsCmd),
     /// f-radio: a command for the radio.
     Radio(crate::radio::RadioCmd),
     /// An Android key pressed and released on the phone (the rail's voice button), through the outbox.
@@ -119,6 +125,8 @@ pub enum Action {
     Power(crate::power::Request),
     /// N-1: a command for the network helper (Settings › Network).
     Net(oneauto_net::proto::Cmd),
+    /// Start (or Cancel) on the Calibrate microphone page.
+    MicCal,
     /// N-2: the Software update page's action, for the update worker.
     Update(oneauto_update::ui::Button),
     /// f-install: the camera by hand (the Camera tile, the Devices preview) on or off.
@@ -412,7 +420,14 @@ impl Controller {
             UiAction::OpenAudioPage => vec![Action::AudioPage],
             UiAction::OpenAbout => self.open(Screen::About),
             UiAction::OpenMaps => self.open(Screen::Maps),
+            UiAction::OpenDashcam => self.open(Screen::Dashcam),
+            UiAction::Dashcam(c) => vec![Action::Dashcam(c)],
+            UiAction::OpenMicCal => self.open(Screen::MicCal),
+            UiAction::MicCalStart => vec![Action::MicCal],
             UiAction::OpenNavSearch => self.open(Screen::NavSearch),
+            UiAction::OpenNavStops => self.open(Screen::NavStops),
+            UiAction::OpenClimate => self.open(Screen::Climate),
+            UiAction::Parts(c) => vec![Action::Parts(c)],
             UiAction::OpenNetwork => self.open(Screen::Network),
             UiAction::Net(c) => vec![Action::Net(c)],
             UiAction::OpenUpdate => self.open(Screen::SoftwareUpdate),
@@ -474,12 +489,16 @@ impl Controller {
                 }
                 actions
             }
+            // USB drive mode takes the media partition: the player stops first (root's umount refuses what is still open).
+            UiAction::Hw(c @ crate::hardware::HwCmd::StorageStart) => vec![Action::Media(Cmd::Stop), Action::Hw(c)],
+            UiAction::Hw(c) => vec![Action::Hw(c)],
             UiAction::Vehicle(c) => vec![Action::Vehicle(c)],
             UiAction::Drive(c) => vec![Action::Drive(c)],
             UiAction::Detect => vec![Action::Detect],
             UiAction::Can(c) => vec![Action::Can(c)],
             UiAction::OpenRadio => self.open(Screen::Radio),
             UiAction::OpenEmergency => self.open(Screen::Emergency),
+            UiAction::OpenHobby => self.open(Screen::Hobby),
             UiAction::OpenRadioTools(hz) => {
                 let mut actions = self.open(Screen::RadioTools);
                 actions.push(Action::Radio(crate::radio::RadioCmd::View(Some(hz))));
@@ -749,6 +768,8 @@ pub struct UiLink {
     pub update: crate::update::UpdateLink,
     /// Offline navigation's spoken directions (None: silent, tests).
     pub speech: Option<Arc<crate::speech::Voice>>,
+    /// The Calibrate microphone page's capture (None: no microphone thread, tests).
+    pub mic: Option<crate::audio::mic::Mic>,
 }
 
 /// The media thread's end of the UI (R163): the player's commands go to `cmds` (none until the media
@@ -766,7 +787,8 @@ pub struct MediaLink {
 struct LocalPlay {
     feed: Feed,
     pacer: ClockPacer<MediaFrame>,
-    cue: Option<String>,
+    /// The cue on screen, its style and its fade's opacity in sixteenths.
+    cue: Option<(String, crate::media::ass::CueStyle, u8)>,
     heavy: bool,
 }
 
@@ -807,7 +829,11 @@ fn run_with<D: VideoDecoder>(
             r => r,
         };
         let session = match opened {
-            Ok(display) => t.show(display),
+            Ok(display) => {
+                let session = t.show(display);
+                t.second = None; // its card file goes with the display's
+                session
+            }
             Err(e) => {
                 let retry = retry(started.elapsed());
                 // A display still coming up at boot is not an error yet; after that, one error a minute.
@@ -869,6 +895,8 @@ struct Thread<D> {
     diag_seen: Option<u64>,
     /// N-2: the update model's version the UI shows, the page shown last pass, and when Home's update line first came.
     update_seen: Option<u64>,
+    /// The Calibrate microphone page's capture.
+    miccal: crate::ui::miccal::Cal,
     update_shown: bool,
     update_notice_since: Option<Instant>,
     /// Decoder restarts so far, for the one log line each gets (I2).
@@ -896,6 +924,19 @@ struct Thread<D> {
     /// drive: the Drive model's last refresh, and its settings as the hub last had them.
     drive_shown: Option<Instant>,
     devices_shown: Option<Instant>,
+    /// Vehicle parts: when the Climate page's model was last gathered.
+    climate_shown: Option<Instant>,
+    /// The second screen: its thread, when it was last looked at (a connector found, settings, data), and the hardware page's last state.
+    second: Option<super::second::Handle>,
+    second_at: Option<Instant>,
+    second_try: Option<Instant>,
+    /// The wait before the next try to start the second screen (5 s, doubled after each failure up to 5 min), when its
+    /// connector was last looked at while it runs, and a mirror picture still to copy (the throttle skipped its pass).
+    second_gap: Duration,
+    second_check: Option<Instant>,
+    mirror_dirty: bool,
+    primary: String,
+    hw: Option<crate::hardware::Hw>,
     drive_cfg: crate::settings::DriveSettings,
     /// When the first frame was on screen, and whether the shell (tier 2) has been loaded since.
     first_flip: Option<Instant>,
@@ -909,6 +950,11 @@ struct Thread<D> {
     /// them at the last pass.
     cam: crate::camera::CameraRun,
     camera_cfg: oneauto_camera::Settings,
+    /// The dashcam (tier 3): made at the first pass that wants it, and its settings as the hub had them.
+    dash: crate::dashcam::DashRun,
+    dash_cfg: oneauto_dashcam::Settings,
+    dash_shared_at: Option<Instant>,
+    dash_view_at: Option<Instant>,
     /// f-install: the battery cut-off is set (the Drive model then runs for the OBD-II battery reading), and that
     /// reading as last seen (fresh and real, never the simulator's), for the power thread.
     batt_cut: bool,
@@ -918,6 +964,12 @@ struct Thread<D> {
     /// last worked out, with when.
     trial: Option<oneauto_screen::ModeTrial>,
     reverting: bool,
+    /// A display setting on trial after a restart (the update helper's file, looked at every 2 s for 3 minutes after the
+    /// start): when its Keep prompt began, when it was last looked at, when the thread began, and whether it is answered.
+    opt_keep: Option<Instant>,
+    opt_poll: Option<Instant>,
+    born: Instant,
+    opt_done: bool,
     screen_cfg: oneauto_screen::Settings,
     tz: String,
     night_seen: Option<(bool, Instant)>,
@@ -939,7 +991,83 @@ struct Thread<D> {
 impl<D: VideoDecoder> Thread<D> {
     fn new(rx: VideoRx, first_commit: FirstCommit, cursor: CursorPos, link: UiLink) -> Self {
         let (ctl, pacer, decoder_retry) = (Controller::new(), Pacer::new(REFRESH), Instant::now());
-        Self { rx, ctl, pacer, decoder: None, decoder_retry, first_commit, cursor, link, settings_seen: None, mode: String::new(), reopen: false, diag_seen: None, update_seen: None, update_shown: false, update_notice_since: None, restarts: 0, off: None, off_read: None, net_scan: None, net_pause: None, media_seen: None, bt_vol: None, bt_hub_ver: None, bt_target: None, folders: std::sync::mpsc::channel(), power_seen: None, vehicle_shown: None, drive_shown: None, devices_shown: None, drive_cfg: Default::default(), first_flip: None, shell: false, local: None, layout: LayoutMode::default(), nav: Default::default(), delay: DecodeDelay::default(), cam: Default::default(), camera_cfg: Default::default(), batt_cut: false, battery: None, trial: None, reverting: false, screen_cfg: Default::default(), tz: String::new(), night_seen: None, fix: None, fix_read: false, fix_at: None, support_rx: None, radio_owned: false, batt_trusted: None, fast: false }
+        Self { rx, ctl, pacer, decoder: None, decoder_retry, first_commit, cursor, link, settings_seen: None, mode: String::new(), reopen: false, diag_seen: None, update_seen: None, miccal: Default::default(), update_shown: false, update_notice_since: None, restarts: 0, off: None, off_read: None, net_scan: None, net_pause: None, media_seen: None, bt_vol: None, bt_hub_ver: None, bt_target: None, folders: std::sync::mpsc::channel(), power_seen: None, vehicle_shown: None, drive_shown: None, devices_shown: None, climate_shown: None, drive_cfg: Default::default(), first_flip: None, shell: false, local: None, layout: LayoutMode::default(), nav: Default::default(), delay: DecodeDelay::default(), cam: Default::default(), camera_cfg: Default::default(), dash: Default::default(), dash_cfg: Default::default(), dash_shared_at: None, dash_view_at: None, batt_cut: false, battery: None, trial: None, reverting: false, screen_cfg: Default::default(), tz: String::new(), night_seen: None, fix: None, fix_read: false, fix_at: None, support_rx: None, radio_owned: false, batt_trusted: None, fast: false, second: None, second_at: None, second_try: None, second_gap: Duration::from_secs(5), second_check: None, mirror_dirty: false, primary: String::new(), hw: None, opt_keep: None, opt_poll: None, born: Instant::now(), opt_done: false }
+    }
+
+    /// Storage and hardware: a boot option (the file, then the root update helper's `bootopts`), or USB drive mode's start
+    /// and end (root's oneauto-storage-mode, through oneauto-power).
+    fn hardware(&mut self, c: crate::hardware::HwCmd) {
+        use crate::hardware::HwCmd;
+        use crate::power::{REQUEST_PATH, Request, request};
+        let asked = |r| request(std::path::Path::new(REQUEST_PATH), r).map_err(|e| format!("oneauto-power isn't taking requests: {e}"));
+        let done = match &c {
+            HwCmd::StorageStart => asked(Request::StorageMode),
+            HwCmd::StorageEnd => asked(Request::StorageModeEnd),
+            _ => crate::hardware::run_option(std::path::Path::new("/"), &c),
+        };
+        match done {
+            Ok(()) => log::info!("hardware: {c:?} asked"),
+            Err(e) => log::warn!("hardware: {c:?}: {e}"),
+        }
+    }
+
+    /// The second screen, looked at about every 100 ms: its thread started when the mode is not Off and a second display is
+    /// found (sysfs, every few seconds, never before the first frame), stopped when either goes; its settings, look and data
+    /// handed to it, and, for the mirror, the main screen's frame just drawn.
+    fn second_pass(&mut self, display: &Display, ui: &mut Option<Ui>, drawn: bool) {
+        if self.primary.is_empty() {
+            self.primary = display.connector_name().to_string();
+        }
+        let now = Instant::now();
+        if self.second_at.is_some_and(|t| now.duration_since(t) < super::second::TICK) {
+            self.mirror_dirty |= drawn; // the next pass copies it: the last change of the UI is never left out
+            return;
+        }
+        let drawn = drawn || std::mem::take(&mut self.mirror_dirty);
+        self.second_at = Some(now);
+        let s = self.link.hub.get();
+        let want = s.screen.second.mode != oneauto_screen::second::SecondMode::Off;
+        if self.second.as_ref().is_some_and(|h| !h.running()) || !want {
+            self.second = None; // ended (an error, the monitor unplugged) or switched off
+        }
+        // Unplugged while it runs: its connector is looked at every 3 s, and the thread stops when it is gone.
+        if self.second.is_some() && self.second_check.is_none_or(|t| now.duration_since(t) >= Duration::from_secs(3)) {
+            self.second_check = Some(now);
+            let outputs = oneauto_screen::second::outputs(std::path::Path::new("/sys/class/drm"));
+            if oneauto_screen::second::second_of(&outputs, &self.primary).is_none() {
+                log::info!("second screen: the monitor is gone");
+                self.second = None;
+            }
+        }
+        if want && self.second.is_none() && self.first_flip.is_some() && self.second_try.is_none_or(|t| now.duration_since(t) >= self.second_gap) {
+            self.second_try = Some(now);
+            let outputs = oneauto_screen::second::outputs(std::path::Path::new("/sys/class/drm"));
+            if oneauto_screen::second::second_of(&outputs, &self.primary).is_some() {
+                match display.second_ctx().and_then(|ctx| super::second::Handle::spawn(ctx, Default::default())) {
+                    Ok(h) => (self.second, self.second_gap) = (Some(h), Duration::from_secs(5)),
+                    Err(e) => {
+                        self.second_gap = (self.second_gap * 2).min(Duration::from_secs(300));
+                        log::warn!("second screen: {e} (next try in {:?})", self.second_gap);
+                    }
+                }
+            }
+        }
+        let Some(h) = &self.second else { return };
+        let mirror = s.screen.second.mode == oneauto_screen::second::SecondMode::Mirror;
+        let data = ui.as_ref().map(Ui::second_data);
+        let frame = (mirror && drawn).then(|| (display.ui_frame().to_vec(), display.size()));
+        h.update(|sh| {
+            sh.settings = s.screen.second.clone();
+            sh.night = s.night;
+            sh.core = s.core.clone();
+            sh.scheme = s.scheme.clone();
+            if let Some(d) = data {
+                sh.data = d;
+            }
+            if frame.is_some() {
+                sh.frame = frame;
+            }
+        });
     }
 
     /// b2-split: the layout the video is placed by: the setting's, or Full for now.
@@ -1015,6 +1143,13 @@ impl<D: VideoDecoder> Thread<D> {
     /// f-install: the trial ends: kept, or the old mode back (the display reopens at the next pass, on any screen but
     /// Settings).
     fn end_trial(&mut self, keep: bool) {
+        if self.opt_keep.take().is_some() {
+            self.opt_done = true;
+            let line = if keep { "keep" } else { "revert" };
+            let r = crate::hardware::ask_helper(&std::path::Path::new("/").join(crate::hardware::HELPER_FIFO), line);
+            log::info!("hardware: display setting on trial: {line}: {r:?}");
+            return;
+        }
         let Some(t) = self.trial.take() else { return };
         if !keep {
             log::info!("display: mode {} not kept; {} again", self.mode, t.previous);
@@ -1059,14 +1194,14 @@ impl<D: VideoDecoder> Thread<D> {
         let mut pending = None;
         let mut cursor = None; // a new display shows none
         let (whole, mut published) = (Rect { x: 0, y: 0, w, h }, None); // the region the router has
-        loop {
+        let ended = 'main: loop {
             crate::health::DISPLAY.beat(); // once a refresh
             if !self.drain(Some(&mut display), &mut ui) {
-                return false;
+                break 'main false;
             }
             if self.reopen_now() {
                 log::info!("display: display mode {} asked for; reopening", self.link.hub.get().display_mode);
-                return true;
+                break 'main true;
             }
             while let Some(frame) = self.decoder.as_mut().and_then(D::try_frame) {
                 self.delay.out(frame.pts_us, Instant::now());
@@ -1088,6 +1223,7 @@ impl<D: VideoDecoder> Thread<D> {
                 };
                 let (stale, blank) = (self.ctl.ui_stale(), self.ctl.ui_blank());
                 let drawn = draw(&mut ui, display.ui_buffer(), stale, blank);
+                self.second_pass(&display, &mut ui, drawn);
                 if drawn && !stale {
                     self.ctl.ui_changed();
                 }
@@ -1120,7 +1256,7 @@ impl<D: VideoDecoder> Thread<D> {
                         self.ctl.commit_failed(); // that back buffer is drawn again, so the swap order is broken
                     }
                     if self.ctl.display_error() {
-                        return true;
+                        break 'main true;
                     }
                     std::thread::sleep(REFRESH); // no page flip to wait for
                     continue;
@@ -1133,11 +1269,14 @@ impl<D: VideoDecoder> Thread<D> {
                 Err(e) => {
                     log::warn!("display: {e}");
                     if self.ctl.display_error() {
-                        return true;
+                        break 'main true;
                     }
                 }
             }
-        }
+        };
+        // The second screen's thread holds a dup of the card's file: it ends (joined) before this display is torn down.
+        self.second = None;
+        ended
     }
 
     /// A commit's page flip came at `at`; `drawn` says it showed a freshly drawn UI buffer.
@@ -1291,6 +1430,7 @@ impl<D: VideoDecoder> Thread<D> {
             }
         }
         u.set_net(&self.link.net.view());
+        self.dashcam_ui(u);
         if self.ctl.screen() == Screen::Network && self.net_scan.is_none_or(|t| t.elapsed() >= Duration::from_secs(15)) {
             self.net_scan = Some(Instant::now());
             self.link.net.send(oneauto_net::proto::Cmd::Scan);
@@ -1308,11 +1448,33 @@ impl<D: VideoDecoder> Thread<D> {
             info.mesh = u.mesh_detected();
             info.sun = self.sun_today();
             info.hdmi = self.link.diag.power.hdmi();
+            crate::hardware::settle(std::path::Path::new("/")); // a refused or undone choice leaves the file
+            let mut hw = crate::hardware::read(std::path::Path::new("/"), self.hw.as_ref());
+            hw.primary.clone_from(&self.primary);
+            hw.second_running = self.second.as_ref().is_some_and(|h| h.running());
+            self.hw = Some(hw.clone());
+            info.hw = hw;
             // f-radio: the radio's health readout and simulator, on the RTL-SDR's panel.
             let radio = self.link.vehicle.radio();
             (info.radio_sim, info.radio_noise) = (radio.settings().sim, radio.view().noise);
             info.radio_link = radio.view().link;
+            info.parts = parts_info(&self.link.vehicle);
             u.set_devices(info);
+        }
+        // Vehicle parts: a Bluetooth adapter just paired is remembered; the Climate page's light gathering; the ring's inputs.
+        if let Some((addr, name)) = self.link.vehicle.bt().take_paired() {
+            self.link.hub.apply(crate::settings::SettingChange::Parts(crate::parts::PartsChange::RememberObd(addr, name)));
+        }
+        if u.climate_wanted() && self.climate_shown.is_none_or(|t| t.elapsed() >= Duration::from_millis(500)) {
+            self.climate_shown = Some(Instant::now());
+            let mut info = crate::ui::devices::Info::default();
+            if self.link.vehicle.drive_started() {
+                let d = self.link.vehicle.drive().lock().unwrap_or_else(PoisonError::into_inner);
+                let now = Instant::now();
+                info.values = oneauto_sensors::chan::CHANS.iter().filter(|c| matches!(c.0, oneauto_sensors::chan::Chan::ClimTemp | oneauto_sensors::chan::Chan::ClimFan | oneauto_sensors::chan::Chan::ClimMode | oneauto_sensors::chan::Chan::ClimAc | oneauto_sensors::chan::Chan::ClimRecirc | oneauto_sensors::chan::Chan::ClimDefrost)).filter_map(|c| d.store.state(c.0, now).fresh().map(|x| (c.0, x))).collect();
+            }
+            info.can = self.link.vehicle.can().snapshot();
+            u.set_climate(&info);
         }
         if u.cards_wanted() {
             u.set_cards(crate::audio::out::cards()); // pre2: Settings › Sound › Output and microphone, while it is open
@@ -1332,6 +1494,15 @@ impl<D: VideoDecoder> Thread<D> {
             let mut diag = self.link.diag.latest.lock().unwrap_or_else(PoisonError::into_inner).clone();
             diag.sensors = crate::vehicle::drive::sensor_lines(self.link.vehicle.drive_started().then(|| self.link.vehicle.drive()));
             u.set_diag(&diag);
+        }
+        // The Calibrate microphone page: the capture's periods in, its model out, the result saved; leaving the page cancels.
+        if self.ctl.screen() == Screen::MicCal {
+            if let Some(text) = self.miccal.poll(Instant::now(), crate::audio::mic::missing()) {
+                self.link.hub.apply(SettingChange::CallMicEq(text));
+            }
+            u.set_miccal(&self.miccal.page(&self.link.hub.get().call_mic_eq));
+        } else if self.miccal.recording() {
+            self.miccal.cancel();
         }
         // N-2: the Software update page's model, while it is shown (the worker reads root's status file twice a second);
         // Home's line for an update's outcome or one found, for two minutes after it is first seen.
@@ -1429,6 +1600,9 @@ impl<D: VideoDecoder> Thread<D> {
                 alerts.2 = Some(crate::vehicle::drive::Shown { alert: crate::vehicle::drive::Alert::Message, tier: 1, critical: false, title: title.clone(), text: text.clone(), note: "Messages".into() });
             }
             u.set_drive(&d, &alerts, now);
+            // Vehicle parts: the ring's inputs (it shows only if its setting is on).
+            let (night, call, speeding) = u.ring_state();
+            crate::parts::runtime().ring.set(oneauto_ctl::ring::Inputs { ignition: vehicle.ignition().load(std::sync::atomic::Ordering::Relaxed) != 1, night, speeding, call, alert: alerts.0.is_some() || alerts.1.is_some() });
             u.set_map_fix(crate::ui::map::Fix::read(&d.store, now));
             // devices: the lights input, for night brightness when the maintainer asked for it.
             u.lights(d.store.state(oneauto_sensors::chan::Chan::Lights, now).fresh().map(|v| (v > 0.5) == self.drive_cfg.inputs_high));
@@ -1482,7 +1656,7 @@ impl<D: VideoDecoder> Thread<D> {
         }
         // f-install: what holds the power past the grace period (a call, the OBD-II log), and the battery.
         let recording = self.link.vehicle.running() && self.link.vehicle.shared().read(|t| matches!(t.logging, oneauto_obd::telemetry::Logging::On(_)));
-        self.link.diag.power.set_busy(call, recording, self.battery);
+        self.link.diag.power.set_busy(call, recording || self.dash.closing(), self.battery); // the dashcam finishing its file holds the power too
         // f-radio: the radio's state for its page, the media tiles and the bar; a call is a gap for it (§5).
         let radio = self.link.vehicle.radio();
         // One owner of the music (media::arbiter): another source took it from the radio: the radio stops, its
@@ -1513,9 +1687,25 @@ impl<D: VideoDecoder> Thread<D> {
         // f-install: the display's setup: the calibration page's touches raw; a mode on trial (and its end); night by the
         // clock twice a minute, switched on its edges only (as the lights input does), so the maintainer's own switch holds.
         crate::input::touch::calibrating(self.ctl.screen() == Screen::TouchCal);
-        let left = self.trial.as_ref().and_then(|t| t.left(Instant::now()));
+        let mut left = self.trial.as_ref().and_then(|t| t.left(Instant::now()));
         if self.trial.is_some() && left.is_none() {
             self.end_trial(false);
+        }
+        // A display setting the unit restarted into on trial: Keep within 15 s, else the helper puts the old one back
+        // (and a screen too dark to see it can't answer: the helper's own limit does the same).
+        if !self.opt_done && self.opt_keep.is_none() && self.born.elapsed() < Duration::from_secs(180) && self.opt_poll.is_none_or(|t| t.elapsed() >= Duration::from_secs(2)) {
+            self.opt_poll = Some(Instant::now());
+            if crate::hardware::settle(std::path::Path::new("/")) {
+                self.opt_keep = Some(Instant::now());
+            }
+        }
+        if let Some(t) = self.opt_keep {
+            let gone = t.elapsed().as_secs();
+            if gone >= oneauto_update::bootopts::KEEP_SECS {
+                self.end_trial(false);
+            } else {
+                left = Some(oneauto_update::bootopts::KEEP_SECS - gone);
+            }
         }
         u.set_mode_trial(left);
         use oneauto_screen::NightBy;
@@ -1542,8 +1732,9 @@ impl<D: VideoDecoder> Thread<D> {
         // f-install: the reverse camera, at every pass (reverse to picture within 200 ms): it takes the screen first.
         let now = Instant::now();
         if self.shell && self.camera_cfg.added() {
-            self.cam.warm_up(&self.camera_cfg); // once, after the first frame: the first reverse only starts the stream
+            self.cam.warm_up(&self.camera_cfg, self.dash_wants_camera()); // once, after the first frame: the first reverse only starts the stream
         }
+        self.dashcam_pass(now);
         let why = self.cam.tick(self.link.vehicle.reverse(), self.fast, &self.camera_cfg, now);
         let mut actions = self.ctl.on_camera(why.is_some());
         if self.ctl.screen() == Screen::Camera {
@@ -1651,9 +1842,19 @@ impl<D: VideoDecoder> Thread<D> {
     fn local_frame(&mut self, display: &mut Display, ui: &mut Option<Ui>) -> Option<DecodedFrame> {
         let l = self.local.as_mut()?;
         let clock = l.feed.clock.get();
-        let cue = clock.and_then(|us| l.feed.cues.at(us / 1000)).map(str::to_string);
-        if cue != l.cue {
-            ui.iter_mut().for_each(|u| u.set_subtitle(cue.as_deref()));
+        let now = clock.and_then(|us| l.feed.cues.styled_at(us / 1000).map(|(c, st)| (c, st, (st.opacity(c, us / 1000) * 16.0).round() as u8)));
+        // Compared by reference every vblank; the text and the style are copied only when the cue changed.
+        let same = match (&now, &l.cue) {
+            (Some((c, st, q)), Some((t, s, p))) => c.text == *t && **st == *s && q == p,
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            let cue = now.map(|(c, st, q)| (c.text.clone(), st.clone(), q));
+            ui.iter_mut().for_each(|u| match &cue {
+                Some((t, st, q)) => u.set_subtitle_styled(t, st, f32::from(*q) / 16.0),
+                None => u.set_subtitle(None),
+            });
             l.cue = cue;
         }
         if l.pacer.too_heavy() && !std::mem::replace(&mut l.heavy, true) {
@@ -1671,10 +1872,92 @@ impl<D: VideoDecoder> Thread<D> {
         }
     }
 
+    /// A Dashcam page button: the dashcam's worker does it; the answer comes with a later pass (`dashcam_ui`).
+    fn dashcam_cmd(&mut self, c: &crate::dashcam::DashCmd) {
+        self.dash.apply(c.clone(), &self.dash_cfg);
+        self.dash_view_at = None; // the page reads the drive again at once
+    }
+
+    /// The Dashcam's share of each UI pass: the status bar's dot and the incident strip, the buttons' answers, and the
+    /// page's model (the drive's folder is read once a second by the worker, and only while the page shows).
+    fn dashcam_ui(&mut self, u: &mut Ui) {
+        let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let (rec, incident) = self.dash.flags(unix);
+        u.set_dashcam_flags(rec, incident);
+        for r in self.dash.replies() {
+            match r {
+                Ok(t) => u.say(&t, false),
+                Err(e) => u.say(&e, true),
+            }
+        }
+        if u.dashcam_wanted() && self.dash_view_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
+            self.dash_view_at = Some(Instant::now());
+            if let Some(v) = self.dash.view(&self.dash_cfg, unix) {
+                u.set_dashcam(v);
+            }
+        }
+    }
+
+    /// Whether the dashcam is (to be) recording from the reverse camera's own camera: then the reverse view reads the
+    /// recording's frames, and the reverse capture must not hold the device.
+    fn dash_wants_camera(&self) -> bool {
+        let sys = std::path::Path::new("/sys");
+        let (a, b) = (oneauto_camera::resolve(&self.dash_cfg.camera, sys), oneauto_camera::resolve(&self.camera_cfg.device, sys));
+        self.dash_cfg.enabled && !a.is_empty() && a == b
+    }
+
+    /// The dashcam, at every pass: wanted while it is enabled, the shell is up (after the first frame) and the power
+    /// machine has not dimmed the screen (ignition on); at the ignition's end recording is finished within a deadline,
+    /// well before the power goes (the power machine holds the power while the file is being finished). The reverse view
+    /// reads the recording's frames when it is the same camera.
+    fn dashcam_pass(&mut self, now: Instant) {
+        let want = self.dash_cfg.enabled && self.shell && self.link.diag.power.get().dim == 0;
+        if !want && !self.dash.recording() && !self.dash_cfg.enabled {
+            self.cam.shared = false;
+            return;
+        }
+        if !want && self.dash.recording() {
+            self.dash.stop(crate::dashcam::SHUTDOWN_LIMIT);
+        }
+        let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let (mut t, mut accel) = (oneauto_dashcam::recorder::Telemetry::default(), Vec::new());
+        if self.link.vehicle.drive_started() {
+            use oneauto_sensors::chan::Chan;
+            let mut d = self.link.vehicle.drive().lock().unwrap_or_else(PoisonError::into_inner);
+            let fresh = |c| d.store.state(c, now).fresh();
+            t.pos = fresh(Chan::Lat).zip(fresh(Chan::Lon));
+            t.kph = fresh(Chan::SpeedKph).or(fresh(Chan::PosSpeed));
+            accel = d.take_accel();
+        }
+        self.dash.tick(&self.dash_cfg, want, now, unix, &t, &accel);
+        if self.dash_shared_at.is_none_or(|a| now.saturating_duration_since(a) >= Duration::from_secs(1)) {
+            self.dash_shared_at = Some(now);
+            let same = self.dash_wants_camera();
+            self.cam.shared = self.dash.recording() && same;
+            // The dashcam opens this camera: a reverse capture kept warm (READY holds the device) lets go of it.
+            if want && same && self.cam.release_for_dashcam() {
+                log::info!("camera: the warm reverse capture is released: the dashcam records from the same camera");
+            }
+        }
+    }
+
+    /// Start (or, while it records, Cancel) on the Calibrate microphone page.
+    fn mic_start(&mut self) {
+        if self.miccal.recording() {
+            self.miccal.cancel();
+            return;
+        }
+        let Some(mic) = self.link.mic.clone() else { return };
+        let back = mic.clone();
+        self.miccal.start(Instant::now(), move |tx| mic.raw(Some(tx)), move || {
+            back.raw(None);
+        });
+    }
+
     /// f-install: the camera's newest frame, copied into the display's ring as a software-decoded video's is (committed
     /// with no dmabuf frame).
     fn camera_frame(&mut self, display: &mut Display) -> Option<DecodedFrame> {
-        let f = self.cam.frame()?;
+        let f = if self.cam.shared { self.dash.frame() } else { self.cam.frame() }?;
         let raw = crate::media::pipeline::RawFrame { pts_us: f.pts_us, w: f.w, h: f.h, par: (1, 1), sample: f.sample };
         if let Err(e) = display.raw_frame(&raw) {
             self.ctl.frame_failed(&e).into_iter().for_each(|line| log::warn!("{line}"));
@@ -1689,12 +1972,16 @@ impl<D: VideoDecoder> Thread<D> {
         self.settings_seen = Some(hub.version());
         self.drive_cfg = s.drive.clone();
         self.camera_cfg = s.camera.clone();
+        self.dash_cfg = s.dashcam.clone();
+        self.dash.set_mic(&s.mic);
+        self.dash.set_flip(s.camera.mirror, s.camera.flip);
         // f-install: the touch calibration into the input layer; night by the clock's settings.
         crate::input::touch::set_calibration(oneauto_screen::Cal::from_vec(&s.screen.touch_cal));
         (self.screen_cfg, self.tz) = (s.screen.clone(), s.time_zone.clone());
         self.batt_cut = s.low_battery_dv > 0;
         self.link.vehicle.drive_settings(&s.drive);
         self.link.vehicle.can_settings(&s.can, &s.drive); // vehnet
+        self.link.vehicle.parts_settings(&s.parts); // vehicle parts
         if s.vehicle_connect_at_start {
             self.link.vehicle.open(); // devices: the OBD-II adapter added: its polling starts now (after ui-up), once
         }
@@ -1757,7 +2044,7 @@ impl<D: VideoDecoder> Thread<D> {
                     if screen == Screen::Devices {
                         self.link.vehicle.start_sensors(); // devices: their states (tier 3), once
                     }
-                    if matches!(screen, Screen::Radio | Screen::RadioTools | Screen::Emergency) {
+                    if matches!(screen, Screen::Radio | Screen::RadioTools | Screen::Emergency | Screen::Hobby) {
                         self.link.vehicle.radio().start(); // f-radio: root starts the radio process, once (tier 3)
                     }
                     if screen != Screen::RadioTools && self.link.vehicle.radio().started() {
@@ -1881,6 +2168,19 @@ impl<D: VideoDecoder> Thread<D> {
                     self.link.diag.power.hdmi_detect(); // the display helper looks at the monitor again
                 }
                 Action::Can(c) => self.link.vehicle.can().cmd(c),
+                Action::Parts(c) => {
+                    use crate::ui::parts::PartsCmd as P;
+                    let (bt, remembered) = (self.link.vehicle.bt(), self.link.hub.get().parts.obd_bt);
+                    match c {
+                        P::BtScan => bt.scan(None),
+                        P::BtPair(a) => bt.pair(&a, None),
+                        P::BtForget => {
+                            bt.forget(&remembered, None);
+                            self.link.hub.apply(crate::settings::SettingChange::Parts(crate::parts::PartsChange::ForgetObd));
+                        }
+                        P::Learn(_) | P::LearnCancel => {}
+                    }
+                }
                 Action::Radio(c) => {
                     let radio = self.link.vehicle.radio();
                     // The radio takes the music (media::arbiter's newest source): local music pauses where it was,
@@ -1893,9 +2193,12 @@ impl<D: VideoDecoder> Thread<D> {
                     radio.command(c);
                 }
                 Action::Net(c) => self.link.net.send(c),
+                Action::Dashcam(c) => self.dashcam_cmd(&c),
                 Action::Update(b) => self.link.update.press(b),
+                Action::MicCal => self.mic_start(),
                 Action::Camera(on) => self.cam.manual(on),
                 Action::StayOn => self.link.diag.power.stay_on(),
+                Action::Hw(c) => self.hardware(c),
                 Action::ConfirmClock => self.link.diag.power.confirm_clock(),
                 Action::ModeTrial(keep) => self.end_trial(keep),
                 Action::SupportBundle => self.support_bundle(),
@@ -1996,6 +2299,8 @@ pub fn phone_volume_step(now: i32, target: i32) -> i32 {
     (target - now).min(PHONE_VOL_STEP)
 }
 
+// Merge-safe: the items after this module (FIX_PATH, Thread's impl, devices_info) stay where they were.
+#[allow(clippy::items_after_test_module)]
 #[cfg(test)]
 mod tests {
     /// L8 (security review 0.12.0): a phone can't blast the car: a rise of 10 points a second at most, never past 75 %;
@@ -2045,7 +2350,7 @@ mod tests {
         let touch = Route::new(outbox.clone(), size, session.clone(), router.clone());
         let path = std::env::temp_dir().join(format!("oneauto-run-{}-{}.toml", std::process::id(), HUBS.fetch_add(1, SeqCst)));
         let hub = SettingsHub::new(Settings::default(), path);
-        Links { link: Some(UiLink { router: router.clone(), input, outbox, session, native_focus: true, hub, diag: DiagSources::new(Default::default(), Default::default(), std::env::temp_dir()), wireless: Default::default(), wireless_status: Default::default(), media: Default::default(), vehicle: crate::vehicle::Vehicle::new(Default::default()), net: Default::default(), update: Default::default(), speech: None }), router, phone, touch }
+        Links { link: Some(UiLink { router: router.clone(), input, outbox, session, native_focus: true, hub, diag: DiagSources::new(Default::default(), Default::default(), std::env::temp_dir()), wireless: Default::default(), wireless_status: Default::default(), media: Default::default(), vehicle: crate::vehicle::Vehicle::new(Default::default()), net: Default::default(), update: Default::default(), speech: None, mic: None }), router, phone, touch }
     }
 
     /// Each test's hub saves to its own file.
@@ -2689,7 +2994,9 @@ mod tests {
         assert!(!draw(&mut ui, &mut buf, false, false));
         assert!(!draw(&mut None, &mut buf, false, false), "no UI, nothing new");
         let mut c = Controller::new();
-        (c.opened(), c.flipped(true, no_boot), c.flipped(true, no_boot));
+        c.opened();
+        c.flipped(true, no_boot);
+        c.flipped(true, no_boot);
         c.ui_changed();
         assert!(c.ui_stale());
     }
@@ -3149,7 +3456,7 @@ mod tests {
         t.act(vec![PhoneKey(84)], None, &mut None);
         let key = |m: aa_session::message::Message| {
             use prost::Message as _;
-            let k = aa_proto::pb::InputReport::decode(m.payload()).unwrap().key_event.unwrap().keys[0].clone();
+            let k = aa_proto::pb::InputReport::decode(m.payload()).unwrap().key_event.unwrap().keys[0];
             (m.channel, k.keycode, k.down)
         };
         let ch = aa_channels::CH_INPUT;
@@ -3235,6 +3542,15 @@ impl<D> Thread<D> {
 
 /// devices: what the Devices page shows, from the Drive model, the OBD-II telemetry and root's clock word (the sound
 /// cards and the knobs are the UI's own).
+/// Vehicle parts: what the Devices page says about them, from the runtime's shared state.
+fn parts_info(v: &crate::vehicle::Vehicle) -> crate::ui::parts::Info {
+    let rt = crate::parts::runtime();
+    let mut bt = v.bt().view();
+    let car_silent = v.running() && v.shared().read(|t| t.status == oneauto_obd::telemetry::Status::NoCar);
+    bt.status = crate::ui::parts::with_car(bt.status.take(), car_silent);
+    crate::ui::parts::Info { bt, ble: v.ble().view(), fan: rt.fan.get(), knob: rt.knob(), ring: rt.ring(), pins: crate::parts::Pins::parse(&crate::data::read_text(std::path::Path::new(crate::parts::PARTS_FILE), 256).unwrap_or_default()), learn: None }
+}
+
 fn devices_info(v: &crate::vehicle::Vehicle, s: &crate::settings::DriveSettings, now: Instant) -> crate::ui::devices::Info {
     use oneauto_sensors::chan::CHANS;
     let mut i = crate::ui::devices::Info::default();
@@ -3264,6 +3580,8 @@ fn devices_info(v: &crate::vehicle::Vehicle, s: &crate::settings::DriveSettings,
     }
     i.clock = crate::data::read_text(std::path::Path::new("/run/oneauto-clock"), 16).map(|s| s.trim().to_string()).unwrap_or_default();
     i.cameras = oneauto_camera::capture_devices(std::path::Path::new("/sys")).into_iter().map(|d| (d.path, d.name)).collect();
+    i.csi = oneauto_camera::csi_present(std::path::Path::new("/sys"));
+    i.dash_drive = oneauto_dashcam::store::Drive::root(&oneauto_dashcam::store::UsbDrive::real()).is_some();
     i.can = v.can().snapshot(); // vehnet
     i
 }

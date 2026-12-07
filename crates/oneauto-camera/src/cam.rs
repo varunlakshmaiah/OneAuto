@@ -30,6 +30,25 @@ pub struct Frame {
     pub sample: gst::Sample,
 }
 
+/// A camera's frame source (its appsink), for another thread.
+#[derive(Clone)]
+pub struct Reader(gst_app::AppSink);
+
+impl Reader {
+    /// The newest frame waiting, if any (older ones are dropped); never blocks.
+    pub fn latest(&self) -> Option<Frame> {
+        let mut last = None;
+        while let Some(s) = self.0.try_pull_sample(gst::ClockTime::ZERO) {
+            last = Some(s);
+        }
+        let sample = last?;
+        let s = sample.caps()?.structure(0)?;
+        let (w, h) = (s.get::<i32>("width").ok()? as u32, s.get::<i32>("height").ok()? as u32);
+        let pts_us = sample.buffer().and_then(|b| b.pts()).map_or(0, |t| t.useconds());
+        Some(Frame { w, h, pts_us, sample })
+    }
+}
+
 impl Camera {
     /// Makes the pipeline, in NULL. `gst::init` is the caller's (OneAuto's runs its registry guard first).
     pub fn make(desc: &str) -> Result<Camera, String> {
@@ -55,9 +74,17 @@ impl Camera {
 
     /// Makes `desc` and starts it (or only warms it: READY) on a thread of its own; the result arrives on the receiver.
     pub fn open_async(desc: String, play: bool) -> Receiver<Result<Camera, String>> {
+        Camera::open_async_with(desc, play, Box::new(|_| {}))
+    }
+
+    /// `open_async`, with `setup` run on the made pipeline before it starts (the dashcam's segment namer).
+    pub fn open_async_with(desc: String, play: bool, setup: Box<dyn FnOnce(&Camera) + Send>) -> Receiver<Result<Camera, String>> {
         let (tx, rx) = channel();
         let open = move || {
-            let r = Camera::make(&desc).and_then(|c| if play { c.play() } else { c.warm() }.map(|()| c));
+            let r = Camera::make(&desc).and_then(|c| {
+                setup(&c);
+                if play { c.play() } else { c.warm() }.map(|()| c)
+            });
             let _ = tx.send(r);
         };
         if let Err(e) = std::thread::Builder::new().name("camera-open".into()).spawn(open) {
@@ -68,15 +95,13 @@ impl Camera {
 
     /// The newest frame waiting, if any (older ones are dropped); never blocks.
     pub fn latest(&self) -> Option<Frame> {
-        let mut last = None;
-        while let Some(s) = self.sink.try_pull_sample(gst::ClockTime::ZERO) {
-            last = Some(s);
-        }
-        let sample = last?;
-        let s = sample.caps()?.structure(0)?;
-        let (w, h) = (s.get::<i32>("width").ok()? as u32, s.get::<i32>("height").ok()? as u32);
-        let pts_us = sample.buffer().and_then(|b| b.pts()).map_or(0, |t| t.useconds());
-        Some(Frame { w, h, pts_us, sample })
+        self.reader().latest()
+    }
+
+    /// A handle that reads this camera's frames from another thread (the dashcam's pipeline lives on its worker, the
+    /// reverse view on the display thread).
+    pub fn reader(&self) -> Reader {
+        Reader(self.sink.clone())
     }
 
     /// The pipeline's first error, if it has one (a camera unplugged, a format it cannot give).
@@ -88,6 +113,41 @@ impl Camera {
             }
         }
         None
+    }
+
+    /// The dashcam's pipeline has a `splitmuxsink name=mux`: `name` is asked for each segment's file name. False if
+    /// this pipeline has none.
+    pub fn set_namer(&self, name: impl Fn() -> String + Send + Sync + 'static) -> bool {
+        let Some(mux) = self.pipeline.by_name("mux") else { return false };
+        mux.connect("format-location", false, move |_| Some(name().to_value()));
+        true
+    }
+
+    /// `splitmuxsink`'s segment messages since the last call: (closed, file). A segment is closed when its muxer has
+    /// finished the file.
+    pub fn fragments(&self) -> Vec<(bool, String)> {
+        let Some(bus) = self.pipeline.bus() else { return Vec::new() };
+        let mut out = Vec::new();
+        while let Some(m) = bus.pop_filtered(&[gst::MessageType::Element]) {
+            if let gst::MessageView::Element(e) = m.view()
+                && let Some(st) = e.structure()
+                && let Some(closed) = st.name().strip_prefix("splitmuxsink-fragment-").map(|k| k == "closed")
+                && let Ok(loc) = st.get::<String>("location")
+            {
+                out.push((closed, loc));
+            }
+        }
+        out
+    }
+
+    /// Ends the stream cleanly: EOS, so the muxer finishes the file it is writing, waited for up to `limit`; then NULL.
+    /// True if the end was reached in time (else the file is cut where it was, which MPEG-TS survives).
+    pub fn finish(&self, limit: Duration) -> bool {
+        self.pipeline.send_event(gst::event::Eos::new());
+        let ns = gst::ClockTime::from_nseconds(limit.as_nanos() as u64);
+        let ok = self.pipeline.bus().and_then(|b| b.timed_pop_filtered(ns, &[gst::MessageType::Eos, gst::MessageType::Error])).is_some_and(|m| matches!(m.view(), gst::MessageView::Eos(_)));
+        let _ = self.pipeline.set_state(gst::State::Null);
+        ok
     }
 
     /// Waits up to `limit` for the first frame (tests and the Devices preview's timing).

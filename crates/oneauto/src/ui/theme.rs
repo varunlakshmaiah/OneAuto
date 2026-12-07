@@ -55,7 +55,11 @@ pub fn rgb(c: u32) -> Color {
 
 /// The look of `core` and `scheme` (settings' values) on the window.
 pub fn apply(app: &App, core: &str, scheme: &str) {
-    let t = app.global::<Theme>();
+    apply_to(&app.global::<Theme>(), core, scheme);
+}
+
+/// The same on a Theme global (the second screen's window has its own).
+pub fn apply_to(t: &Theme<'_>, core: &str, scheme: &str) {
     let sc = &SCHEMES[index(&crate::settings::SCHEMES, scheme)];
     let c = sc.c.map(rgb);
     t.set_core(index(&crate::settings::CORES, core) as i32);

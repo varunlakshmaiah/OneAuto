@@ -320,7 +320,7 @@ fn render_map() {
 }
 
 fn save(out: &Path, name: &str, w: u32, h: u32, buf: &[u8]) {
-    let rgba: Vec<u8> = buf.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
+    let rgba: Vec<u8> = buf.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], 255]).collect();
     let path = out.join(format!("{name}.png"));
     let mut png = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(&path).unwrap()), w, h);
     png.set_color(png::ColorType::Rgba);
@@ -414,6 +414,7 @@ fn city_pmtiles() -> Vec<u8> {
                     let (px, py) = oneauto_maps::merc::to_px(lat, lon, z);
                     (((px - f64::from(x) * 256.0) / 256.0 * 4096.0) as i32, ((py - f64::from(y) * 256.0) / 256.0 * 4096.0) as i32)
                 };
+                #[allow(clippy::type_complexity)] // three lists of polylines
                 let (mut minor, mut major, mut medium): (Vec<Vec<(i32, i32)>>, Vec<Vec<(i32, i32)>>, Vec<Vec<(i32, i32)>>) = (Vec::new(), Vec::new(), Vec::new());
                 let step = if z >= 15 { 1 } else { 5 };
                 for k in (-60..=60).step_by(step) {
@@ -462,7 +463,12 @@ impl Backend for Slow {
                 std::thread::sleep(Duration::from_millis(2500));
             }
         }
-        self.0.call(q, progress)
+        let mut r = self.0.call(q, progress);
+        // A posted limit of 50 along the whole route (the simulated city has none).
+        if let Ok(Reply::Route(route)) = &mut r {
+            route.limits = vec![oneauto_navd::navtypes::LimitSpan { at: 0, kmh: Some(50) }];
+        }
+        r
     }
 }
 
@@ -535,6 +541,11 @@ fn render_map_navigation() {
                 ui.render_into(buf);
                 nav_save(&out, core, name, w, h, buf);
             };
+            // Home with offline maps installed: its idle card offers Navigate.
+            ui.set_offline_maps(true);
+            ui.set_screen(Screen::Home);
+            frame(&mut ui, &mut buf, Some(CITY), 1);
+            shot(&mut ui, &mut buf, "00-home-navigate");
             // The Map page with its Navigate key; a saved place picked, with Go to.
             frame(&mut ui, &mut buf, Some(CITY), 1);
             ui.set_screen(Screen::Map);
@@ -547,7 +558,7 @@ fn render_map_navigation() {
             frame(&mut ui, &mut buf, Some(CITY), 1);
             shot(&mut ui, &mut buf, "01-map-navigate");
             // A saved place (Home) tapped: its panel with Go to.
-            let (mx, my, _, _) = page_rect(PageKind::Map, w, h);
+            let (mx, my, _, _) = oneauto::ui::page_rect_nav(oneauto::ui::Nav::of(core), PageKind::Map, w, h);
             let (px, py) = ui.map().view().unwrap().to_screen(12.9766, 77.6006);
             tap(&mut ui, mx + px as i32, my + py as i32);
             frame(&mut ui, &mut buf, Some(CITY), 1);
@@ -666,6 +677,109 @@ fn render_map_navigation() {
             shot(&mut ui, &mut buf, "14-route-no-map");
             let (x, y) = at(&mut ui, "NavCancel");
             tap(&mut ui, x, y);
+            // Several stops: five places chosen from the saved and recent ones, the list, the drive past the first (Stop 1 of 5).
+            macro_rules! pick {
+                ($row:expr) => {{
+                    for _ in 0..200 {
+                        frame(&mut ui, &mut buf, Some(CITY), 0);
+                        if has_row(&mut ui) {
+                            break;
+                        }
+                    }
+                    // A name in the list, or (a leading "?") a search typed on the keyboard.
+                    let row = if let Some(q) = $row.strip_prefix('?') {
+                        let (x, y) = at(&mut ui, "Entry");
+                        tap(&mut ui, x, y);
+                        type_text(&mut ui, q);
+                        let i = ui.key_labels().iter().position(|l| l == "Done").unwrap();
+                        ui.press_key_index(i);
+                        for _ in 0..200 {
+                            frame(&mut ui, &mut buf, Some(CITY), 0);
+                            if has_row(&mut ui) {
+                                break;
+                            }
+                            std::thread::sleep(Duration::from_millis(3));
+                        }
+                        0
+                    } else {
+                        ui.guide().search.rows(None, oneauto::units::cur()).iter().position(|r| r.text == $row).unwrap_or_else(|| panic!("no row {}", $row))
+                    };
+                    let (x, y) = at(&mut ui, &format!("Row({row})"));
+                    assert_eq!(tap(&mut ui, x, y), [UiAction::OpenMap]);
+                    ui.set_screen(Screen::Map);
+                    for _ in 0..1500 {
+                        frame(&mut ui, &mut buf, Some(CITY), 0);
+                        if ui.guide().phase() == oneauto::ui::navigate::Phase::Preview {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    frame(&mut ui, &mut buf, Some(CITY), 0);
+                }};
+            }
+            let (x, y) = at(&mut ui, "NavGo");
+            tap(&mut ui, x, y);
+            ui.set_screen(Screen::NavSearch);
+            pick!("Home");
+            for row in ["Workshop", "Gym", "?demo cafe", "?demo fuel"] {
+                let (x, y) = at(&mut ui, "NavAdd");
+                assert_eq!(tap(&mut ui, x, y), [UiAction::OpenNavSearch]);
+                ui.set_screen(Screen::NavSearch);
+                pick!(row);
+            }
+            assert_eq!(ui.guide().stops().len(), 5);
+            shot(&mut ui, &mut buf, "16-stops-preview");
+            let (x, y) = at(&mut ui, "NavStops");
+            assert_eq!(tap(&mut ui, x, y), [UiAction::OpenNavStops]);
+            ui.set_screen(Screen::NavStops);
+            frame(&mut ui, &mut buf, Some(CITY), 0);
+            shot(&mut ui, &mut buf, "17-stops-list");
+            let (x, y) = at(&mut ui, "Back");
+            assert_eq!(tap(&mut ui, x, y), [UiAction::OpenMap]);
+            ui.set_screen(Screen::Map);
+            frame(&mut ui, &mut buf, Some(CITY), 0);
+            let (x, y) = at(&mut ui, "NavStart");
+            tap(&mut ui, x, y);
+            for _ in 0..8 {
+                frame(&mut ui, &mut buf, Some(CITY), 1);
+            }
+            shot(&mut ui, &mut buf, "18-guiding-first-stop");
+            for _ in 0..400 {
+                frame(&mut ui, &mut buf, Some(CITY), 1);
+                if matches!(ui.guide().output().map(|o| &o.guidance), Some(oneauto_guidance::Guidance::AtStop { .. })) {
+                    break;
+                }
+            }
+            assert!(matches!(ui.guide().output().map(|o| &o.guidance), Some(oneauto_guidance::Guidance::AtStop { .. })), "the car reached the first stop");
+            frame(&mut ui, &mut buf, Some(CITY), 1);
+            shot(&mut ui, &mut buf, "19-at-stop");
+            // The helper takes a moment (real time) for the next leg.
+            for _ in 0..400 {
+                frame(&mut ui, &mut buf, Some(CITY), 1);
+                if matches!(ui.guide().output().map(|o| &o.guidance), Some(oneauto_guidance::Guidance::OnRoute(_))) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            for _ in 0..10 {
+                frame(&mut ui, &mut buf, Some(CITY), 1);
+            }
+            shot(&mut ui, &mut buf, "20-guiding-stop-2-of-5-speeding");
+            let (x, y) = at(&mut ui, "NavSkip");
+            tap(&mut ui, x, y);
+            for _ in 0..400 {
+                frame(&mut ui, &mut buf, Some(CITY), 1);
+                if !matches!(ui.guide().output().map(|o| &o.guidance), Some(oneauto_guidance::Guidance::Rerouting)) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            for _ in 0..10 {
+                frame(&mut ui, &mut buf, Some(CITY), 1);
+            }
+            shot(&mut ui, &mut buf, "21-guiding-after-skip");
+            let (x, y) = at(&mut ui, "NavStop");
+            tap(&mut ui, x, y);
             // Off the route: recalculating (the helper takes a moment). A real (not demo) drive, off the first leg.
             let real = Settings { drive: oneauto::settings::DriveSettings { demo: false, ..Default::default() }, ..settings.clone() };
             ui.set_settings(&real, false);
@@ -674,7 +788,8 @@ fn render_map_navigation() {
             ui.set_screen(Screen::NavSearch);
             let (x, y) = at(&mut ui, "NavFuel");
             tap(&mut ui, x, y);
-            for _ in 0..200 {
+            // (a reroute the helper is still working on may hold the search up)
+            for _ in 0..2000 {
                 frame(&mut ui, &mut buf, Some(CITY), 0);
                 std::thread::sleep(Duration::from_millis(3));
                 if ui.guide().search.rows(None, oneauto::units::cur()).len() == 1 {
@@ -764,4 +879,41 @@ fn the_preview_fits_the_route_and_guidance_follows_the_car() {
     }
     let m = ui.map();
     assert!(m.follow && m.heading_up && m.view().is_some_and(|v| v.z >= 16), "follow {} heading up {} zoom {:?}", m.follow, m.heading_up, m.view().map(|v| v.z));
+}
+
+/// L-1: user data in Devanagari, Kannada, Tamil, Telugu and Bengali on the Search page (saved places), drawn by the real
+/// renderer with the registered Noto faces: PNGs in $ONEAUTO_RENDER_DIR/languages, to be looked at (shaped clusters, not
+/// boxes). The assertion only catches an empty row: the page differs from the Latin-only one by a lot of ink.
+#[test]
+#[ignore = "writes PNGs to $ONEAUTO_RENDER_DIR"]
+fn render_indic_names() {
+    let Some(out) = std::env::var_os("ONEAUTO_RENDER_DIR").map(|d| PathBuf::from(d).join("languages")) else { return };
+    std::fs::create_dir_all(&out).unwrap();
+    let media = std::env::temp_dir().join(format!("oneauto-map-ui-{}-indic", std::process::id()));
+    let _ = std::fs::remove_dir_all(&media);
+    std::fs::create_dir_all(media.join("usb-1/maps")).unwrap();
+    std::fs::create_dir_all(media.join("data")).unwrap();
+    std::fs::write(media.join("usb-1/maps/city.pmtiles"), city_pmtiles()).unwrap();
+    let (w, h) = (800u32, 480u32);
+    let mut shots = Vec::new();
+    for (tag, names) in [
+        ("latin", ["Gym", "Cafe", "Fuel", "Home", "Work"]),
+        ("indic", ["ಬೆಂಗಳೂರು ವಿಧಾನಸೌಧ", "नई दिल्ली रेलवे स्टेशन", "சென்னை சென்ட்ரல்", "హైదరాబాద్ చార్మినార్", "কলকাতা হাওড়া"]),
+    ] {
+        let rows: String = names.iter().enumerate().map(|(i, n)| format!("fav 12.97{i}600 77.60{i}600 {n}\n")).collect();
+        std::fs::write(media.join("data/places.txt"), rows).unwrap();
+        let drive = oneauto::settings::DriveSettings { demo: true, ..Default::default() };
+        let mut ui = shell(w, h, &media);
+        ui.set_settings(&Settings { drive, ..Default::default() }, false);
+        ui.set_nav(Nav::with(Box::new(|| Box::new(Fake::new(DEMO_CENTRE)))));
+        ui.tick(1_795_893_840);
+        ui.set_offline_maps(true);
+        ui.set_screen(Screen::NavSearch);
+        let mut buf = vec![0u8; (w * h * 4) as usize];
+        settle(&mut ui, &mut buf);
+        save(&out, &format!("search-saved-{tag}-{w}x{h}"), w, h, &buf);
+        shots.push(buf);
+    }
+    let differ = shots[0].as_chunks::<4>().0.iter().zip(shots[1].as_chunks::<4>().0.iter()).filter(|(a, b)| a != b).count();
+    assert!(differ > 2000, "only {differ} pixels differ: the names were not drawn");
 }

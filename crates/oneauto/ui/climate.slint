@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The Climate page (docs/user/vehicle-bluetooth-and-climate.md): what the car's climate unit says, and keys to change it
+// where a profile and a sendable bus allow. A tall page; every target Theme.tap (64 px) high or more. The same page sits in
+// the shell of every look, so Main, Race, Cockpit, Mosaic and Panel all show it. With nothing sendable the keys are dimmed
+// and the note says "Read-only".
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId } from "types.slint";
+import { Panel, Btn } from "parts.slint";
+
+export component ClimatePage inherits Rectangle {
+    in property <string> title;
+    // The line under the title: read-only, or where changes go.
+    in property <string> note;
+    in property <string> temp;
+    in property <string> fan;
+    in property <string> mode;
+    in property <bool> ac;
+    in property <bool> recirc;
+    in property <bool> defrost;
+    in property <bool> sendable;
+    in property <ButtonId> focused;
+    callback clicked(ButtonId);
+    property <length> g: Theme.gap;
+    property <length> h: Theme.tap;
+    property <length> back-w: max(root.h * 1.5, root.width * 15%);
+    property <length> step-w: root.h * 1.5;
+    property <length> label-w: root.width * 22%;
+    Btn {
+        x: 0;
+        y: 0;
+        width: root.back-w;
+        height: root.h;
+        label: "Back";
+        icon: Icons.back;
+        focused: root.focused == ButtonId.back;
+        clicked => { root.clicked(ButtonId.back); }
+    }
+    Text {
+        x: root.back-w + root.g * 2;
+        y: 0;
+        width: root.width - self.x;
+        height: root.h;
+        text: root.title;
+        color: Theme.text;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-xl;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        x: 0;
+        y: root.h + root.g;
+        width: root.width;
+        height: root.h * 0.6;
+        text: root.note;
+        color: root.sendable ? Theme.dim : Theme.warn;
+        font-size: Theme.t-s;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    property <length> top: root.h * 1.6 + root.g * 2;
+    // One row: its name, minus, the value, plus.
+    for row[i] in [
+        { name: "Temperature", value: root.temp, minus: ButtonId.clim-temp-down, plus: ButtonId.clim-temp-up },
+        { name: "Fan", value: root.fan, minus: ButtonId.clim-fan-down, plus: ButtonId.clim-fan-up },
+    ]: Rectangle {
+        x: 0;
+        y: root.top + i * (root.h + root.g);
+        width: root.width;
+        height: root.h;
+        opacity: root.sendable ? 1 : 0.5;
+        Text {
+            x: root.g;
+            width: root.label-w;
+            height: parent.height;
+            text: row.name;
+            color: Theme.dim;
+            font-size: Theme.t-m;
+            vertical-alignment: center;
+        }
+        Btn {
+            x: root.label-w + root.g;
+            width: root.step-w;
+            height: parent.height;
+            label: "–";
+            focused: root.focused == row.minus;
+            clicked => { root.clicked(row.minus); }
+        }
+        Panel {
+            x: root.label-w + root.g * 2 + root.step-w;
+            width: parent.width - self.x - root.step-w - root.g;
+            height: parent.height;
+            small: true;
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: row.value;
+                color: Theme.text;
+                font-family: Theme.data-font;
+                font-weight: 700;
+                font-size: Theme.t-xl;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        Btn {
+            x: parent.width - root.step-w;
+            width: root.step-w;
+            height: parent.height;
+            label: "+";
+            focused: root.focused == row.plus;
+            clicked => { root.clicked(row.plus); }
+        }
+    }
+    Btn {
+        x: 0;
+        y: root.top + 2 * (root.h + root.g);
+        width: root.width;
+        height: root.h;
+        label: "Air to: " + root.mode;
+        opacity: root.sendable ? 1 : 0.5;
+        focused: root.focused == ButtonId.clim-mode;
+        clicked => { root.clicked(ButtonId.clim-mode); }
+    }
+    property <length> tw: (root.width - root.g * 2) / 3;
+    Btn {
+        x: 0;
+        y: root.top + 3 * (root.h + root.g);
+        width: root.tw;
+        height: root.h;
+        label: "A/C";
+        on: root.ac;
+        opacity: root.sendable ? 1 : 0.5;
+        focused: root.focused == ButtonId.clim-ac;
+        clicked => { root.clicked(ButtonId.clim-ac); }
+    }
+    Btn {
+        x: root.tw + root.g;
+        y: root.top + 3 * (root.h + root.g);
+        width: root.tw;
+        height: root.h;
+        label: "Recirculation";
+        on: root.recirc;
+        opacity: root.sendable ? 1 : 0.5;
+        focused: root.focused == ButtonId.clim-recirc;
+        clicked => { root.clicked(ButtonId.clim-recirc); }
+    }
+    Btn {
+        x: (root.tw + root.g) * 2;
+        y: root.top + 3 * (root.h + root.g);
+        width: root.tw;
+        height: root.h;
+        label: "Rear defrost";
+        on: root.defrost;
+        opacity: root.sendable ? 1 : 0.5;
+        focused: root.focused == ButtonId.clim-defrost;
+        clicked => { root.clicked(ButtonId.clim-defrost); }
+    }
+}

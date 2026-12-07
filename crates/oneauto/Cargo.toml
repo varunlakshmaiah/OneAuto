@@ -24,6 +24,7 @@ oneauto-mesh = { path = "../oneauto-mesh" }
 oneauto-sensors = { path = "../oneauto-sensors" }
 # vehnet: the vehicle networks' line protocol and settings (the CAN process is its own binary).
 oneauto-can = { path = "../oneauto-can" }
+oneauto-ctl = { path = "../oneauto-ctl" }
 # f-radio: the radio's protocol, its arbiter's settings and, for the simulator, its engine (tier 3).
 oneauto-radio = { path = "../oneauto-radio" }
 # O-18 and N-2: About's slot line (slots::booted), the Software update page, its check and download, and the trial's
@@ -33,6 +34,8 @@ oneauto-update = { path = "../oneauto-update" }
 oneauto-net = { path = "../oneauto-net" }
 # f-install: the reverse camera (tier 3).
 oneauto-camera = { path = "../oneauto-camera" }
+# The dashcam (tier 3): nothing runs until it is enabled and the ignition is on.
+oneauto-dashcam = { path = "../oneauto-dashcam" }
 # f-install: the in-dash display's setup (touch calibration, night by the clock; tier 3).
 oneauto-screen = { path = "../oneauto-screen" }
 # As aa-wireless's: the OBD adapters' BlueZ profile (src/vehicle/bluez.rs).

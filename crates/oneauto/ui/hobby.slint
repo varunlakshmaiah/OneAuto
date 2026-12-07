@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// f-radio hobby modes: the Hobby page (Radio › Tools › Hobby; ui/hobby.rs). A header with Back and four tabs (APRS, Sondes,
+// Passes, DRM), a control row (Listen, the previous and next setting or pass, and two lines of status), then the tab's list;
+// the passes share the page with a sky plot (azimuth and elevation, north up) and DRM is one panel. A theme changes the look,
+// never this layout; every button is a 64 px target at 800x480.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId } from "types.slint";
+import { Panel, Btn } from "parts.slint";
+import { RowList, MediaRow } from "media.slint";
+
+export global HobbyData {
+    in property <int> tab;
+    in property <string> head;
+    in property <string> line;
+    in property <bool> warn;
+    in property <bool> listening;
+    in property <string> empty;
+    // Why there are no passes and what to do (the element files' folder), shown over the page.
+    in property <string> howto;
+    in property <[MediaRow]> rows;
+    // The sky plot: the pass's track as path commands in a 100 x 100 box (zenith at 50, 50), the satellite now, the rise.
+    in property <string> sky-track;
+    in property <string> sky-line;
+    in property <bool> sky-now;
+    in property <float> sky-x: 50;
+    in property <float> sky-y: 50;
+    in property <bool> sky-aos;
+    in property <float> aos-x: 50;
+    in property <float> aos-y: 50;
+    // DRM: the service (or why nothing), its text, the frequency, the facts.
+    in property <string> drm-head;
+    in property <string> drm-text;
+    in property <string> drm-freq;
+    in property <string> drm-facts;
+    in property <bool> drm-warn;
+}
+
+export component HobbyPage inherits Rectangle {
+    in property <ButtonId> focused;
+    in property <int> focused-row: -1;
+    callback clicked(ButtonId);
+    callback row-clicked(int);
+    property <length> g: Theme.gap;
+    property <length> h: Theme.tap;
+    property <bool> passes: HobbyData.tab == 2;
+    property <length> listen-w: root.passes ? 0px : root.width * 0.2 + root.g;
+    property <length> status-x: root.listen-w + 2 * (root.h + root.g);
+    property <length> body-y: 2 * (root.h + root.g);
+    property <length> body-h: root.height - root.body-y;
+    property <length> sky-w: min(root.body-h, root.width * 0.46);
+    Btn {
+        x: 0;
+        y: 0;
+        width: root.h;
+        height: root.h;
+        icon: Icons.back;
+        focused: root.focused == ButtonId.back;
+        clicked => { root.clicked(ButtonId.back); }
+    }
+    for b[i] in [ButtonId.hobby-aprs, ButtonId.hobby-sonde, ButtonId.hobby-passes, ButtonId.hobby-drm]: Btn {
+        x: root.h + root.g + i * (root.width - root.h - root.g) / 4;
+        y: 0;
+        width: (root.width - root.h - root.g) / 4 - root.g;
+        height: root.h;
+        label: i == 0 ? "APRS" : i == 1 ? "Sondes" : i == 2 ? "Passes" : "DRM";
+        on: HobbyData.tab == i;
+        focused: root.focused == b;
+        clicked => { root.clicked(b); }
+    }
+    if !root.passes: Btn {
+        x: 0;
+        y: root.h + root.g;
+        width: root.width * 0.2;
+        height: root.h;
+        label: HobbyData.listening ? "Stop" : "Listen";
+        primary: !HobbyData.listening;
+        on: HobbyData.listening;
+        focused: root.focused == ButtonId.hobby-listen;
+        clicked => { root.clicked(ButtonId.hobby-listen); }
+    }
+    for b[i] in [ButtonId.hobby-down, ButtonId.hobby-up]: Btn {
+        x: root.listen-w + i * (root.h + root.g);
+        y: root.h + root.g;
+        width: root.h;
+        height: root.h;
+        icon: i == 0 ? Icons.prev : Icons.next;
+        focused: root.focused == b;
+        clicked => { root.clicked(b); }
+    }
+    Panel {
+        x: root.status-x;
+        y: root.h + root.g;
+        width: root.width - root.status-x;
+        height: root.h;
+        small: true;
+        Text {
+            x: 10px * Theme.u;
+            y: 2px;
+            width: parent.width - 20px * Theme.u;
+            height: parent.height * 0.5;
+            text: HobbyData.head;
+            color: Theme.accent;
+            font-size: Theme.t-s;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: 10px * Theme.u;
+            y: parent.height * 0.5 - 2px;
+            width: parent.width - 20px * Theme.u;
+            height: parent.height * 0.5;
+            text: HobbyData.line;
+            color: HobbyData.warn ? Theme.warn : Theme.dim;
+            font-size: Theme.t-xs;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+    // APRS and sondes: the list. Passes: the sky plot, then the list. DRM: the panel.
+    if HobbyData.tab < 2 || (root.passes && HobbyData.howto == ""): RowList {
+        x: root.passes ? root.sky-w + root.g : 0;
+        y: root.body-y;
+        width: root.passes ? root.width - root.sky-w - root.g : root.width;
+        height: root.body-h;
+        rows: HobbyData.rows;
+        row-height: root.h;
+        focused-row: root.focused == ButtonId.row ? root.focused-row : -1;
+        empty: HobbyData.empty;
+        clicked(i) => { root.row-clicked(i); }
+    }
+    if root.passes && HobbyData.howto == "": Panel {
+        x: 0;
+        y: root.body-y;
+        width: root.sky-w;
+        height: root.body-h;
+        property <length> side: min(self.width - 8px, self.height - Theme.t-xs * 3.2);
+        property <length> ox: (self.width - self.side) / 2;
+        property <length> oy: 4px;
+        // Elevation rings at 0, 30 and 60 degrees; the cross; north up.
+        for r[i] in [0.45, 0.30, 0.15]: Rectangle {
+            x: parent.ox + parent.side * (0.5 - r);
+            y: parent.oy + parent.side * (0.5 - r);
+            width: parent.side * r * 2;
+            height: parent.side * r * 2;
+            border-radius: self.width / 2;
+            border-width: 1px;
+            border-color: Theme.line;
+        }
+        Rectangle {
+            x: parent.ox + parent.side / 2;
+            y: parent.oy + parent.side * 0.05;
+            width: 1px;
+            height: parent.side * 0.9;
+            background: Theme.line;
+        }
+        Rectangle {
+            x: parent.ox + parent.side * 0.05;
+            y: parent.oy + parent.side / 2;
+            width: parent.side * 0.9;
+            height: 1px;
+            background: Theme.line;
+        }
+        for l[i] in ["N", "E", "S", "W"]: Text {
+            x: parent.ox + parent.side * (i == 1 ? 0.95 : i == 3 ? 0.0 : 0.46);
+            y: parent.oy + parent.side * (i == 0 ? 0.0 : i == 2 ? 0.94 : 0.46);
+            width: parent.side * 0.06 + 6px;
+            text: l;
+            color: Theme.dim;
+            font-size: Theme.t-xs;
+        }
+        Path {
+            x: parent.ox;
+            y: parent.oy;
+            width: parent.side;
+            height: parent.side;
+            viewbox-width: 100;
+            viewbox-height: 100;
+            commands: HobbyData.sky-track;
+            stroke: Theme.accent;
+            stroke-width: 2px;
+            stroke-line-join: round;
+        }
+        if HobbyData.sky-aos: Rectangle {
+            x: parent.ox + parent.side * HobbyData.aos-x / 100 - self.width / 2;
+            y: parent.oy + parent.side * HobbyData.aos-y / 100 - self.height / 2;
+            width: 9px * Theme.u;
+            height: 9px * Theme.u;
+            border-radius: self.width / 2;
+            background: Theme.ok;
+        }
+        if HobbyData.sky-now: Rectangle {
+            x: parent.ox + parent.side * HobbyData.sky-x / 100 - self.width / 2;
+            y: parent.oy + parent.side * HobbyData.sky-y / 100 - self.height / 2;
+            width: 16px * Theme.u;
+            height: 16px * Theme.u;
+            border-radius: self.width / 2;
+            background: Theme.text;
+            border-width: 3px;
+            border-color: Theme.accent;
+        }
+        Text {
+            x: 6px;
+            y: parent.height - Theme.t-xs * 3.0;
+            width: parent.width - 12px;
+            height: Theme.t-xs * 2.8;
+            text: HobbyData.sky-line;
+            color: Theme.dim;
+            font-size: Theme.t-xs;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+    if root.passes && HobbyData.howto != "": Panel {
+        x: 0;
+        y: root.body-y;
+        width: root.width;
+        height: root.body-h;
+        Text {
+            x: 16px * Theme.u;
+            y: 8px;
+            width: parent.width - 32px * Theme.u;
+            height: parent.height - 16px;
+            text: HobbyData.howto;
+            color: Theme.text;
+            font-size: Theme.t-s * 1.1;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+    }
+    if HobbyData.tab == 3: Panel {
+        x: 0;
+        y: root.body-y;
+        width: root.width;
+        height: root.body-h;
+        property <length> pad: 12px * Theme.u;
+        Text {
+            x: parent.pad;
+            y: parent.pad / 2;
+            width: parent.width - 2 * parent.pad;
+            height: parent.height * 0.25;
+            text: HobbyData.drm-head;
+            color: HobbyData.drm-warn ? Theme.warn : Theme.accent;
+            font-family: Theme.head-font;
+            font-weight: Theme.head-weight;
+            font-size: self.height * 0.55;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: parent.pad;
+            y: parent.height * 0.27;
+            width: parent.width - 2 * parent.pad;
+            height: parent.height * 0.38;
+            text: HobbyData.drm-text;
+            color: Theme.text;
+            font-size: Theme.t-s * 1.1;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+        Text {
+            x: parent.pad;
+            y: parent.height * 0.67;
+            width: parent.width - 2 * parent.pad;
+            height: parent.height * 0.14;
+            text: HobbyData.drm-facts;
+            color: Theme.dim;
+            font-size: Theme.t-s;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            x: parent.pad;
+            y: parent.height * 0.83;
+            width: parent.width - 2 * parent.pad;
+            height: parent.height * 0.14;
+            text: HobbyData.drm-freq;
+            color: Theme.faint;
+            font-size: Theme.t-xs;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+}

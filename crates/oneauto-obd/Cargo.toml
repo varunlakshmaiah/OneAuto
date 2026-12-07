@@ -18,6 +18,10 @@ oneauto-data = { path = "../oneauto-data" }
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", features = ["fs", "termios", "event", "net"] }
 libc = "0.2"
+# The BLE adapters' GATT over BlueZ (bluez_gatt.rs): the same zbus as the oneauto crate's Bluetooth, blocking, no tokio.
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+# Already in the tree through zbus: the notification thread races the signal stream against the bus closing.
+futures-lite = "2"
 
 [[bin]]
 name = "oneauto-obd"
