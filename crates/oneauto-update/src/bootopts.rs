@@ -372,6 +372,17 @@ pub fn is_board_card(id: &str, driver: &str, name: &str) -> bool {
     BOARDS.iter().flat_map(|b| b.card.iter()).any(|w| hay.iter().any(|h| h.contains(w)))
 }
 
+/// The board the ALSA card `card_id` is: the one board its words match, or of several (the HiFiBerry family shares one card
+/// id) the one in `booted` (the options the boot sector that booted has), else none. Never a choice not yet applied.
+pub fn board_for(card_id: &str, booted: &str) -> Option<&'static str> {
+    let id = card_id.to_ascii_lowercase();
+    let found: Vec<&AudioBoard> = BOARDS.iter().filter(|b| b.card.iter().any(|w| id.contains(w))).collect();
+    match found.as_slice() {
+        [one] => Some(one.id),
+        many => many.iter().find(|b| b.id == booted).map(|b| b.id),
+    }
+}
+
 /// The control of board `id` to set to 0 dB, if the card has it (`controls`: the card's playback controls' names).
 pub fn unity_control<'a>(id: &str, controls: &[&'a str]) -> Option<&'a str> {
     let want = BOARDS.iter().find(|b| b.id == id)?.mixer?;
@@ -535,6 +546,15 @@ mod tests {
         for n in names {
             assert!(CONFIG.lines().any(|l| l.trim_start_matches('#') == format!("dtoverlay={n}")), "config.txt lacks the commented option dtoverlay={n}");
         }
+    }
+
+    #[test]
+    fn the_board_is_the_card_present_not_the_choice_pending() {
+        assert_eq!(board_for("IQaudIODAC", "hifiberry-dac"), None, "two IQaudIO boards share it: the booted one decides, and it isn't one");
+        assert_eq!(board_for("audioinjector", ""), Some("audioinjector"));
+        assert_eq!(board_for("sndrpihifiberry", "hifiberry-dacplus"), Some("hifiberry-dacplus"));
+        assert_eq!(board_for("sndrpihifiberry", ""), None);
+        assert_eq!(board_for("vc4hdmi0", "hifiberry-dac"), None);
     }
 
     #[test]

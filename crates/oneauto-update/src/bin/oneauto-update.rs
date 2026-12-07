@@ -161,7 +161,20 @@ mod linux {
     /// /dev/sdX (a USB SSD the unit boots from, docs/design/storage.md).
     fn find_card() -> Result<String, String> {
         let mounts = std::fs::read_to_string("/proc/mounts").map_err(|e| e.to_string())?;
-        oneauto_update::disk::boot_disk(&mounts).ok_or_else(|| "the data partition (p5) isn't mounted from the SD card or a USB disk".into())
+        let disk = oneauto_update::disk::boot_disk(&mounts).ok_or("the data partition (p5) isn't mounted from the SD card or a USB disk")?;
+        // fstab mounts /dev/sda5 when the card's p5 didn't mount: a USB stick's ext4 p5 must never be taken for the boot disk
+        // (this helper rewrites the slot directories and root partitions of the disk it finds). The disk holding the
+        // running root must be the same one.
+        let root = (|| {
+            let info = std::fs::read_to_string("/proc/self/mountinfo").ok()?;
+            let majmin = oneauto_update::disk::root_majmin(&info)?;
+            let real = std::fs::canonicalize(format!("/sys/dev/block/{majmin}")).ok()?;
+            oneauto_update::disk::disk_of_sysfs(real.to_str()?)
+        })();
+        match root {
+            Some(r) if !disk.ends_with(&format!("/{r}")) => Err(format!("the data partition is on {disk}, but the running system is on /dev/{r}: no updates until they are the same disk")),
+            _ => Ok(disk),
+        }
     }
 
     fn part(card: &str, slot: Slot) -> String {
@@ -964,6 +977,10 @@ mod linux {
             let _ = card.ensure(Mnt::None);
             // Not knowing what changed is a display change.
             let confirm = !matches!(&secs, (Ok(a), Ok(b)) if !display_changed(a, b));
+            // What this boot runs is tryboot.txt's: the screens (the sound's board) read it as what the unit has.
+            if let (_, Ok(t)) = &secs {
+                c.now = Options::from_sector(t);
+            }
             c.opts = OptState::Trial { confirm };
             c.publish_opts();
             log(&format!("hardware options on trial{}: confirming them once OneAuto runs properly", if confirm { ", and the display setting needs Keep" } else { "" }));

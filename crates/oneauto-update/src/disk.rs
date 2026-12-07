@@ -41,6 +41,21 @@ pub fn boot_disk(mounts: &str) -> Option<String> {
     split_part(src).filter(|&(_, n)| n == 5).map(|(d, _)| d.to_string())
 }
 
+/// The device number ("8:6") of the root filesystem in a mountinfo file.
+pub fn root_majmin(mountinfo: &str) -> Option<&str> {
+    mountinfo.lines().find_map(|l| {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        (f.get(4) == Some(&"/")).then(|| f.get(2).copied()).flatten()
+    })
+}
+
+/// The disk's name ("sda", "mmcblk0") from a partition's resolved sysfs path ("/sys/devices/.../block/sda/sda6").
+pub fn disk_of_sysfs(path: &str) -> Option<String> {
+    let mut parts = path.rsplit('/');
+    let (_part, disk) = (parts.next()?, parts.next()?);
+    (valid_disk(&format!("/dev/{disk}"))).then(|| disk.to_string())
+}
+
 /// Where the boot disk is, in words for the Devices page: "SD card" or "USB drive" (`sd*`, the SSD or stick on a USB 3 port).
 pub fn booted_from(disk: &str) -> &'static str {
     if disk.starts_with("/dev/sd") || disk.starts_with("sd") { "USB" } else { "SD" }
@@ -63,6 +78,17 @@ mod tests {
         for bad in ["", "/dev/sda", "/dev/mmcblk0", "/dev/sda123", "/dev/sdaaa1", "/dev/nvme0n1p5", "/dev/loop5", "/dev/mmcblkp5", "mmcblk0p5", "/dev/mmcblk0p", "/dev/sd5", "/dev/root"] {
             assert_eq!(split_part(bad), None, "{bad:?}");
         }
+    }
+
+    /// The sda5 line of fstab can mount a stick's p5 when the card's didn't: the running root's disk is what must agree.
+    #[test]
+    fn the_running_roots_disk_comes_from_mountinfo_and_sysfs() {
+        let info = "22 1 8:6 / / ro,relatime shared:1 - squashfs /dev/root ro\n30 22 0:5 / /dev rw - devtmpfs devtmpfs rw\n";
+        assert_eq!(root_majmin(info), Some("8:6"));
+        assert_eq!(root_majmin("30 22 0:5 / /dev rw - x y z\n"), None);
+        assert_eq!(disk_of_sysfs("/sys/devices/platform/scb/fd500000.pcie/usb1/1-1/host0/target0:0:0/0:0:0:0/block/sda/sda6").as_deref(), Some("sda"));
+        assert_eq!(disk_of_sysfs("/sys/devices/platform/emmc2bus/fe340000.mmc/mmc_host/mmc0/mmc0:aaaa/block/mmcblk0/mmcblk0p6").as_deref(), Some("mmcblk0"));
+        assert_eq!(disk_of_sysfs("/sys/devices/virtual/block/loop0"), None);
     }
 
     #[test]
