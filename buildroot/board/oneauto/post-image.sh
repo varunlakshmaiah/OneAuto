@@ -6,6 +6,12 @@
 set -eu
 board=$(dirname "$0")
 console=
+# 0.19.0: espeak-ng, libcamera, dream and AIS-catcher need libstdc++.so.6 (the speech helper dlopens espeak-ng, so no NEEDED
+# entry names it). The 0.18.0 image shipped without it and spoke nothing: a target that has lost it fails the build.
+if [ -n "${TARGET_DIR:-}" ] && [ -e "$TARGET_DIR/usr/lib/libespeak-ng.so.1" ] && ! [ -e "$TARGET_DIR/usr/lib/libstdc++.so.6" ]; then
+  echo "post-image.sh: the target has espeak-ng and no libstdc++.so.6" >&2
+  exit 1
+fi
 # config.txt from the board on every run: rpi-firmware installs it only when that package is rebuilt, so an edit would
 # never reach an existing output (M5 found the car card still turning both radios off).
 cp "$board/config.txt" "$1/rpi-firmware/config.txt"

@@ -45,6 +45,17 @@ while [ -n "$gone" ]; do
     rm -f "$l" && gone=1
   done
 done
+# 0.19.0: the C++ programs and libraries (espeak-ng, libcamera, dream, AIS-catcher) need libstdc++.so.6, and the speech
+# helper dlopens espeak-ng, so nothing in a static NEEDED list may have kept it. If any file names it and it is gone,
+# put the toolchain's back (post-build.sh runs with STAGING_DIR in the environment); the build fails if it is still missing.
+# shellcheck disable=SC2086  # the directories, one word each
+if grep -rlF -- libstdc++.so $elfdirs 2>/dev/null | grep -qvF "/libstdc++.so"; then
+  if ! [ -e "$t/usr/lib/libstdc++.so.6" ] && [ -n "${STAGING_DIR:-}" ]; then
+    cp -a "$STAGING_DIR"/usr/lib/libstdc++.so.6 "$STAGING_DIR"/usr/lib/libstdc++.so.6.[0-9]* "$t/usr/lib/"
+    rm -f "$t"/usr/lib/libstdc++.so.6.*-gdb.py
+  fi
+  [ -e "$t/usr/lib/libstdc++.so.6" ] || { echo "post-build.sh: files need libstdc++.so.6 and the target has none" >&2; exit 1; }
+fi
 rm -f "$t"/usr/bin/pcre2test "$t"/usr/bin/pcre2grep "$t"/usr/bin/gi-compile-repository "$t"/usr/bin/gi-decompile-typelib \
   "$t"/usr/bin/gi-inspect-typelib "$t"/usr/bin/gio "$t"/usr/bin/gio-querymodules "$t"/usr/bin/gdbus "$t"/usr/bin/gsettings \
   "$t"/usr/bin/aserver
