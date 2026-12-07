@@ -22,6 +22,7 @@ fn requests_name_a_file_under_the_two_places_only() {
         Some(Request::Install { base: Base::Media, rel: "usb-sda1/OneAuto 0.9.oaupd".into(), allow_older: true })
     );
     assert_eq!(ok("restart\n"), Some(Request::Restart));
+    assert_eq!((ok("keep\n"), ok("revert\n"), ok("keep now\n")), (Some(Request::Keep), Some(Request::Revert), None));
     for bad in [
         "install /etc/shadow",
         "install /var/lib/oneauto/../../etc/shadow",

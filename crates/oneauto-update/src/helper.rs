@@ -33,6 +33,9 @@ pub enum Request {
     Restart,
     /// Write the hardware options in `boot-options` on the data partition into the boot sectors (bootopts.rs).
     BootOptions,
+    /// The user kept the new display setting on trial, or didn't (bootopts.rs).
+    Keep,
+    Revert,
 }
 
 /// One request: `install PATH`, `install-older PATH` or `restart`. The path is absolute, under one of the two bases,
@@ -49,8 +52,11 @@ pub fn parse_request(line: &[u8]) -> Option<Request> {
     if s == "restart" {
         return Some(Request::Restart);
     }
-    if s == "bootopts" {
-        return Some(Request::BootOptions);
+    match s {
+        "bootopts" => return Some(Request::BootOptions),
+        "keep" => return Some(Request::Keep),
+        "revert" => return Some(Request::Revert),
+        _ => {}
     }
     let (allow_older, path) = match s.split_once(' ')? {
         ("install", p) => (false, p),

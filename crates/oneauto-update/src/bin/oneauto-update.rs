@@ -37,7 +37,7 @@ mod linux {
     use std::time::{Duration, Instant};
 
     use oneauto_update::Error;
-    use oneauto_update::bootopts::{Options, apply_sector};
+    use oneauto_update::bootopts::{OptState, OptStatus, Options, Prepared, arm_options, commit_options, display_changed, prepare, rollback_options, trial_rule};
     use oneauto_update::format::{Header, Release, hex32, read_header, verify_payload};
     use oneauto_update::health::{HealthSample, HealthSource, Rule, Verdict, watch};
     use oneauto_update::helper::{
@@ -401,26 +401,39 @@ mod linux {
         Ok(d)
     }
 
-    fn read_record(dir: &OwnedFd) -> Option<Record> {
-        let fd = rustix::fs::openat(dir, "state", OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC, Mode::empty()).ok()?;
+    fn read_named(dir: &OwnedFd, name: &str) -> Option<String> {
+        let fd = rustix::fs::openat(dir, name, OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC, Mode::empty()).ok()?;
         let f = File::from(fd);
         if !f.metadata().ok()?.is_file() {
             return None;
         }
         let mut s = String::new();
         f.take(MAX_STATUS).read_to_string(&mut s).ok()?;
-        Record::parse(&s)
+        Some(s)
     }
 
-    fn write_record(dir: &OwnedFd, r: &Record) -> io::Result<()> {
+    /// `text` as the file `name` in the state directory (empty: the file removed), whole or not at all.
+    fn write_named(dir: &OwnedFd, name: &str, text: &str) -> io::Result<()> {
+        if text.is_empty() {
+            let _ = rustix::fs::unlinkat(dir, name, AtFlags::empty());
+            return Ok(rustix::fs::fsync(dir)?);
+        }
         let _ = rustix::fs::unlinkat(dir, "state.tmp", AtFlags::empty());
         let fd = rustix::fs::openat(dir, "state.tmp", OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC, Mode::from_raw_mode(0o600))?;
         let mut f = File::from(fd);
-        f.write_all(r.render().as_bytes())?;
+        f.write_all(text.as_bytes())?;
         f.sync_all()?;
-        rustix::fs::renameat(dir, "state.tmp", dir, "state")?;
+        rustix::fs::renameat(dir, "state.tmp", dir, name)?;
         rustix::fs::fsync(dir)?;
         Ok(())
+    }
+
+    fn read_record(dir: &OwnedFd) -> Option<Record> {
+        Record::parse(&read_named(dir, "state")?)
+    }
+
+    fn write_record(dir: &OwnedFd, r: &Record) -> io::Result<()> {
+        write_named(dir, "state", &r.render())
     }
 
     // ---- the daemon ----------------------------------------------------------------------------------------------
@@ -436,6 +449,15 @@ mod linux {
         armed: Option<(Slot, oneauto_update::format::Version)>,
         /// L6: installs started this boot.
         installs: u32,
+        /// New hardware options: prepared in tryboot.txt's sector, tried by a restart, committed or dropped (bootopts.rs).
+        opts: OptState,
+        /// The committed sector's options, and why the last change didn't happen ("" none).
+        now: Options,
+        opts_reason: String,
+        /// The options of a trial that failed, kept on the data partition: not tried again until they are asked for again.
+        opts_failed: Option<String>,
+        /// The person's word on the display setting on trial: kept (true) or not.
+        kept: Option<bool>,
     }
 
     fn lock(c: &Mutex<Ctx>) -> MutexGuard<'_, Ctx> {
@@ -452,6 +474,31 @@ mod linux {
             if let Err(e) = r {
                 log(&format!("status: {e}"));
             }
+        }
+
+        /// `/run/oneauto-update/options`, for the Hardware options page and the screen's "Keep this display setting?".
+        fn publish_opts(&self) {
+            let p = format!("{RUN}/options");
+            let tmp = format!("{p}.tmp");
+            let text = OptStatus { state: self.opts, now: self.now.clone(), reason: self.opts_reason.clone(), tried: self.opts_failed.as_deref().map(Options::parse) }.render();
+            let r = std::fs::write(&tmp, text)
+                .and_then(|()| std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644)))
+                .and_then(|()| std::fs::rename(&tmp, &p));
+            if let Err(e) = r {
+                log(&format!("options status: {e}"));
+            }
+        }
+
+        /// Remembers (or, `None`, forgets) the options of a failed trial.
+        fn set_failed(&mut self, failed: Option<(String, String)>) {
+            let text = failed.as_ref().map_or(String::new(), |(o, why)| format!("{o}{why}\n"));
+            if let Some(d) = &self.state
+                && let Err(e) = write_named(d, "bootopts-failed", &text)
+            {
+                log(&format!("the failed options: {e}"));
+            }
+            self.opts_reason = failed.as_ref().map_or(String::new(), |f| f.1.clone());
+            self.opts_failed = failed.map(|f| f.0);
         }
 
         fn save(&mut self, r: Record) {
@@ -516,12 +563,24 @@ mod linux {
             record: None,
             armed: None,
             installs: 0,
+            opts: OptState::Idle,
+            now: Options::default(),
+            opts_reason: String::new(),
+            opts_failed: None,
+            kept: None,
         };
         ctx.record = ctx.state.as_ref().and_then(read_record);
+        if let Some(t) = ctx.state.as_ref().and_then(|d| read_named(d, "bootopts-failed")) {
+            let (o, why) = t.split_once('\n').unwrap_or((&t, ""));
+            (ctx.opts_failed, ctx.opts_reason) = (Some(format!("{o}\n")), why.trim_end().to_string());
+        }
         let mut start = Start::Normal;
         match open_card() {
-            Ok((card, facts, firmware)) => {
+            Ok((mut card, facts, firmware)) => {
                 ctx.running.firmware = firmware;
+                if let Ok(sec) = card.read_sector(Sector::Config) {
+                    ctx.now = Options::from_sector(&sec);
+                }
                 ctx.status.slot = Some(facts.booted);
                 let (new, s) = on_start(&facts, ctx.record.clone());
                 if let Some(r) = new {
@@ -550,12 +609,19 @@ mod linux {
             log(&format!("slot {} is on trial: confirming it once it runs properly", slot.prefix()));
         }
         ctx.publish();
+        ctx.publish_opts();
         let r = &ctx.running.release;
         log(&format!("ready: {} {} in slot {}", r.version, r.kind.as_str(), ctx.status.slot.map_or("?", |s| s.prefix())));
         let ctx = Arc::new(Mutex::new(ctx));
         if let Start::Trial(slot) = start {
             let c = ctx.clone();
             std::thread::spawn(move || trial(&c, slot));
+        } else if lock(&ctx).card.as_ref().is_some_and(|(_, f)| f.options_trial()) {
+            let c = ctx.clone();
+            std::thread::spawn(move || options_trial(&c));
+        } else {
+            // Options chosen while this process wasn't taking requests (an update, a restart): tried now.
+            sync_options(&ctx, false);
         }
         requests(&ctx)
     }
@@ -637,6 +703,8 @@ mod linux {
                 log(&format!("updated: {} confirmed in slot {}", rec.version, slot.prefix()));
                 c.status.state = State::Idle;
                 c.publish();
+                drop(c);
+                sync_options(ctx, false);
             }
         }
     }
@@ -694,7 +762,9 @@ mod linux {
                 }
                 Some(Request::Install { base, rel, allow_older }) => do_install(ctx, base, &rel, allow_older),
                 Some(Request::Restart) => do_restart(ctx),
-                Some(Request::BootOptions) => do_bootopts(ctx),
+                Some(Request::BootOptions) => sync_options(ctx, true),
+                Some(Request::Keep) => answer(ctx, true),
+                Some(Request::Revert) => answer(ctx, false),
                 // A writer that opened and wrote nothing (or holds the FIFO open) costs a 2 s wait, never a log line.
                 None if buf.is_empty() => {}
                 None => log("a request it doesn't take: ignored"),
@@ -727,7 +797,7 @@ mod linux {
 
     fn do_install(ctx: &Mutex<Ctx>, base: Base, rel: &str, allow_older: bool) {
         let mut c = lock(ctx);
-        if matches!(c.status.state, State::Unavailable(_) | State::Trial { .. }) {
+        if matches!(c.status.state, State::Unavailable(_) | State::Trial { .. }) || matches!(c.opts, OptState::Trial { .. }) {
             log("install refused: no update can be installed now");
             return;
         }
@@ -738,6 +808,11 @@ mod linux {
         }
         c.installs += 1;
         c.armed = None;
+        // The install points tryboot.txt at the committed slot first: options waiting there are prepared again afterwards.
+        if matches!(c.opts, OptState::Ready { .. }) {
+            c.opts = OptState::Idle;
+            c.publish_opts();
+        }
         let (keys, running) = (c.keys.clone(), c.running.clone());
         drop(c);
         let checked = (|| -> Result<(File, Header), String> {
@@ -790,12 +865,25 @@ mod linux {
         c.card = Some((card, facts));
         match r {
             Ok(slot) => {
+                // The trial's sector carries the hardware options too (its config.txt is the build's own). If it can't (the
+                // new config.txt leaves no room for them, the file can't be read as text, the sector can't be written) the
+                // trial is not armed: it would boot without them, pass its health check and commit that (a DSI-only unit
+                // would then have no picture).
+                let now = c.now.clone();
+                let armed = match read_options() {
+                    Ok(o) => o,
+                    Err(e) => {
+                        log(&format!("hardware options: {e}: the committed ones are carried over"));
+                        Some(now)
+                    }
+                }
+                .map_or(Ok(()), |o| c.card.as_mut().map_or(Ok(()), |(card, _)| arm_options(card, &o)));
+                if let Err(e) = armed {
+                    drop(c);
+                    return fail(ctx, format!("{target} can't carry your hardware options ({e}), so it was not installed: choose fewer options, or wait for a version that has room"));
+                }
                 log(&format!("{target} is in slot {} and read back; tryboot.txt names it: restart to try it", slot.prefix()));
                 c.armed = Some((slot, target.clone()));
-                // The trial's sector carries the hardware options too (its config.txt is the build's own).
-                if let Some((card, _)) = c.card.as_mut() {
-                    apply_options(card, &[Sector::Tryboot]);
-                }
                 c.status.state = State::Ready { target };
                 c.publish();
             }
@@ -806,51 +894,161 @@ mod linux {
         }
     }
 
-    /// The options file as the helper takes it: OneAuto's `boot-options`, opened beneath the data partition, 256 bytes.
-    fn read_options() -> Options {
-        let text = open_beneath(Base::Data, "boot-options").ok().map(|f| {
-            let mut s = String::new();
-            let _ = f.take(256).read_to_string(&mut s);
-            s
-        });
-        Options::parse(&text.unwrap_or_default())
-    }
-
-    /// `sectors` of the card with the options applied, each rewritten only if it changes. Errors are logged, never fatal.
-    fn apply_options(card: &mut RealCard, sectors: &[Sector]) -> bool {
-        let o = read_options();
-        let mut ok = true;
-        for &s in sectors {
-            let r = card.read_sector(s).map_err(|e| e.to_string()).and_then(|old| {
-                let new = apply_sector(&old, &o).map_err(|e| e.to_string())?;
-                if new != old { card.write_sector(s, &new).map_err(|e| e.to_string()) } else { Ok(()) }
-            });
-            if let Err(e) = r {
-                log(&format!("hardware options ({}): {s:?}: {e}", o.text().trim_end()));
-                ok = false;
-            }
+    /// The options file as the helper takes it: OneAuto's `boot-options`, opened beneath the data partition. No file is
+    /// `None` (nothing was ever chosen: nothing to change). A file that can't be read as text is an error, never "the
+    /// defaults": those would take out the overlays a unit boots its screen with.
+    fn read_options() -> Result<Option<Options>, String> {
+        if std::fs::symlink_metadata(format!("{DATA}/boot-options")).is_err_and(|e| e.kind() == io::ErrorKind::NotFound) {
+            return Ok(None);
         }
-        ok
+        let mut bytes = Vec::new();
+        open_beneath(Base::Data, "boot-options")?.take(1024).read_to_end(&mut bytes).map_err(|e| format!("boot-options: {e}"))?;
+        let text = String::from_utf8(bytes).map_err(|_| "boot-options isn't text".to_string())?;
+        Ok(Some(Options::parse(&text)))
     }
 
-    /// Only while nothing is being written or tried: both sectors name the committed slot then.
-    fn do_bootopts(ctx: &Mutex<Ctx>) {
+    /// New options from the file into tryboot.txt's sector, to be tried by a restart (`restart` request): never into the
+    /// committed sector, which a bad display or board overlay could leave without a picture. `asked`: the person just
+    /// chose them (the options of a failed trial are tried again then, not by themselves at the next start). Called at
+    /// start-up and when an update's trial ends too, so a request that came while the helper was busy isn't lost.
+    fn sync_options(ctx: &Mutex<Ctx>, asked: bool) {
         let mut c = lock(ctx);
-        if !matches!(c.status.state, State::Idle) {
-            log("hardware options refused: an update is being written or tried");
+        if !matches!(c.status.state, State::Idle | State::Failed(_)) || c.armed.is_some() || matches!(c.opts, OptState::Trial { .. }) {
+            return log("hardware options wait: an update is being written or tried");
+        }
+        let o = match read_options() {
+            Ok(Some(o)) => o,
+            Ok(None) => return,
+            Err(e) => {
+                c.opts_reason = format!("the hardware options file can't be read ({e}): nothing was changed");
+                log(&c.opts_reason);
+                return c.publish_opts();
+            }
+        };
+        if asked {
+            c.set_failed(None);
+        } else if c.opts_failed.as_deref() == Some(o.text().as_str()) {
             return;
         }
-        let Some((card, _)) = c.card.as_mut() else { return log("hardware options: no card") };
-        if apply_options(card, &[Sector::Config, Sector::Tryboot]) {
-            log("hardware options written to the boot sectors: they apply at the next start");
+        let r = match c.card.as_mut() {
+            Some((card, facts)) => {
+                let r = prepare(card, facts, &o);
+                let _ = card.ensure(Mnt::None);
+                r
+            }
+            None => return log("hardware options: no card"),
+        };
+        match r {
+            Ok(Prepared::Nothing) => c.opts = OptState::Idle,
+            Ok(Prepared::Ready { confirm }) => {
+                log(&format!("hardware options {} are in tryboot.txt: a restart tries them", o.text().trim_end()));
+                (c.opts, c.opts_reason) = (OptState::Ready { confirm }, String::new());
+            }
+            Err(e) => {
+                log(&format!("hardware options {}: {e}", o.text().trim_end()));
+                c.opts = OptState::Idle;
+                c.set_failed(Some((o.text(), e.to_string())));
+            }
         }
-        let _ = card.ensure(Mnt::None);
+        c.publish_opts();
+    }
+
+    /// This boot is the trial of new hardware options (tryboot.txt's sector, the committed slot): the update trial's rule, and
+    /// for a display change the person's Keep too, which a screen that stays dark can't give. Committed or dropped here;
+    /// dropped, the options are remembered as failed and the unit restarts into the committed sector.
+    fn options_trial(ctx: &Mutex<Ctx>) {
+        let confirm = {
+            let mut c = lock(ctx);
+            let Some((card, _)) = c.card.as_mut() else { return };
+            let secs = (card.read_sector(Sector::Config), card.read_sector(Sector::Tryboot));
+            let _ = card.ensure(Mnt::None);
+            // Not knowing what changed is a display change.
+            let confirm = !matches!(&secs, (Ok(a), Ok(b)) if !display_changed(a, b));
+            c.opts = OptState::Trial { confirm };
+            c.publish_opts();
+            log(&format!("hardware options on trial{}: confirming them once OneAuto runs properly", if confirm { ", and the display setting needs Keep" } else { "" }));
+            confirm
+        };
+        let (rule, mut seen) = (trial_rule(confirm), Seen { ui_up: None });
+        let v = loop {
+            let mut s = seen.sample();
+            let kept = lock(ctx).kept;
+            if kept == Some(false) {
+                break Verdict::RollBack("the new display setting wasn't kept".into());
+            }
+            // Healthy, for a display setting, is also kept.
+            s.healthy &= !confirm || kept == Some(true);
+            match rule.decide(boottime(), &s) {
+                Verdict::Wait => std::thread::sleep(Duration::from_secs(1)),
+                Verdict::RollBack(_) if confirm && kept.is_none() && s.exits == 0 && s.ui_up.is_some() => {
+                    break Verdict::RollBack("the new display setting wasn't kept in time".into());
+                }
+                v => break v,
+            }
+        };
+        let mut c = lock(ctx);
+        let wanted = read_options().ok().flatten().map(|o| o.text());
+        let done = match c.card.as_mut() {
+            Some((card, facts)) => {
+                let v = match v {
+                    Verdict::Confirm => commit_options(card, facts).map(|()| Verdict::Confirm).unwrap_or_else(|e| Verdict::RollBack(format!("the new setting couldn't be written ({e})"))),
+                    v => v,
+                };
+                let tried = card.read_sector(Sector::Tryboot).map(|s| Options::from_sector(&s).text()).unwrap_or_default();
+                let now = card.read_sector(Sector::Config).map(|s| Options::from_sector(&s));
+                if matches!(v, Verdict::RollBack(_))
+                    && let Err(e) = rollback_options(card)
+                {
+                    log(&format!("tryboot.txt back to config.txt: {e}"));
+                }
+                let _ = card.ensure(Mnt::None);
+                Some((v, tried, now))
+            }
+            None => None,
+        };
+        let Some((v, tried, now)) = done else { return };
+        c.opts = OptState::Idle;
+        if let Ok(now) = now {
+            c.now = now;
+        }
+        match v {
+            Verdict::RollBack(why) => {
+                log(&format!("hardware options dropped: {why}; restarting into the committed ones"));
+                c.set_failed(Some((wanted.unwrap_or(tried), format!("The new hardware setting was undone: {why}."))));
+                c.publish_opts();
+                drop(c);
+                reboot();
+            }
+            _ => {
+                log("hardware options confirmed: config.txt has them from now on");
+                c.set_failed(None);
+                c.publish_opts();
+            }
+        }
+    }
+
+    /// The person's word on the display setting on trial.
+    fn answer(ctx: &Mutex<Ctx>, keep: bool) {
+        let mut c = lock(ctx);
+        if matches!(c.opts, OptState::Trial { confirm: true }) {
+            c.kept = Some(keep);
+        }
     }
 
     fn do_restart(ctx: &Mutex<Ctx>) {
         let mut c = lock(ctx);
         let Some((slot, version)) = c.armed.clone() else {
-            log("restart refused: no update is ready");
+            // Not an update: new hardware options waiting in tryboot.txt (bootopts.rs).
+            if matches!(c.opts, OptState::Ready { .. }) {
+                if let Err(e) = std::fs::write(format!("{RUN}/tryboot"), b"1\n") {
+                    return log(&format!("{RUN}/tryboot: {e}"));
+                }
+                log("restarting to try the hardware options");
+                drop(c);
+                reboot();
+            } else {
+                log("restart refused: no update is ready");
+            }
             return;
         };
         let previous = c.running.release.version.clone();

@@ -448,3 +448,145 @@ fn nothing_is_written_during_a_trial_and_progress_is_reported() {
     assert_eq!(sim.writes, before);
     assert_eq!(slots::sector_slot(&sim.disk.config), Some(Slot::A));
 }
+
+// ---- new hardware options are a trial, never a write to the committed sector first (bootopts.rs) ----------------------
+
+use oneauto_update::bootopts::{Options, Prepared, arm_options, commit_options, prepare, rollback_options, trial_rule};
+
+fn dsi() -> Options {
+    Options { display: "dsi-official-7".into(), audio: String::new(), usb_device: None }
+}
+
+/// Whether the sector the firmware would read (`flag`: tryboot.txt) loads the DSI panel's overlay.
+fn panel_overlay(d: &Disk, flag: bool) -> bool {
+    String::from_utf8_lossy(if flag { &d.tryboot } else { &d.config }).contains("dtoverlay=vc4-kms-dsi-7inch")
+}
+
+/// A display change a dark screen can't keep: the committed sector is never touched, the trial boots the overlay, no
+/// first picture (or no "Keep") rolls it back, and the next start, and every one after it, is the old sector's.
+#[test]
+fn a_display_option_that_leaves_the_screen_dark_reverts_by_itself() {
+    let before = Sim::flash(&Build::new("0.7.0")).disk.config;
+    let secs = std::time::Duration::from_secs;
+    for (name, sample, at) in [
+        // Dark: the first frame never comes.
+        ("no first frame", HealthSample { ui_up: None, healthy: false, exits: 0 }, 91),
+        // The frame comes, OneAuto is up, nobody taps Keep (the screen can't be seen).
+        ("not kept", HealthSample { ui_up: Some(secs(2)), healthy: false, exits: 0 }, 40),
+    ] {
+        let mut sim = Sim::flash(&Build::new("0.7.0"));
+        let facts = sim.facts.unwrap();
+        assert_eq!(prepare(&mut sim, &facts, &dsi()), Ok(Prepared::Ready { confirm: true }), "{name}");
+        assert_eq!(sim.disk.config, before, "{name}: the committed sector is untouched");
+        // A power cycle (no tryboot restart) boots the committed sector.
+        assert!(sim.power_on() && !panel_overlay(&sim.disk, false));
+        assert!(sim.reboot(true), "{name}: the trial boots");
+        let f = sim.facts.unwrap();
+        assert!(f.options_trial() && f.trial().is_none(), "{name}");
+        match trial_rule(true).decide(secs(at), &sample) {
+            Verdict::RollBack(_) => rollback_options(&mut sim).unwrap(),
+            v => panic!("{name}: {v:?}"),
+        }
+        assert!(sim.reboot(false));
+        assert_eq!((&sim.disk.config, &sim.disk.tryboot), (&before, &before), "{name}");
+        // A stray tryboot restart afterwards boots nothing new either.
+        assert!(sim.reboot(true) && !panel_overlay(&sim.disk, true), "{name}");
+    }
+}
+
+#[test]
+fn a_kept_display_option_is_committed_and_survives_power_cuts_at_every_write() {
+    let before = Sim::flash(&Build::new("0.7.0")).disk.config;
+    // The trial sector, then (kept and healthy) the commit: two writes, each one cut in turn.
+    let cycle = |cut: Option<usize>| -> (Sim, bool) {
+        let mut sim = Sim::flash(&Build::new("0.7.0"));
+        sim.cut_at = cut;
+        let facts = sim.facts.unwrap();
+        if prepare(&mut sim, &facts, &dsi()).is_err() {
+            return (sim, false);
+        }
+        assert!(sim.reboot(true));
+        let facts = sim.facts.unwrap();
+        let h = HealthSample { ui_up: Some(std::time::Duration::from_secs(2)), healthy: true, exits: 0 };
+        assert_eq!(trial_rule(true).decide(std::time::Duration::from_secs(12), &h), Verdict::Confirm);
+        let done = commit_options(&mut sim, &facts).is_ok();
+        (sim, done)
+    };
+    let (sim, done) = cycle(None);
+    assert!(done && panel_overlay(&sim.disk, false), "committed: config.txt has the overlay now");
+    for k in 0..2 {
+        let (mut sim, done) = cycle(Some(k));
+        assert!(!done, "write {k} was cut");
+        assert!(sim.power_on(), "write {k}: the card boots");
+        assert!(slots::sector_slot(&sim.disk.config) == Some(Slot::A));
+        assert!(sim.disk.config == before || panel_overlay(&sim.disk, false), "write {k}: whole, old or new");
+    }
+}
+
+/// Nothing to do when the options are committed already, and an update's trial is never disturbed.
+#[test]
+fn options_already_committed_or_during_an_update_trial_change_nothing() {
+    let mut sim = Sim::flash(&Build::new("0.7.0"));
+    let facts = sim.facts.unwrap();
+    let writes = sim.writes;
+    assert_eq!(prepare(&mut sim, &facts, &Options::default()), Ok(Prepared::Nothing));
+    assert_eq!(sim.writes, writes);
+    // A non-display option: no Keep needed (the health rule alone commits it).
+    let board = Options { audio: "hifiberry-dac".into(), ..Options::default() };
+    assert_eq!(prepare(&mut sim, &facts, &board), Ok(Prepared::Ready { confirm: false }));
+    // Back to what config.txt has: tryboot.txt follows.
+    assert_eq!(prepare(&mut sim, &facts, &Options::default()), Ok(Prepared::Nothing));
+    assert_eq!(sim.disk.tryboot, sim.disk.config);
+    assert_eq!(commit_options(&mut sim, &facts), Err(Error::Busy), "no trial, no commit");
+    // During an update's trial.
+    let mut sim = Sim::flash(&Build::new("0.7.0"));
+    let v2 = Build::new("0.8.0");
+    sim.builds.push(v2.clone());
+    let file = v2.update();
+    let mut r = file.as_slice();
+    let header = read_header(&mut r, &[public_key(&SEED)]).unwrap();
+    let f = sim.facts.unwrap();
+    install(&mut sim, &f, &header, &mut r, &mut |_, _| {}).unwrap();
+    assert!(sim.reboot(true));
+    let trial = sim.facts.unwrap();
+    let writes = sim.writes;
+    assert_eq!(prepare(&mut sim, &trial, &dsi()), Err(Error::Busy));
+    assert_eq!(sim.writes, writes);
+}
+
+/// The new build's config.txt is so full that the chosen options no longer fit its sector. The install must not arm the
+/// trial (a DSI-only unit would boot plain HDMI, pass the health check and commit a dark screen).
+#[test]
+fn an_install_whose_options_do_not_fit_is_not_armed() {
+    // The board's config.txt without its comments (the manifest limits a config.txt's size), padded to one line short of full.
+    let mut full = slot_config(BOARD).unwrap().body;
+    let body = full.len() + "[all]\nos_prefix=a/\n".len();
+    for _ in 0..506usize.saturating_sub(body).div_ceil(4) {
+        full.push_str("p=1\n");
+    }
+    let mut v2 = Build::new("0.8.0");
+    v2.boot[0].1 = full.into_bytes();
+    let mut sim = Sim::flash(&Build::new("0.7.0"));
+    sim.builds.push(v2.clone());
+    let file = v2.update();
+    let mut r = file.as_slice();
+    let header = read_header(&mut r, &[public_key(&SEED)]).unwrap();
+    let f = sim.facts.unwrap();
+    install(&mut sim, &f, &header, &mut r, &mut |_, _| {}).unwrap();
+    assert_eq!(slots::sector_slot(&sim.disk.tryboot), Some(Slot::B), "install armed the new slot");
+    assert!(arm_options(&mut sim, &dsi()).is_err());
+    assert_eq!(sim.disk.tryboot, sim.disk.config, "not armed: tryboot.txt names the committed slot again");
+    assert!(sim.reboot(true));
+    assert_eq!(sim.version.as_deref(), Some("0.7.0"));
+    // The same options on a build with room ride along in the trial's sector.
+    let mut sim = Sim::flash(&Build::new("0.7.0"));
+    let ok = Build::new("0.8.0");
+    sim.builds.push(ok.clone());
+    let file = ok.update();
+    let mut r = file.as_slice();
+    let header = read_header(&mut r, &[public_key(&SEED)]).unwrap();
+    let f = sim.facts.unwrap();
+    install(&mut sim, &f, &header, &mut r, &mut |_, _| {}).unwrap();
+    arm_options(&mut sim, &dsi()).unwrap();
+    assert!(panel_overlay(&sim.disk, true) && slots::sector_slot(&sim.disk.tryboot) == Some(Slot::B));
+}
