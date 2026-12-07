@@ -195,7 +195,7 @@ parts() {
     # No leading zero: "08" is a bad octal number in $(( )) (a root daemon that aborts), "010" is 8.
     case $x in '' | *[!0-9]* | ???* | 0?) log "parts: the parts file has junk; ignored"; return 0 ;; esac
   done
-  ka=$1 kb=$2 ks=$3 fanp=$4 ring=$5
+  ka=$1 kb=$2 ks=$3 fanp=$4
   gpio_base || return 0
   : >"$d/parts.tmp"
   if [ "$ka" != 0 ] && [ "$kb" != 0 ] && [ "$ks" != 0 ]; then
@@ -205,6 +205,7 @@ parts() {
       kn=''
       for pin in "$ka" "$kb" "$ks"; do
         if grep -q " $pin " "$d/outputs" 2>/dev/null; then log "parts: GPIO $pin is an output this boot; the knob refused"; kn=''; break; fi
+        # shellcheck disable=SC2015
         free_pin "$pin" && gpio_export "$pin" && echo in >"$g/direction" && echo "$pin" >>"$d/inputs" || { kn=''; break; }
         kn="$kn $n"
       done

@@ -768,7 +768,9 @@ grep -qF 'name=$name$sfx' "$br" || fail "an opt-in build's release would overwri
 ! grep -E '^#.*CONFIG_' "$kf" | grep -vE '^# CONFIG_[A-Z0-9_]+ is not set$' || fail "a comment in $kf names a symbol"
 # It trims; it does not turn off anything the image needs: no symbol it unsets is set by linux.fragment, and it sets none of the
 # car's "is not set" lines.
+# shellcheck disable=SC2013
 for s in $(sed -n 's/^# \(CONFIG_[A-Z0-9_]*\) is not set$/\1/p' "$kf"); do ! grep -q "^$s=" "$frag" || fail "linux.fragment sets $s, which linux-fast.fragment unsets"; done
+# shellcheck disable=SC2013
 for s in $(sed -n 's/^\(CONFIG_[A-Z0-9_]*\)=.*/\1/p' "$kf"); do ! grep -q "^# $s is not set" "$frag" || fail "linux-fast.fragment sets $s, which linux.fragment unsets"; done
 for s in CONFIG_MODULES CONFIG_DRM_VC4 CONFIG_SND_BCM2835 CONFIG_SQUASHFS CONFIG_EXT4_FS CONFIG_USB_XHCI_HCD CONFIG_BCM2835_WDT CONFIG_SECCOMP CONFIG_NET CONFIG_INET CONFIG_UNIX CONFIG_BT; do
   ! grep -q "^# $s is not set" "$kf" || fail "linux-fast.fragment turns off $s"
@@ -783,6 +785,7 @@ echo "ok $t"
 
 t=gpu_is_opt_in # docs/design/boot-6s.md section 7: no Mesa, EGL or GPU kernel driver in the default or dev image
 gf=buildroot/configs/oneauto_gpu.fragment
+# shellcheck disable=SC2015
 [ -f "$gf" ] && [ -f $board/linux-gpu.fragment ] || fail "no GPU fragments"
 ! grep -qE '^BR2_PACKAGE_(MESA3D|LIBGBM|LIBEGL|LIBGLES|LIBGL|LIBGLVND|LIBDRM_V3D|WAYLAND)[A-Z0-9_]*=' "$car" "$dev" || fail "the car or dev defconfig has a GPU package"
 ! grep -q 'oneauto_gpu\|linux-gpu' "$car" "$dev" || fail "a defconfig names the GPU fragments"

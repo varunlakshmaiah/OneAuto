@@ -179,6 +179,7 @@ n=oneauto-$v-rpi4
 # B3: an opt-in build's release carries its suffix, so it cannot overwrite the default build's files.
 rel car -fastboot
 [ "$rc" = 0 ] || fail "opt-in release failed: $(cat "$r/out.txt")"
+# shellcheck disable=SC2012
 [ "$(ls "$r/dist" | head -n 1)" = "$n-fastboot.img.xz" ] || fail "an opt-in release is named like the default: $(ls "$r/dist")"
 rel car
 [ "$rc" = 0 ] || fail "release failed: $(cat "$r/out.txt")"
