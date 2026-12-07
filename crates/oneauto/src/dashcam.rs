@@ -553,7 +553,7 @@ mod tests {
         }
     }
 
-    fn until(what: &str, f: impl Fn() -> bool) {
+    fn until(what: &str, mut f: impl FnMut() -> bool) {
         let t = Instant::now();
         while !f() {
             assert!(t.elapsed() < Duration::from_secs(20), "{what}");

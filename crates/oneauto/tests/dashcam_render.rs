@@ -22,7 +22,12 @@ fn view(drive: bool, enabled: bool, state: State, n: usize) -> oneauto::dashcam:
         drive,
         free: drive.then_some(118_400_000_000),
         clips,
+        older: 0,
+        used: 0,
         incident: false,
+        incident_failed: false,
+        note: None,
+        candidate: None,
     }
 }
 
@@ -88,6 +93,11 @@ fn render_dashcam_to_png() {
         ui.set_screen(Screen::Dashcam);
         ui.set_dashcam_flags(false, false);
         shot(&mut ui, w, h, &out, "8-drive-full");
+        // A labelled drive nobody paired: offered with its size; a paired one with many clips (the newest 200 listed).
+        ui.set_dashcam(oneauto::dashcam::View { candidate: Some(oneauto_dashcam::store::Candidate { fs: "FAT".into(), size: 31_914_983_424 }), ..view(false, true, State::NoDrive, 0) });
+        shot(&mut ui, w, h, &out, "10-unpaired-drive");
+        ui.set_dashcam(oneauto::dashcam::View { older: 5600, used: 31_000_000_000, note: Some("The microphone chosen under Sound is not plugged in: recording without sound".into()), ..view(true, true, State::Recording, 200) });
+        shot(&mut ui, w, h, &out, "11-many-clips-paired");
         ui.set_screen(Screen::Settings);
         // Vehicle (fifth group), its Cameras section (the fifth).
         let mut s = fresh();

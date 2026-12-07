@@ -101,7 +101,7 @@ pub fn model(v: Option<&View>, sel: Option<&str>, ask: bool, off: &dyn Fn(u64) -
     let prot = v.clips.iter().filter(|c| c.protected).count();
     // No drive in use, but a labelled one is plugged in: it is offered, with its size, never recorded to by label alone.
     let (storage_title, storage_help) = match &v.candidate {
-        Some(c) if !v.drive => ("Drive found: not yet in use", candidate_help(c)),
+        Some(c) if !v.drive => ("Drive not in use", candidate_help(c)),
         _ => ("Storage needed", DRIVE_HELP.to_string()),
     };
     let (title, body, tone) = match &v.state {
@@ -216,7 +216,7 @@ mod tests {
         let none = View { drive: false, free: None, clips: vec![], ..view(State::NoDrive) };
         let m = model(Some(&none), None, false, &|_| 0, u24());
         assert_eq!((m.title.as_str(), m.tone, m.can_incident), ("Storage needed", 2, false));
-        assert!(m.body.contains("named OneAutoCam") && m.body.contains("ext4 or FAT32") && m.body.contains("never formats or erases"), "{}", m.body);
+        assert!(m.body.contains("named OneAutoCam") && m.body.contains("ext4 (best) or FAT32") && m.body.contains("never formats or erases"), "{}", m.body);
         assert_eq!(m.space, "No dashcam drive is plugged in.");
         assert!(m.empty.contains("no dashcam drive"));
         assert_eq!(model(Some(&view(State::Full)), None, false, &|_| 0, u24()).title, "The drive is full");
@@ -236,7 +236,7 @@ mod tests {
         use oneauto_dashcam::store::Candidate;
         let none = View { drive: false, free: None, clips: vec![], used: 0, candidate: Some(Candidate { fs: "FAT".into(), size: 31_914_983_424 }), ..view(State::NoDrive) };
         let m = model(Some(&none), None, false, &|_| 0, u24());
-        assert_eq!((m.title.as_str(), m.tone, m.action.as_str()), ("Drive found: not yet in use", 2, "Use this drive"));
+        assert_eq!((m.title.as_str(), m.tone, m.action.as_str()), ("Drive not in use", 2, "Use this drive"));
         assert!(m.body.contains("labelled OneAutoCam") && m.body.contains("31.9 GB") && m.body.contains("FAT") && m.body.contains("only read until you tap Use this drive"), "{}", m.body);
         assert_eq!(m.space, "A drive labelled OneAutoCam is plugged in, not yet in use.");
         assert_eq!(drive_action(&none).unwrap().1, crate::dashcam::DashCmd::Pair);

@@ -3108,9 +3108,9 @@ fn focus_moves_on_every_page() {
         assert_focus_graph(&mut ui, &format!("{theme} {w}x{h} Dashcam, no drive"));
         ui.set_dashcam(dash_view(true, oneauto_dashcam::recorder::State::Recording));
         assert_focus_graph(&mut ui, &format!("{theme} {w}x{h} Dashcam, recording"));
-        ui.input(UiInput::Key(UiKey::Next));
-        ui.input(UiInput::Key(UiKey::Next));
-        ui.input(UiInput::Key(UiKey::Next));
+        for _ in 0..4 {
+            ui.input(UiInput::Key(UiKey::Next)); // Back, Save incident, Forget drive, the first row
+        }
         ui.input(UiInput::Key(UiKey::Enter)); // the first row
         assert_eq!(ui.take_actions(), []);
         assert_focus_graph(&mut ui, &format!("{theme} {w}x{h} Dashcam, a clip chosen"));
@@ -3564,7 +3564,12 @@ fn dash_view(drive: bool, state: oneauto_dashcam::recorder::State) -> oneauto::d
         drive,
         free: drive.then_some(118_000_000_000),
         clips,
+        older: 0,
+        used: 0,
         incident: false,
+        incident_failed: false,
+        note: None,
+        candidate: None,
     }
 }
 
@@ -3584,7 +3589,7 @@ fn dashcam_page_buttons_and_the_delete_question() {
     assert!(!names(&mut ui).contains(&"DashIncident".to_string()), "not recording: nothing to save");
     ui.set_dashcam(dash_view(true, State::Recording));
     let k = |ui: &mut Ui, key| ui.input(UiInput::Key(key));
-    (0..3).for_each(|_| k(&mut ui, UiKey::Next)); // Back, Save incident, the first row
+    (0..4).for_each(|_| k(&mut ui, UiKey::Next)); // Back, Save incident, Forget drive, the first row
     k(&mut ui, UiKey::Enter);
     let after = names(&mut ui);
     for b in ["DashPlay", "DashProtect", "DashDelete"] {
@@ -3602,4 +3607,23 @@ fn dashcam_page_buttons_and_the_delete_question() {
     k(&mut ui, UiKey::Back);
     assert!(names(&mut ui).contains(&"DashDelete".to_string()), "kept");
     assert_eq!(ui.take_actions(), []);
+}
+
+/// M5: a labelled drive nobody paired is offered with a button that pairs it; the paired drive offers Forget.
+#[test]
+fn the_dashcam_page_pairs_and_forgets_a_drive() {
+    use oneauto::dashcam::DashCmd;
+    use oneauto_dashcam::recorder::State;
+    let mut ui = Ui::new(800, 480);
+    ui.load_shell(false);
+    ui.set_screen(Screen::Dashcam);
+    let cand = oneauto_dashcam::store::Candidate { fs: "FAT".into(), size: 31_914_983_424 };
+    ui.set_dashcam(oneauto::dashcam::View { candidate: Some(cand), ..dash_view(false, State::NoDrive) });
+    let k = |ui: &mut Ui, key| ui.input(UiInput::Key(key));
+    (0..2).for_each(|_| k(&mut ui, UiKey::Next)); // Back, then the drive button
+    k(&mut ui, UiKey::Enter);
+    assert_eq!(ui.take_actions(), [UiAction::Dashcam(DashCmd::Pair)]);
+    ui.set_dashcam(dash_view(true, State::Idle)); // the same button, now Forget
+    k(&mut ui, UiKey::Enter);
+    assert_eq!(ui.take_actions(), [UiAction::Dashcam(DashCmd::Forget)]);
 }

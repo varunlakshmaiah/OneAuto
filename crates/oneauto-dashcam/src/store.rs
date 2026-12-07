@@ -42,7 +42,10 @@ pub fn candidate(path: &Path) -> Option<Candidate> {
     fs::File::open(path).ok()?.take(256).read_to_string(&mut s).ok()?;
     let mut f = s.split_whitespace();
     let (_dev, fs, _id, size) = (f.next()?, f.next()?, f.next()?, f.next()?);
-    (matches!(fs, "FAT" | "ext4") && f.next().is_none()).then(|| Candidate { fs: fs.into(), size: size.parse().ok()? })
+    if !matches!(fs, "FAT" | "ext4") || f.next().is_some() {
+        return None;
+    }
+    Some(Candidate { fs: fs.into(), size: size.parse().ok()? })
 }
 
 /// The drive, as the recorder sees it.
