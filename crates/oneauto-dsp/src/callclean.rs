@@ -158,6 +158,15 @@ impl CallCleaner {
         }
     }
 
+    /// Only the microphone's correction, in place (the call's clean-up is off but the correction is not).
+    pub fn equalise(&mut self, mic: &mut [i16]) {
+        if !self.eq.is_flat() {
+            for m in mic {
+                *m = self.eq.run(*m as f32).round().clamp(-32768.0, 32767.0) as i16;
+            }
+        }
+    }
+
     /// Cleans the mic's samples in place.
     pub fn process(&mut self, mic: &mut [i16]) {
         for m in mic {
@@ -429,6 +438,20 @@ mod tests {
         assert!(out.iter().all(|v| v.is_finite()));
         c.set_mic_eq(&[0; BANDS]);
         assert!(c.eq.is_flat());
+    }
+
+    #[test]
+    fn equalise_applies_the_correction_without_the_clean_up() {
+        let mut c = CallCleaner::new(16000);
+        let tone: Vec<i16> = (0..1600).map(|i| ((i as f32 * 0.2).sin() * 8000.0) as i16).collect();
+        let mut flat = tone.clone();
+        c.equalise(&mut flat);
+        assert_eq!(flat, tone, "flat: bit-exact");
+        c.set_mic_eq(&[0, 0, 0, 0, 9, 9, 9]);
+        let mut eq = tone.clone();
+        c.equalise(&mut eq);
+        assert_ne!(eq, tone, "the correction runs on its own");
+        assert!(c.far_len == 0 && c.count == 0, "none of the clean-up ran");
     }
 
     #[test]

@@ -914,6 +914,6 @@ fn render_indic_names() {
         save(&out, &format!("search-saved-{tag}-{w}x{h}"), w, h, &buf);
         shots.push(buf);
     }
-    let differ = shots[0].chunks_exact(4).zip(shots[1].chunks_exact(4)).filter(|(a, b)| a != b).count();
+    let differ = shots[0].as_chunks::<4>().0.iter().zip(shots[1].as_chunks::<4>().0.iter()).filter(|(a, b)| a != b).count();
     assert!(differ > 2000, "only {differ} pixels differ: the names were not drawn");
 }

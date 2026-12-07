@@ -262,9 +262,10 @@ impl Cues {
     }
 
     /// The cue `at` shows and how to draw it (the default style for SRT and embedded cues, which have none).
-    pub fn styled_at(&self, ms: u64) -> Option<(&Cue, CueStyle)> {
+    pub fn styled_at(&self, ms: u64) -> Option<(&Cue, &CueStyle)> {
+        static PLAIN: std::sync::OnceLock<CueStyle> = std::sync::OnceLock::new();
         let i = (0..self.0.len()).filter(|&i| self.0[i].start_ms <= ms && ms < self.0[i].end_ms).max_by_key(|&i| self.0[i].start_ms)?;
-        Some((&self.0[i], self.1.get(i).cloned().unwrap_or_default()))
+        Some((&self.0[i], self.1.get(i).unwrap_or_else(|| PLAIN.get_or_init(CueStyle::default))))
     }
 
     /// An embedded track's cue, its text made showable as a file's is (SRT in Matroska keeps its tags); at most

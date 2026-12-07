@@ -25,6 +25,11 @@ pub fn is_dedicated(name: &str) -> bool {
 /// The audio thread's SCHED_FIFO priority: above every normal thread, far below the kernel's own (1 to 99).
 pub const AUDIO_RT_PRIO: i32 = 20;
 
+/// RLIMIT_RTTIME for the process, in microseconds: the longest a real-time thread may run without a blocking call. The
+/// mixer sleeps every period (a few ms), so only a runaway reaches it, and the kernel then ends the process (SIGXCPU) for
+/// oneauto-power to restart, instead of that thread starving the whole machine. Set before the first thread goes real-time.
+pub const RT_CPU_CAP_US: u64 = 200_000;
+
 /// Which cores each group may use.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
@@ -50,6 +55,10 @@ pub trait Threads {
     fn set(&mut self, tid: i32, cpus: &[usize]) -> io::Result<()>;
     /// SCHED_FIFO at `Some(priority)`, the normal class at `None`. The default does nothing (a fake without a scheduler).
     fn set_rt(&mut self, _tid: i32, _prio: Option<i32>) -> io::Result<()> {
+        Ok(())
+    }
+    /// Caps the CPU time a real-time thread may use without blocking (RLIMIT_RTTIME), `us` microseconds.
+    fn cap_rt(&mut self, _us: u64) -> io::Result<()> {
         Ok(())
     }
 }
@@ -94,7 +103,8 @@ impl Placer {
             if t.set(tid, if ded { &plan.dedicated } else { &plan.rest }).is_ok() {
                 n += 1;
                 if name == "audio" && !self.rt_denied {
-                    match t.set_rt(tid, Some(AUDIO_RT_PRIO)) {
+                    // Never real-time without the cap: a runaway would starve the machine.
+                    match t.cap_rt(RT_CPU_CAP_US).and_then(|()| t.set_rt(tid, Some(AUDIO_RT_PRIO))) {
                         Ok(()) => self.rt.push(tid),
                         Err(e) => {
                             log::info!("performance: the audio thread stays in the normal class ({e}); it needs CAP_SYS_NICE");
@@ -142,6 +152,12 @@ impl Threads for Proc {
         }
     }
 
+    fn cap_rt(&mut self, us: u64) -> io::Result<()> {
+        let lim = libc::rlimit { rlim_cur: us as libc::rlim_t, rlim_max: us as libc::rlim_t };
+        // SAFETY: the call reads `lim`, which lives through it.
+        if unsafe { libc::setrlimit(libc::RLIMIT_RTTIME, &lim) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+    }
+
     fn set_rt(&mut self, tid: i32, prio: Option<i32>) -> io::Result<()> {
         let param = libc::sched_param { sched_priority: prio.unwrap_or(0) };
         // RESET_ON_FORK: a process the thread spawns does not inherit the real-time class.
@@ -182,6 +198,7 @@ mod tests {
         refuse: Option<i32>,
         rt: Vec<(i32, Option<i32>)>,
         rt_refused: bool,
+        caps: Vec<u64>,
     }
 
     impl Threads for Fake {
@@ -198,7 +215,12 @@ mod tests {
             self.set.push((tid, cpus.to_vec()));
             Ok(())
         }
+        fn cap_rt(&mut self, us: u64) -> io::Result<()> {
+            self.caps.push(us);
+            Ok(())
+        }
         fn set_rt(&mut self, tid: i32, prio: Option<i32>) -> io::Result<()> {
+            assert!(!self.caps.is_empty() || prio.is_none(), "real-time before the cap");
             self.rt.push((tid, prio));
             if self.rt_refused && prio.is_some() { Err(io::Error::from_raw_os_error(1)) } else { Ok(()) }
         }
@@ -206,7 +228,7 @@ mod tests {
 
     fn fake(cores: usize) -> Fake {
         let t = |tid, n: &str| (tid, n.to_string());
-        Fake { cores, threads: vec![t(1, "display"), t(2, "audio"), t(3, "power"), t(4, "dec:src")], set: Vec::new(), refuse: None, rt: Vec::new(), rt_refused: false }
+        Fake { cores, threads: vec![t(1, "display"), t(2, "audio"), t(3, "power"), t(4, "dec:src")], set: Vec::new(), refuse: None, rt: Vec::new(), rt_refused: false, caps: Vec::new() }
     }
 
     #[test]
@@ -231,6 +253,7 @@ mod tests {
         let (mut f, mut p) = (fake(4), Placer::default());
         p.pass(&mut f, true);
         assert_eq!(f.rt, [(2, Some(AUDIO_RT_PRIO))]);
+        assert_eq!(f.caps, [RT_CPU_CAP_US], "the RLIMIT_RTTIME cap came first");
         p.pass(&mut f, true);
         assert_eq!(f.rt.len(), 1, "once");
         p.pass(&mut f, false);

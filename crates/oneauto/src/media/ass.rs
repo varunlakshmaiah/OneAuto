@@ -97,40 +97,36 @@ fn flag(v: &str) -> bool {
 /// Applies the override tags of one `{...}` block. `first`: only the first of a kind is taken (`seen`), and the
 /// formatting tags count only while no text has come yet (`at_start`).
 fn apply(block: &str, st: &mut CueStyle, seen: &mut [bool; 8], at_start: bool, res: (f32, f32)) {
+    // Inside `\t(...)` (an animation) the tags are the end state of a transition, not the start: skipped to the `)`.
+    let mut animated = false;
     for tag in block.split('\\').skip(1) {
+        if animated || tag.starts_with("t(") {
+            animated = !tag.contains(')');
+            continue;
+        }
         let mut once = |i: usize| !std::mem::replace(&mut seen[i], true);
         let tag = tag.trim();
         if let Some(a) = tag.strip_prefix("an") {
-            if let Some(n) = num(a).filter(|n| (1.0..=9.0).contains(n)) {
-                if once(0) {
-                    st.align = n as u8;
-                }
+            if let Some(n) = num(a).filter(|n| (1.0..=9.0).contains(n)) && once(0) {
+                st.align = n as u8;
             }
         } else if let Some(a) = tag.strip_prefix('a').filter(|a| a.bytes().next().is_some_and(|b| b.is_ascii_digit())) {
-            if let Some(n) = num(a).and_then(|n| legacy_align(n as u8)) {
-                if once(0) {
-                    st.align = n;
-                }
+            if let Some(n) = num(a).and_then(|n| legacy_align(n as u8)) && once(0) {
+                st.align = n;
             }
         } else if let Some(a) = tag.strip_prefix("pos(").and_then(|a| a.strip_suffix(')')) {
-            if let Some((x, y)) = a.split_once(',').and_then(|(x, y)| Some((num(x)?, num(y)?))) {
-                if once(1) {
-                    st.pos = Some(((x / res.0).clamp(0.0, 1.0), (y / res.1).clamp(0.0, 1.0)));
-                }
+            if let Some((x, y)) = a.split_once(',').and_then(|(x, y)| Some((num(x)?, num(y)?))) && once(1) {
+                st.pos = Some(((x / res.0).clamp(0.0, 1.0), (y / res.1).clamp(0.0, 1.0)));
             }
         } else if let Some(a) = tag.strip_prefix("fad(").and_then(|a| a.strip_suffix(')')) {
-            if let Some((i, o)) = a.split_once(',').and_then(|(i, o)| Some((num(i)?, num(o)?))) {
-                if once(2) {
-                    st.fade = (i.clamp(0.0, 5000.0) as u32, o.clamp(0.0, 5000.0) as u32);
-                }
+            if let Some((i, o)) = a.split_once(',').and_then(|(i, o)| Some((num(i)?, num(o)?))) && once(2) {
+                st.fade = (i.clamp(0.0, 5000.0) as u32, o.clamp(0.0, 5000.0) as u32);
             }
         } else if !at_start {
             continue;
         } else if let Some(c) = tag.strip_prefix("1c").or_else(|| tag.strip_prefix('c')).filter(|c| c.starts_with('&')) {
-            if let Some(c) = colour(c) {
-                if once(3) {
-                    st.color = c;
-                }
+            if let Some(c) = colour(c) && once(3) {
+                st.color = c;
             }
         } else if let Some(v) = tag.strip_prefix('b').filter(|v| v.bytes().next().is_some_and(|b| b.is_ascii_digit())) {
             if once(4) {
@@ -144,10 +140,10 @@ fn apply(block: &str, st: &mut CueStyle, seen: &mut [bool; 8], at_start: bool, r
             if let (Some(n), true) = (num(v), once(6)) {
                 st.size = relative(n, res.1);
             }
-        } else if let Some(f) = tag.strip_prefix("fn") {
-            if once(7) {
-                st.font = family(f);
-            }
+        } else if let Some(f) = tag.strip_prefix("fn")
+            && once(7)
+        {
+            st.font = family(f);
         }
     }
 }
@@ -214,10 +210,10 @@ pub fn parse_ass_styled(bytes: &[u8]) -> Vec<(Cue, CueStyle)> {
                     style_format = f.split(',').take(FIELDS).map(|f| f.trim().to_ascii_lowercase()).collect();
                 } else if let Some(s) = after(line, "style:") {
                     let fields: Vec<&str> = s.splitn(style_format.len().max(1), ',').collect();
-                    if styles.len() < STYLES {
-                        if let Some(name) = style_format.iter().position(|f| f == "name").and_then(|i| fields.get(i)) {
-                            styles.push((name.trim().to_ascii_lowercase(), style_of(&fields, &style_format, legacy, res_y)));
-                        }
+                    if styles.len() < STYLES
+                        && let Some(name) = style_format.iter().position(|f| f == "name").and_then(|i| fields.get(i))
+                    {
+                        styles.push((name.trim().to_ascii_lowercase(), style_of(&fields, &style_format, legacy, res_y)));
                     }
                 }
             }

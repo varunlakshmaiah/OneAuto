@@ -55,7 +55,7 @@ pub struct Mic {
 
 /// The cleaner and its switch (the `call_cleanup` setting, read once a second while a call is on).
 #[derive(Clone)]
-struct Shared(Arc<(AtomicBool, Mutex<Box<CallCleaner>>)>);
+struct Shared(Arc<(AtomicBool, Mutex<Box<CallCleaner>>, AtomicBool)>);
 
 /// The mic thread's end of a `Mic`.
 struct Commands {
@@ -72,7 +72,7 @@ impl Mic {
     pub fn spawn(outbox: Outbox, device: Option<String>, splash: FirstCommit, settings: Option<SettingsHub>) -> Mic {
         let (wake, woken) = sync_channel(8);
         let (open, call) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)));
-        let clean = Shared(Arc::new((AtomicBool::new(true), Mutex::new(CallCleaner::new(RATE)))));
+        let clean = Shared(Arc::new((AtomicBool::new(true), Mutex::new(CallCleaner::new(RATE)), AtomicBool::new(false))));
         let rx = Commands { open: open.clone(), call: Arc::clone(&call), wake: woken, clean: clean.clone() };
         let start = move || {
             if !splash.wait(SPLASH_WAIT) {
@@ -87,11 +87,26 @@ impl Mic {
 
     /// A call takes the mic (`Some`), or gives it back (`None`). Idempotent; never blocks.
     pub fn call(&self, tap: Option<SyncSender<Vec<i16>>>) {
+        self.clean.0.2.store(false, Relaxed);
         if tap.is_some() {
             lock(&self.clean.0.1).reset();
         }
         *lock(&self.call) = tap;
         let _ = self.wake.try_send(());
+    }
+
+    /// The Calibrate microphone page takes the raw periods (no correction, no clean-up) in a call's place, or gives them back
+    /// (`None`). False, and nothing taken, while a call has the tap.
+    pub fn raw(&self, tap: Option<SyncSender<Vec<i16>>>) -> bool {
+        let mut slot = lock(&self.call);
+        if tap.is_some() && slot.is_some() {
+            return false;
+        }
+        self.clean.0.2.store(tap.is_some(), Relaxed);
+        *slot = tap;
+        drop(slot);
+        let _ = self.wake.try_send(());
+        true
     }
 
     /// What the call plays to the speakers (16 kHz), the echo canceller's reference. Never waits for long.
@@ -245,8 +260,13 @@ fn capture(device: &str, rx: &Commands, outbox: &Outbox, clock: fn() -> u64, set
                     lock(&rx.clean.0.1).set_mic_eq(&g);
                 }
             }
-            if rx.clean.0.0.load(Relaxed) {
-                lock(&rx.clean.0.1).process(&mut period[..frames]);
+            // The correction belongs to the microphone: it runs with the clean-up off too. The calibration takes the raw capture.
+            if !rx.clean.0.2.load(Relaxed) {
+                if rx.clean.0.0.load(Relaxed) {
+                    lock(&rx.clean.0.1).process(&mut period[..frames]);
+                } else {
+                    lock(&rx.clean.0.1).equalise(&mut period[..frames]);
+                }
             }
             // A full tap loses this period: the call's bridge keeps only the newest 80 ms anyway.
             let _ = tap.try_send(period[..frames].to_vec());

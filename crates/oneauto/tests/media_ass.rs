@@ -90,7 +90,7 @@ fn cues_keep_their_styles_and_plain_cues_get_the_default() {
     assert_eq!(cues.at(2000), Some("Styled"));
     assert!(cues.styled_at(5000).is_none());
     let plain: Cues = vec![oneauto::media::subs::Cue { start_ms: 0, end_ms: 10, text: "x".into() }].into();
-    assert_eq!(plain.styled_at(5).unwrap().1, CueStyle::default());
+    assert_eq!(plain.styled_at(5).unwrap().1, &CueStyle::default());
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn hostile_files_do_not_panic_or_stall() {
         format!("{HEAD}Dialogue: 0,0:00:01.00,0:00:05.00,Default,,0,0,0,,{{\\pos({})}}x", "9".repeat(100_000)).into_bytes(),
         format!("{HEAD}Dialogue: 0,0:00:01.00,0:00:05.00,Default,,0,0,0,,{{\\fn{}}}x", "a".repeat(100_000)).into_bytes(),
         format!("[V4+ Styles]\n{}\n[Events]\nDialogue: 0,0:00:01.00,0:00:05.00,Default,,0,0,0,,x\n", "Style: a,b,c\n".repeat(50_000)).into_bytes(),
-        format!("[Script Info]\nPlayResX: 0\nPlayResY: -3\n[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,D,,0,0,0,,{{\\pos(1,1)}}x\n").into_bytes(),
+        "[Script Info]\nPlayResX: 0\nPlayResY: -3\n[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,D,,0,0,0,,{\\pos(1,1)}x\n".to_string().into_bytes(),
         vec![0xFF, 0xFE, 0x00, 0xD8, 0x5B, 0x00],
         (0..=255u8).cycle().take(300_000).collect(),
         format!("{HEAD}Dialogue: 0,0:00:01.00,0:00:05.00,Default,,0,0,0,,\u{202e}{{\\c&HZZZZ&\\b}}x\u{0}\n").into_bytes(),
@@ -136,4 +136,14 @@ fn hostile_files_do_not_panic_or_stall() {
         }
     }
     assert!(t.elapsed().as_secs() < 20, "hostile files took {:?}", t.elapsed());
+}
+
+/// `\t(...)` is an animation toward the tags inside it: the cue starts as it was, not at the end state.
+#[test]
+fn tags_inside_an_animation_are_not_applied_statically() {
+    let (_, s) = one("Default,,0,0,0,,{\\t(0,500,\\c&H0000FF&\\fs60)\\b1}Fade to red");
+    assert_eq!((s.color, s.bold), (0xFFFFFF, true), "the colour is the style's; the \\b1 after the closing bracket counts");
+    assert!((s.size - 0.72).abs() > 1e-3 && s.size < 1.5, "{}", s.size);
+    let (_, s) = one("Default,,0,0,0,,{\\move(0,0,5,5)\\c&H0000FF&}Moving");
+    assert_eq!(s.color, 0xFF0000, "tags after a closed \\move are applied");
 }
