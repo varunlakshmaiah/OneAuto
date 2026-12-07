@@ -939,11 +939,16 @@ pub fn open(t: &Target, rate: u32) -> Result<Opened, Error> {
 fn board_unity(device: &str) {
     use alsa::mixer::{Mixer, MilliBel, Selem, SelemId};
     let Some(card) = device.strip_prefix("hw:CARD=").and_then(|d| d.strip_suffix(",DEV=0")) else { return };
-    let board = oneauto_update::bootopts::Options::parse(&crate::data::read_text(std::path::Path::new("/var/lib/oneauto/boot-options"), 256).unwrap_or_default()).audio;
+    // The board the card is (cached: it can't change within a boot), by what the booted sector has, not by the file's pending choice.
+    static BOARD: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let board = BOARD.get_or_init(|| {
+        let booted = oneauto_update::bootopts::OptStatus::parse(&crate::data::read_text(std::path::Path::new("/run/oneauto-update/options"), 1024).unwrap_or_default()).map(|s| s.now.audio).unwrap_or_default();
+        oneauto_update::bootopts::board_for(card, &booted).unwrap_or_default().to_string()
+    });
     let Ok(mixer) = Mixer::new(&format!("hw:CARD={card}"), false) else { return log::info!("audio board {card}: no mixer") };
     let names: Vec<String> = mixer.iter().filter_map(Selem::new).filter_map(|s| s.get_id().get_name().ok().map(String::from)).collect();
     let controls: Vec<&str> = names.iter().map(String::as_str).collect();
-    let Some(name) = oneauto_update::bootopts::unity_control(&board, &controls) else { return log::info!("audio board {card} ({board:?}): no hardware volume to set") };
+    let Some(name) = oneauto_update::bootopts::unity_control(board, &controls) else { return log::info!("audio board {card} ({board:?}): no hardware volume to set") };
     let Some(selem) = mixer.find_selem(&SelemId::new(name, 0)) else { return };
     match selem.set_playback_db_all(MilliBel(0), alsa::Round::Floor) {
         Ok(()) => log::info!("audio board {card}: {name} set to 0 dB"),

@@ -31,7 +31,7 @@ use gstreamer_video::prelude::VideoFrameExt;
 use gstreamer_video::{VideoFormat, VideoFrameRef, VideoInfo};
 
 use super::geometry::{Rect, fit_par, video_rects_in};
-use super::mode::{ModeChoice, modes_60, pick_mode};
+use super::mode::{ModeChoice, modes_60, pick_mode, pick_mode_capped};
 use crate::media::pipeline::RawFrame;
 use crate::video::decode::DecodedFrame;
 
@@ -996,14 +996,15 @@ impl SecondOutput {
             .iter()
             .filter(|&&c| u32::from(c) != ctx.taken_con)
             .filter_map(|&c| card.get_connector(c, true).ok())
-            .find(|c| c.state() == connector::State::Connected)
-            .ok_or("no second display connected")?;
+            // HDMI only (the DSI panel is the main screen's, and nothing else is a monitor).
+            .find(|c| c.state() == connector::State::Connected && c.interface() == connector::Interface::HDMIA)
+            .ok_or("no second HDMI display connected")?;
         let modes: Vec<Mode> = con.modes().iter().filter(|m| !m.flags().contains(ModeFlags::INTERLACE)).copied().collect();
         let choices: Vec<ModeChoice> = modes
             .iter()
             .map(|m| ModeChoice { width: m.size().0, height: m.size().1, refresh: m.vrefresh(), preferred: m.mode_type().contains(ModeTypeFlags::PREFERRED) })
             .collect();
-        let mode = modes[pick_mode(&choices, None)?];
+        let mode = modes[pick_mode_capped(&choices)?];
         let free = |c: &crtc::Handle| u32::from(*c) != ctx.taken_crtc;
         let crtc = con
             .current_encoder()
