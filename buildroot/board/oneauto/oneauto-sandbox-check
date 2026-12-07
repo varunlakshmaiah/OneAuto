@@ -69,7 +69,7 @@ while read -r name byte uid gid dir hw inet unix exe mkd as; do
   fi
   # The filters themselves: what a socket or exec call from this process would get.
   if [ -x "$probe" ]; then
-    v=$("$probe" filters "$pid" 2>&1) || v=
+    v=$(timeout 10 "$probe" filters "$pid" 2>&1) || v=
     for pair in "inet $inet" "inet6 $inet" "unix $unix" "exec $exe" "execat $exe" "mkdir $mkd"; do
       # shellcheck disable=SC2086  # "name verdict", split on purpose
       set -- $pair

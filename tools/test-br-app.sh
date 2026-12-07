@@ -99,6 +99,12 @@ rm -rf "$tmp/out-dev"; cp -a "$out" "$tmp/out-dev"
 run "$tmp/out-dev" || fail "$(cat "$tmp/log")"
 grep -q -- '-p oneauto-navd -p oneauto-sandbox-probe$' "$tmp/cargo.args" || fail "cargo $(cat "$tmp/cargo.args")"
 [ "$(stat -c %a "$tmp/out-dev/oneauto-overlay/usr/sbin/oneauto-sandbox-probe" 2>/dev/null)" = 755 ] || fail "the dev overlay lacks the probe"
+# The opt-in dev builds (out-dev-fastboot, out-dev-gpu...) are dev images too; an opt-in car build is not.
+rm -rf "$tmp/out-dev-fastboot" "$tmp/out-car-fastboot"; cp -a "$out" "$tmp/out-dev-fastboot"; cp -a "$out" "$tmp/out-car-fastboot"
+run "$tmp/out-dev-fastboot" || fail "$(cat "$tmp/log")"
+grep -q -- '-p oneauto-navd -p oneauto-sandbox-probe$' "$tmp/cargo.args" || fail "out-dev-fastboot: cargo $(cat "$tmp/cargo.args")"
+run "$tmp/out-car-fastboot" || fail "$(cat "$tmp/log")"
+grep -q sandbox-probe "$tmp/cargo.args" && fail "out-car-fastboot got the probe"
 echo "ok $t"
 
 t=needs_buildroot_first
@@ -158,7 +164,7 @@ chmod +x "$r/stub/"*
 rel() { # PROFILE: runs release(); sets rc
   rm -rf "$r/dist" "$r/out/oneauto-legal" "$r/out/legal-info" && mkdir "$r/dist" && : >"$r/log"
   rc=0
-  PATH="$r/stub:$PATH" out=$r/out src=$r/br dist=$r/dist repo=$PWD profile=$1 BR_VERSION=2025.02.20 \
+  PATH="$r/stub:$PATH" out=$r/out src=$r/br dist=$r/dist repo=$PWD profile=$1 sfx=${2:-} BR_VERSION=2025.02.20 \
     bash "$r/release.sh" >"$r/out.txt" 2>&1 || rc=$?
 }
 v=$(sed -n '/^version = /{s/^version = "\(.*\)"$/\1/p;q}' Cargo.toml)
@@ -170,6 +176,12 @@ grep -qx 'dist/' .gitignore || fail "dist/ is not git-ignored"
 rel car
 [ "$rc" = 0 ] || fail "release failed: $(cat "$r/out.txt")"
 n=oneauto-$v-rpi4
+# B3: an opt-in build's release carries its suffix, so it cannot overwrite the default build's files.
+rel car -fastboot
+[ "$rc" = 0 ] || fail "opt-in release failed: $(cat "$r/out.txt")"
+[ "$(ls "$r/dist" | head -n 1)" = "$n-fastboot.img.xz" ] || fail "an opt-in release is named like the default: $(ls "$r/dist")"
+rel car
+[ "$rc" = 0 ] || fail "release failed: $(cat "$r/out.txt")"
 [ "$(ls "$r/dist")" = "$(printf '%s\n' "$n.img.xz" "$n.img.xz.sha256" "$n.legal-info.tar")" ] || fail "dist holds: $(ls "$r/dist")"
 [ "$(cat "$r/dist/$n.img.xz")" = img ] || fail "the image was not compressed into $n.img.xz"
 (cd "$r/dist" && sha256sum -c --quiet "$n.img.xz.sha256") || fail "the .sha256 does not check: $(cat "$r/dist/$n.img.xz.sha256")"

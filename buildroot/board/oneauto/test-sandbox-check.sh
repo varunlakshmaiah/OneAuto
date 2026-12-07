@@ -21,7 +21,7 @@ cat >"$tmp/bin/probe" <<EOF
 cat $tmp/probe.\$2
 EOF
 printf '#!/bin/sh\nshift 2; exec "$@"\n' >"$tmp/bin/chpst"
-printf '#!/bin/sh\nshift; exec "$@"\n' >"$tmp/bin/timeout"
+printf '#!/bin/sh\necho "$*" >>%s/timeouts\nshift; exec "$@"\n' "$tmp" >"$tmp/bin/timeout"
 cat >"$tmp/bin/sleep" <<EOF
 #!/bin/sh
 # $tmp/die: "SOCKET-DIR PID": that helper is gone by the sleep after its connect
@@ -56,6 +56,7 @@ t=all_good
 all; run
 [ "$(cat "$tmp/rc")" = 0 ] || fail "failed on a good tree: $(cat "$tmp/out")"
 grep -q 'SANDBOX-CHECK  .* 0 FAIL, 3 SKIP' "$tmp/out" || fail "totals: $(tail -n 1 "$tmp/out")"
+grep -qE '^10 .*/probe filters ' "$tmp/timeouts" || fail "the probe's filters call has no timeout: $(cat "$tmp/timeouts")"
 grep -qE '^SKIP  oneauto-radio +start ' "$tmp/out" || fail "radio without a device is not a SKIP: $(cat "$tmp/out")"
 grep -qE '^PASS  oneauto-navd +mem-limit +RLIMIT_AS 512 MiB' "$tmp/out" || fail "no navd mem-limit: $(cat "$tmp/out")"
 grep -qE '^PASS  oneauto-obd +filter-inet +deny' "$tmp/out" || fail "no obd filter row: $(cat "$tmp/out")"

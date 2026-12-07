@@ -53,7 +53,7 @@ What would reach 6 s, if anything does (hardware, not software):
 
 ## 3. The fast kernel (`linux-fast.fragment`)
 
-Built only with `ONEAUTO_FAST_KERNEL=1 tools/br.sh build [dev]`, into its own output (`out-car-fast`), so the default output is never
+Built only with `ONEAUTO_FAST_KERNEL=1 tools/br.sh build [dev]`, into its own output (`out-car-fastkernel` (`-fastboot` for the boot files' build)), so the default output is never
 touched. `tools/br.sh config` appends the fragment to the defconfig's `BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES`; `check-kernel` merges
 it over `linux.fragment` (`merge-fragment.awk`) and checks the built `.config` against the merge. It holds only trims:
 

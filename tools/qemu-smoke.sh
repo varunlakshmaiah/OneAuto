@@ -32,7 +32,7 @@
 # GStreamer (media_check_on_image; tools/make-media-fixtures.sh into the volume's /build/media-fixtures first). Both:
 # the media thread starts only after SPLASH_WAIT, QEMU having no display (media_thread_after_first_frame), and
 # ONEAUTO_M5_STARTED (the base image's car start on the same host) gates the car's first start (G1), and
-# ONEAUTO_BOOT_BUDGET (default 8 s) caps it outright (boot_budget).
+# ONEAUTO_BOOT_BUDGET (default 8 s on an arm64 host, 15 s elsewhere: QEMU's TCG on an x86 VPS is slower) caps it outright (boot_budget).
 # Consoles and cards are kept in /build/smoke/<profile> in the oneauto-br volume, or $ONEAUTO_BR_VOLUME's as in br.sh.
 # Tested by tools/test-qemu-smoke.sh.
 # Usage: tools/qemu-smoke.sh [car|dev]   (after tools/br.sh build [dev])
@@ -982,8 +982,11 @@ else
   # check's: docs/dev/boot-times.md, tools/soak.sh) must stay inside a budget. M5's image started at 4.52 s under TCG on the quiet Mac
   # and the Pi's is 2.80 s; the default 8 s fails a real regression (a new always-on process or boot-path work) and
   # not host noise. ONEAUTO_BOOT_BUDGET tightens or widens it for this host.
-  within 0 "$x1" "${ONEAUTO_BOOT_BUDGET:-8}" || fail "oneauto started at ${x1}s after boot, over the ${ONEAUTO_BOOT_BUDGET:-8} s budget"
-  echo "ok $t: ${x1}s of the ${ONEAUTO_BOOT_BUDGET:-8} s budget"
+  # The 8 s was measured on an arm64 Mac; an x86 host emulates the whole CPU and needs the wider 15 s (still a regression
+  # guard: M5's image starts in about 4.5 s there).
+  budget=${ONEAUTO_BOOT_BUDGET:-$([ "$(uname -m)" = aarch64 ] && echo 8 || echo 15)}
+  within 0 "$x1" "$budget" || fail "oneauto started at ${x1}s after boot, over the ${budget} s budget"
+  echo "ok $t: ${x1}s of the ${budget} s budget"
   carup car-2 2
   t=second_boot_reuses_registry
   within "$x1" "$x" "$slack" || fail "the second boot started OneAuto at ${x}s, the first at ${x1}s"

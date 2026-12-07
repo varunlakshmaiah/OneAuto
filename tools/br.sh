@@ -38,8 +38,13 @@ out=/build/out-$profile
 # OPT IN (docs/design/boot-6s.md): ONEAUTO_FAST_KERNEL=1 adds linux-fast.fragment, ONEAUTO_FAST_BOOT=1 the fast boot files
 # (post-image.sh), ONEAUTO_GPU=1 buildroot/configs/oneauto_gpu.fragment and linux-gpu.fragment. Each builds in its own
 # output, so the default one is never touched.
-[ "${ONEAUTO_FAST_KERNEL:-0}${ONEAUTO_FAST_BOOT:-0}" = 00 ] || out=$out-fast
-[ "${ONEAUTO_GPU:-0}" != 1 ] || out=$out-gpu
+# Each opt-in has its own suffix (the kernel's and the boot files' builds differ), and the release's name carries it too,
+# so an opt-in build never overwrites the default build's dist/ files.
+sfx=
+[ "${ONEAUTO_FAST_KERNEL:-0}" != 1 ] || sfx=$sfx-fastkernel
+[ "${ONEAUTO_FAST_BOOT:-0}" != 1 ] || sfx=$sfx-fastboot
+[ "${ONEAUTO_GPU:-0}" != 1 ] || sfx=$sfx-gpu
+out=$out$sfx
 extra_kernel=() # the kernel fragments those add, after linux.fragment (and linux-dev.fragment)
 [ "${ONEAUTO_FAST_KERNEL:-0}" != 1 ] || extra_kernel+=(linux-fast.fragment)
 [ "${ONEAUTO_GPU:-0}" != 1 ] || extra_kernel+=(linux-gpu.fragment)
@@ -187,7 +192,7 @@ release() {
   [ "$(cat "$out/oneauto-commit" 2>/dev/null)" = "$commit" ] ||
     { echo "br.sh: $out was built from $(cat "$out/oneauto-commit" 2>/dev/null || echo 'an unknown commit'), not HEAD $commit: rebuild" >&2; exit 1; }
   v=$(sed -n '/^version = /{s/^version = "\(.*\)"$/\1/p;q}' "$repo/Cargo.toml")
-  name=oneauto-$v-rpi4; [ "$profile" = car ] || name=$name-dev
+  name=oneauto-$v-rpi4; [ "$profile" = car ] || name=$name-dev; name=$name$sfx
   make -C "$src" O="$out" legal-info
   rm -rf "$l" && mkdir -p "$l"
   CARGO_HOME=$out/cargo/home cargo vendor --locked --manifest-path "$repo/Cargo.toml" "$l/vendor" >/dev/null

@@ -621,6 +621,11 @@ t=dev_console_on_ttyS0 # R127: Bluetooth has the PL011, so dev's serial console 
 # br.sh build runs post-image.sh twice on one config.txt.
 (cd "$tmp/br" && BINARIES_DIR="$tmp/img" HOST_DIR="$tmp/host" sh "$OLDPWD/$board/post-image.sh" "$tmp/img" dev) || fail "post-image.sh dev again"
 cmp -s "$tmp/img/rpi-firmware/config.txt" "$tmp/config.dev" || fail "a second post-image.sh dev changed config.txt"
+# B7: a command line past the firmware's 511 bytes fails the build (a copy of the board with a long cmdline.txt).
+mkdir -p "$tmp/board2" && cp $board/{post-image.sh,config.txt,config-dev.txt,genimage.cfg,oneauto-mmcnr.dtso} "$tmp/board2/"
+{ cat $board/cmdline.txt; printf ' x=%0500d\n' 0; } | tr -d '\n' >"$tmp/board2/cmdline.txt"
+! (cd "$tmp/br" && BINARIES_DIR="$tmp/img" HOST_DIR="$tmp/host" sh "$tmp/board2/post-image.sh" "$tmp/img") >"$tmp/out" 2>&1 || fail "a 500+ byte cmdline.txt passes post-image.sh"
+grep -q 'the firmware stops at 511' "$tmp/out" || fail "$(cat "$tmp/out")"
 # The getty follows the kernel console: ttyS0 on the Pi, ttyAMA0 in QEMU (qemu-smoke.sh's console= comes last).
 has $board/inittab.dev 'console::respawn:/sbin/getty -L console 115200 vt100'
 ! grep -qE '^[^#]*getty.*ttyAMA0' $board/inittab.dev || fail "inittab.dev still has a getty on ttyAMA0"
@@ -708,7 +713,9 @@ kf=$board/linux-fast.fragment
 [ -f "$kf" ] || fail "no $kf"
 ! grep -q 'linux-fast' "$car" "$dev" || fail "a defconfig names linux-fast.fragment"
 grep -qF '[ "${ONEAUTO_FAST_KERNEL:-0}" != 1 ] || extra_kernel+=(linux-fast.fragment)' "$br" || fail "br.sh adds the fast fragment unconditionally"
-grep -qF '[ "${ONEAUTO_FAST_KERNEL:-0}${ONEAUTO_FAST_BOOT:-0}" = 00 ] || out=$out-fast' "$br" || fail "a fast build does not use its own output"
+grep -qF '[ "${ONEAUTO_FAST_KERNEL:-0}" != 1 ] || sfx=$sfx-fastkernel' "$br" || fail "a fast-kernel build does not use its own output"
+grep -qF '[ "${ONEAUTO_FAST_BOOT:-0}" != 1 ] || sfx=$sfx-fastboot' "$br" || fail "a fast-boot build shares the fast-kernel output"
+grep -qF 'name=$name$sfx' "$br" || fail "an opt-in build's release would overwrite the default release files"
 # Every line is a symbol line or a comment, and no comment names a symbol (merge_config greps comments too).
 ! grep -vE '^(CONFIG_[A-Z0-9_]+=[ym]|#.*|)$' "$kf" || fail "$kf has a line that is neither a symbol nor a comment"
 ! grep -E '^#.*CONFIG_' "$kf" | grep -vE '^# CONFIG_[A-Z0-9_]+ is not set$' || fail "a comment in $kf names a symbol"
@@ -736,7 +743,7 @@ has "$gf" BR2_PACKAGE_MESA3D=y BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_V3D=y BR2_PACKA
 has $board/linux-gpu.fragment CONFIG_DRM_V3D=y
 has "$frag" '# CONFIG_DRM_V3D is not set'
 grep -qF '[ "${ONEAUTO_GPU:-0}" != 1 ] || extra_kernel+=(linux-gpu.fragment)' "$br" || fail "br.sh adds the GPU kernel fragment unconditionally"
-grep -qF '[ "${ONEAUTO_GPU:-0}" != 1 ] || out=$out-gpu' "$br" || fail "a GPU build does not use its own output"
+grep -qF '[ "${ONEAUTO_GPU:-0}" != 1 ] || sfx=$sfx-gpu' "$br" || fail "a GPU build does not use its own output"
 # The merged GPU defconfig is the car's plus Mesa, and still passes the car denylist.
 awk -f $board/merge-fragment.awk "$car" "$gf" >"$tmp/gpudef"
 sh $board/check-config.sh "$tmp/gpudef" "$tmp/gpudef" car >"$tmp/out" 2>&1 || fail "the GPU defconfig breaks the car rules: $(cat "$tmp/out")"
