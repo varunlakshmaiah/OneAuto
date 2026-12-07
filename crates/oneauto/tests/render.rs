@@ -2131,3 +2131,41 @@ fn render_aa_nav_to_png() {
         }
     }
 }
+
+/// Settings › Vehicle › Devices › Hardware options with a change on trial: ready (a display change, to be kept), waiting for
+/// the helper, and undone, in Main, Race and Cockpit at 800x480.
+#[test]
+#[ignore = "writes PNGs to $ONEAUTO_RENDER_DIR, for a look by eye"]
+fn render_hardware_options_to_png() {
+    use oneauto::hardware::Hw;
+    use oneauto::ui::devices::{Info, KINDS};
+    use oneauto_update::bootopts::{OptState, OptStatus, Options};
+    let Some(dir) = std::env::var_os("ONEAUTO_RENDER_DIR").map(PathBuf::from) else {
+        return eprintln!("ONEAUTO_RENDER_DIR is not set: nothing rendered");
+    };
+    std::fs::create_dir_all(&dir).unwrap();
+    let dsi = Options { display: "dsi-official-7".into(), ..Options::default() };
+    let states = [
+        ("ready", OptState::Ready { confirm: true }, "", dsi.clone()),
+        ("waiting", OptState::Idle, "", dsi.clone()),
+        ("undone", OptState::Idle, "The new hardware setting was undone: no picture on the screen within 90 s.", Options::default()),
+    ];
+    for core in ["main", "race", "cockpit"] {
+        let (w, h) = (800, 480);
+        for (name, state, reason, file) in &states {
+            let mut ui = Ui::new(w, h);
+            ui.load_shell(false);
+            ui.set_settings(&Settings { core: core.into(), ..Default::default() }, false);
+            ui.tick(1_795_893_840);
+            ui.set_screen(Screen::Devices);
+            let hw = Hw { options: file.clone(), opt: Some(OptStatus { state: *state, now: Options::default(), reason: (*reason).into(), tried: None }), booted_from: "SD card".into(), data_dev: "/dev/mmcblk0p5".into(), root: "slot A (partition 6)".into(), ..Default::default() };
+            ui.set_devices(Info { hw, ..Default::default() });
+            // Back, Detect hardware, the kinds, then Hardware options: open it, and go to its last row.
+            (0..KINDS.len() + 3).for_each(|_| ui.input(UiInput::Key(UiKey::Next)));
+            ui.input(UiInput::Key(UiKey::Enter));
+            (0..80).for_each(|_| ui.input(UiInput::Key(UiKey::Down)));
+            let buf = settled(&mut ui, w, h);
+            save(&dir.join(format!("hw-options-{core}-{name}-{w}x{h}.png")), w, h, &buf);
+        }
+    }
+}

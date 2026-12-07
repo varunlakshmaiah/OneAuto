@@ -53,6 +53,21 @@ JustBoom; Audio Injector; Allo Boss; generic I2S DAC), with each board's ALSA ca
 Overlay names are from the public Raspberry Pi firmware README, **unverified against the pinned firmware**: post-image.sh fails
 the build if one is missing, which is the check.
 
+### A new option is tried first, never written to the committed sector
+
+A wrong display overlay (a DSI panel that is not attached) or board can leave a unit with no picture that only editing
+the SD card fixes, so the helper never writes a new option into config.txt's sector directly. It writes the options
+into tryboot.txt's sector (`bootopts::prepare`), the Hardware options page offers "Restart now to try it" (a `restart`
+request: `0 tryboot`), and the boot is an options trial (tryboot flag with the committed slot booted,
+`Facts::options_trial`) judged by the update trial's health rule: first frame up, OneAuto healthy (its audio device
+opened). Only then `commit_options` copies the sector to config.txt. A display change also needs "Keep" on the screen
+within 15 s (the display-mode prompt); no Keep, a dark screen, or a failed health check and the helper puts tryboot.txt
+back to config.txt's, remembers the options as failed (`update-state/bootopts-failed`, not tried again by themselves)
+and restarts into the committed sector; the page says why and puts the file back. Root's `/run/oneauto-update/options`
+carries the state (`idle|ready|trial`, the committed options `now`, the reason). Requests `keep` and `revert` answer the
+prompt. An install carries the options into its own trial sector and fails (not armed) if they do not fit. Options
+chosen while the helper is busy are tried when it is idle again (also at start-up). Simulated by power_cut.rs.
+
 ## USB drive mode (software complete, simulated)
 
 Kernel: the car now has the gadget core built in and `dwc2` (peripheral only), `libcomposite` and `usb_f_mass_storage` as

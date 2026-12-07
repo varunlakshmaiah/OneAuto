@@ -33,8 +33,30 @@ pub fn list_line(n: usize, hw: &Hw) -> String {
     }
 }
 
-fn restart_row() -> Row {
-    row("Restart now", "Applies the change", Go::Ui(Box::new(UiAction::Power(Request::Reboot))))
+/// What a waiting change needs, and why the last one didn't happen. A change is tried, not written for good: the helper
+/// puts it in the trial boot sector, a restart boots it once, and it stays only once the screen is up (a display change:
+/// once Keep is tapped on it); a screen that stays dark, or no Keep in 15 s, and the next start is the old setting again.
+fn change_rows(hw: &Hw) -> Vec<Row> {
+    let mut rows = Vec::new();
+    if !hw.failure().is_empty() {
+        rows.push(Row { bad: true, ..info(hw.failure(), "Undone") });
+    }
+    if hw.pending() {
+        match hw.ready() {
+            Some(true) => rows.push(row("Restart now to try the new display setting", "Keep in 15 s", Go::Ui(Box::new(UiAction::Hw(HwCmd::TryRestart))))),
+            Some(false) => rows.push(row("Restart now to try the change", "It stays once the unit has started properly", Go::Ui(Box::new(UiAction::Hw(HwCmd::TryRestart))))),
+            None => rows.push(info("Waiting for the system to take the change (an update may be running)", "Waiting")),
+        }
+    }
+    rows
+}
+
+fn restart_row(hw: &Hw) -> Vec<Row> {
+    if hw.opt.is_some() {
+        return change_rows(hw);
+    }
+    // No helper (a dev host): a plain restart is what applies it.
+    vec![row("Restart now", "Applies the change", Go::Ui(Box::new(UiAction::Power(Request::Reboot))))]
 }
 
 /// The page's rows, its line beside Back (the status line), and the top button's label ("" none).
@@ -74,10 +96,10 @@ fn options(hw: &Hw) -> (Vec<Row>, String, &'static str) {
     rows.push(row("USB-C as a host: for a drive, a camera or an adapter (the default)", mark(!dev), hw_cmd(HwCmd::UsbDevice(false))));
     let blocked = !dev && full;
     rows.push(row("USB-C as a USB device: for USB drive mode; the unit then cannot use USB-C as a host", if blocked { "Turn another option off first" } else { mark(dev) }, if blocked { Go::Nothing } else { hw_cmd(HwCmd::UsbDevice(true)) }));
-    if hw.pending() {
-        rows.push(restart_row());
+    if hw.opt.is_some() || hw.pending() {
+        rows.extend(restart_row(hw));
     }
-    let note = if hw.pending() { "Changed: takes effect after a restart (Restart now below)." } else { "Each choice takes effect after a restart; any two of the three fit." };
+    let note = if hw.pending() { "Changed: tried at the next restart, and kept once it runs (Restart now below)." } else { "Each choice is tried at a restart and kept once it runs; any two of the three fit." };
     (rows, note.into(), "")
 }
 
@@ -115,7 +137,7 @@ fn usb_drive(hw: &Hw) -> (Vec<Row>, String, &'static str) {
         rows.push(row("Start USB drive mode", "Stops the music first", hw_cmd(HwCmd::StorageStart)));
     } else if hw.options.usb_device == Some(true) {
         rows.push(info("USB-C as a USB device is chosen: restart to use it", "After restart"));
-        rows.push(restart_row());
+        rows.extend(restart_row(hw));
     } else {
         rows.push(info("Needs USB-C as a USB device, chosen in Hardware options: a restart is needed, and the unit cannot use the USB-C port as a host then", ""));
         rows.push(row("Choose USB-C as a USB device", "Then restart", hw_cmd(HwCmd::UsbDevice(true))));
@@ -172,7 +194,7 @@ mod tests {
     fn a_change_offers_restart_now_and_a_third_choice_is_blocked() {
         let two = Options { display: "dsi-official-7".into(), audio: "hifiberry-dac".into(), usb_device: None };
         let (rows, note, _) = options(&hw(two, Options::default()));
-        assert!(note.contains("takes effect after a restart"));
+        assert!(note.contains("tried at the next restart"));
         assert_eq!(rows.last().unwrap().text, "Restart now");
         assert_eq!(rows.last().unwrap().go, Go::Ui(Box::new(UiAction::Power(Request::Reboot))));
         let usb = rows.iter().find(|r| r.text.starts_with("USB-C as a USB device")).unwrap();
@@ -180,6 +202,29 @@ mod tests {
         // The chosen ones can still be changed, and a different display is not blocked while one is chosen.
         let other = rows.iter().find(|r| r.text.starts_with("Raspberry Pi Touch Display 2 (5 in")).unwrap();
         assert_eq!(other.go, hw_cmd(HwCmd::Display("dsi-touch2-5".into())));
+    }
+
+    /// With the update helper's word: a change is tried (Restart now to try it), a display change says Keep, a waiting
+    /// helper and an undone change are said in words.
+    #[test]
+    fn a_change_is_tried_and_the_page_says_where_it_stands() {
+        use oneauto_update::bootopts::{OptState, OptStatus};
+        let dsi = Options { display: "dsi-official-7".into(), ..Options::default() };
+        let with = |state, reason: &str, o: &Options| Hw { options: o.clone(), opt: Some(OptStatus { state, now: Options::default(), reason: reason.into(), tried: None }), ..Default::default() };
+        let last = |h: &Hw| options(h).0.last().unwrap().clone();
+        let r = last(&with(OptState::Ready { confirm: true }, "", &dsi));
+        assert!(r.text.contains("Restart now to try the new display setting") && r.note.contains("Keep"), "{r:?}");
+        assert_eq!(r.go, hw_cmd(HwCmd::TryRestart));
+        assert_eq!(last(&with(OptState::Ready { confirm: false }, "", &dsi)).go, hw_cmd(HwCmd::TryRestart));
+        // The helper hasn't taken it (an update runs): no restart that would do nothing.
+        let r = last(&with(OptState::Idle, "", &dsi));
+        assert!(r.text.starts_with("Waiting for the system") && r.go == Go::Nothing);
+        // A trial that was undone: said, in red, and nothing pending (the file is put back to what the unit has).
+        let h = with(OptState::Idle, "The new hardware setting was undone: no picture.", &Options::default());
+        let rows = options(&h).0;
+        assert!(rows.iter().any(|r| r.bad && r.text.contains("undone")));
+        assert!(!rows.iter().any(|r| r.text.starts_with("Restart")));
+        assert_eq!(list_line(0, &with(OptState::Idle, "", &dsi)), "Hardware options: a change waits for a restart");
     }
 
     #[test]

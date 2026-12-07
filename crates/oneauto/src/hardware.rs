@@ -8,11 +8,14 @@
 use std::io::Write;
 use std::path::Path;
 
-use oneauto_update::bootopts::{BOARDS, DISPLAYS, Options};
+use oneauto_update::bootopts::{BOARDS, DISPLAYS, OptState, OptStatus, Options};
 
 /// OneAuto's own file (the data partition), and the root helper's state for USB drive mode.
 pub const OPTIONS: &str = "var/lib/oneauto/boot-options";
 pub const STORAGE_STATE: &str = "run/oneauto-late/storage-mode";
+/// The root update helper's word on the options (bootopts.rs): what config.txt has, the trial, the last failure.
+pub const OPTIONS_STATE: &str = "run/oneauto-update/options";
+pub const HELPER_FIFO: &str = "run/oneauto-update/request";
 
 /// What the hardware pages show, read twice a second while they are open.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -20,6 +23,9 @@ pub struct Hw {
     /// The file as it is now, and as it was when this process first read it (the boot's, as only this page changes it).
     pub options: Options,
     pub at_boot: Option<Options>,
+    /// The helper's file: what the boot sector has now (so a choice the helper couldn't take, or a trial that went back,
+    /// shows as it is), and where a change stands. `None` without a helper (the dev host).
+    pub opt: Option<OptStatus>,
     /// "SD card" or "USB drive", from the data partition's mount; the data partition's device; the root slot.
     pub booted_from: String,
     pub data_dev: String,
@@ -35,9 +41,26 @@ pub struct Hw {
 }
 
 impl Hw {
-    /// A change is waiting for the next start.
+    /// A change is waiting for a restart: the file asks for what the boot sector doesn't have (the helper's word; the first
+    /// read of this process only where there is no helper).
     pub fn pending(&self) -> bool {
-        self.at_boot.as_ref().is_some_and(|b| *b != self.options)
+        match &self.opt {
+            Some(s) => !self.options.matches(&s.now),
+            None => self.at_boot.as_ref().is_some_and(|b| *b != self.options),
+        }
+    }
+
+    /// The helper has the change ready in tryboot.txt: a restart tries it. `Some(true)`: a display change, to be kept.
+    pub fn ready(&self) -> Option<bool> {
+        match self.opt.as_ref()?.state {
+            OptState::Ready { confirm } => Some(confirm),
+            _ => None,
+        }
+    }
+
+    /// Why the last change was undone or refused ("" none).
+    pub fn failure(&self) -> &str {
+        self.opt.as_ref().map_or("", |s| s.reason.as_str())
     }
 
     /// USB drive mode is running (or starting or ending): the media partition is not the unit's.
@@ -95,6 +118,7 @@ pub fn read(root: &Path, previous: Option<&Hw>) -> Hw {
     let udc = std::fs::read_dir(root.join("sys/class/udc")).is_ok_and(|mut d| d.next().is_some());
     Hw {
         at_boot: previous.and_then(|p| p.at_boot.clone()).or_else(|| Some(options.clone())),
+        opt: OptStatus::parse(&text(OPTIONS_STATE, 1024)),
         options,
         booted_from: from,
         data_dev,
@@ -117,6 +141,8 @@ pub enum HwCmd {
     /// USB drive mode: start (after the media stopped), and end.
     StorageStart,
     StorageEnd,
+    /// Restart into the trial of the options the helper has ready (`restart` to the update helper).
+    TryRestart,
 }
 
 /// The file's new text for `c` over `now`, or why not (a third choice, an id not in the tables). Pure.
@@ -148,10 +174,26 @@ pub fn ask_helper(path: &Path, line: &str) -> std::io::Result<()> {
 
 /// Runs an option command: the file, then the helper's `bootopts`. Storage commands are root requests (the display thread's).
 pub fn run_option(root: &Path, c: &HwCmd) -> Result<(), String> {
+    let helper = |line: &str| ask_helper(&root.join(HELPER_FIFO), line).map_err(|e| format!("the update helper isn't taking requests: {e}"));
+    if *c == HwCmd::TryRestart {
+        return helper("restart");
+    }
     let now = Options::parse(&crate::data::read_text(&root.join(OPTIONS), 256).unwrap_or_default());
     let o = apply(&now, c)?;
     write_options(root, &o)?;
-    ask_helper(&root.join("run/oneauto-update/request"), "bootopts").map_err(|e| format!("the update helper isn't taking requests: {e}"))
+    helper("bootopts")
+}
+
+/// The display thread's look at the helper's file (a few seconds, early after the start): true while a display setting is on
+/// trial and wants its Keep. A setting the helper refused or undid is taken out of the file too, so the page shows what the
+/// unit has; nothing else is ever written here.
+pub fn settle(root: &Path) -> bool {
+    let Some(s) = OptStatus::parse(&crate::data::read_text(&root.join(OPTIONS_STATE), 1024).unwrap_or_default()) else { return false };
+    let file = Options::parse(&crate::data::read_text(&root.join(OPTIONS), 256).unwrap_or_default());
+    if s.state == OptState::Idle && !s.reason.is_empty() && s.tried.as_ref().is_some_and(|t| *t == file) && !file.matches(&s.now) {
+        let _ = write_options(root, &s.now);
+    }
+    s.state == (OptState::Trial { confirm: true })
 }
 
 #[cfg(test)]
@@ -214,6 +256,44 @@ mod tests {
         assert_eq!(second.at_boot.as_ref().unwrap().audio, "");
         // The text the helper reads is the one the UI wrote (the helper's own parse).
         assert_eq!(Options::parse(&std::fs::read_to_string(d.join(OPTIONS)).unwrap()), second.options);
+    }
+
+    /// The helper's word beats this process's first read: after an app restart a change the helper never took is still
+    /// pending, and one it undid (a dark screen) puts the file back to what the unit has.
+    #[test]
+    fn the_helpers_word_decides_pending_and_a_failed_trial_resets_the_file() {
+        let d = tmp("settle");
+        std::fs::create_dir_all(d.join("var/lib/oneauto")).unwrap();
+        std::fs::create_dir_all(d.join("run/oneauto-update")).unwrap();
+        let dsi = Options { display: "dsi-official-7".into(), ..Options::default() };
+        write_options(&d, &dsi).unwrap();
+        let status = |state: OptState, reason: &str, tried: Option<&Options>| {
+            let s = OptStatus { state, now: Options::default(), reason: reason.into(), tried: tried.cloned() };
+            std::fs::write(d.join(OPTIONS_STATE), s.render()).unwrap();
+        };
+        // A fresh process (its first read is the changed file) still sees the change as pending.
+        status(OptState::Idle, "", None);
+        let h = read(&d, None);
+        assert!(h.pending() && h.ready().is_none());
+        status(OptState::Ready { confirm: true }, "", None);
+        assert_eq!(read(&d, None).ready(), Some(true));
+        // On trial and asking for Keep.
+        status(OptState::Trial { confirm: true }, "", None);
+        assert!(settle(&d));
+        // The trial failed (no picture): the helper says what it tried; the file goes back to the committed options.
+        status(OptState::Idle, "The new hardware setting was undone: no picture.", Some(&dsi));
+        assert!(!settle(&d));
+        assert_eq!(Options::parse(&std::fs::read_to_string(d.join(OPTIONS)).unwrap()), Options::default());
+        let h = read(&d, None);
+        assert!(!h.pending() && h.failure().contains("undone"));
+        // The person's newer choice is never taken back by an older failure.
+        let board = Options { audio: "allo-boss".into(), ..Options::default() };
+        write_options(&d, &board).unwrap();
+        assert!(!settle(&d));
+        assert_eq!(Options::parse(&std::fs::read_to_string(d.join(OPTIONS)).unwrap()), board);
+        // Restart is a request to the helper, not a plain reboot.
+        let e = run_option(&d, &HwCmd::TryRestart).unwrap_err();
+        assert!(e.contains("isn't taking requests"), "{e}");
     }
 
     #[test]
