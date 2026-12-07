@@ -22,6 +22,15 @@ pub struct Source {
 }
 
 const MEDIA: &str = "/run/media";
+/// The dashcam's drive (oneauto-storage's dashcam mount, under the folder's name): oneauto can write to it, so it is no
+/// media source: never browsed, scanned into the library, resumed or offered on the Media screen. Only the Dashcam page
+/// plays its clips, by this id, through [`dashcam_root`].
+pub const DASHCAM: &str = "dashcam";
+
+/// Where the dashcam page's clips are played from.
+pub fn dashcam_root() -> PathBuf {
+    Path::new(MEDIA).join(DASHCAM)
+}
 /// The notes the Media screen shows at most, and the bytes read of each.
 const NOTES: usize = 8;
 const NOTE_BYTES: u64 = 1024;
@@ -31,7 +40,7 @@ const NOTE_BYTES: u64 = 1024;
 pub fn sources(mountinfo: &str, sys_block: &Path) -> Vec<Source> {
     let mut found: Vec<Source> = Vec::new();
     for (root, dev) in mountinfo.lines().filter_map(mount) {
-        let Some(id) = root.file_name().and_then(OsStr::to_str).map(str::to_string) else { continue };
+        let Some(id) = root.file_name().and_then(OsStr::to_str).map(str::to_string).filter(|id| id != DASHCAM) else { continue };
         let (disk, sectors) = size(sys_block, &dev);
         let internal = id == "internal";
         let name = if internal { "Internal storage".to_string() } else { usb_name(sys_block, &disk) };
@@ -141,5 +150,22 @@ impl MountWatch {
         let timeout = rustix::time::Timespec { tv_sec: timeout.as_secs() as i64, tv_nsec: timeout.subsec_nanos().into() };
         let mut fds = [PollFd::new(&self.file, PollFlags::PRI)];
         poll(&mut fds, Some(&timeout)).is_ok_and(|n| n > 0) && fds[0].revents().intersects(PollFlags::PRI | PollFlags::ERR)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// M4 (cameras review): the dashcam's drive is mounted under /run/media and oneauto can write to it, so it is no
+    /// media source (the library, browsing and resume never see it); its clips are played by the Dashcam page.
+    #[test]
+    fn the_dashcam_drive_is_no_source() {
+        let info = "30 22 8:1 / /run/media/internal ro - exfat /dev/mmcblk0p4 ro\n\
+                    31 22 8:17 / /run/media/usb-1234-abcd ro - vfat /dev/sdb1 ro\n\
+                    32 22 8:33 / /run/media/dashcam rw - ext4 /dev/sdc1 rw\n";
+        let ids: Vec<String> = sources(info, Path::new("/nonexistent")).into_iter().map(|s| s.id).collect();
+        assert_eq!(ids, ["internal", "usb-1234-abcd"]);
+        assert_eq!(dashcam_root(), Path::new("/run/media/dashcam"));
     }
 }

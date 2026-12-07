@@ -184,6 +184,31 @@ grep -qxF 'source "$BR2_EXTERNAL_ONEAUTO_PATH/package/gst1-v4l2codecs/Config.in"
 has "$car" BR2_PACKAGE_GST1_V4L2CODECS=y
 ! grep -q '^BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_V4L2CODECS=y' "$car" || fail "the stock v4l2codecs (udev's) is on"
 grep -qx gst1-v4l2codecs $board/car-packages.txt || fail "car-packages.txt lacks gst1-v4l2codecs"
+# Cameras (docs/design/cameras.md): libcamera for the Pi 4 only, the dashcam's muxer and sink, the sensors' modules loaded
+# only on a device-tree sensor, and the camera overlays an owner option (off) in config.txt.
+for s in BR2_PACKAGE_LIBCAMERA BR2_PACKAGE_LIBCAMERA_PIPELINE_RPI_VC4 BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_MULTIFILE BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_MPEGTSMUX; do
+  has buildroot/configs/oneauto_rpi4_defconfig "$s=y"
+done
+for o in imx219 imx477 imx708; do
+  grep -qx "#dtoverlay=$o" $board/config.txt || fail "config.txt: the $o overlay is not an owner option"
+  ! grep -qx "dtoverlay=$o" $board/config.txt || fail "config.txt turns the $o camera on in every image"
+  grep -qx "!$o" $board/rootfs-overlay/etc/oneauto/modules || fail "modules lacks !$o"
+  grep -qx "CONFIG_VIDEO_${o^^}=m" $board/linux.fragment || fail "linux.fragment lacks $o"
+done
+grep -qx 'camera_auto_detect=0' $board/config.txt || fail "camera_auto_detect is not off by default"
+grep -q "find \"\$proc/device-tree\"" $board/rootfs-overlay/usr/sbin/oneauto-modules || fail "oneauto-modules loads the CSI modules without a sensor in the device tree"
+# post-image.sh: ONEAUTO_CSI_OVERLAY turns one overlay on, anything else is refused.
+pi=$(mktemp -d)
+mkdir -p "$pi/rpi-firmware"
+case_text=$(sed -n '/^case "\${ONEAUTO_CSI_OVERLAY/,/^esac/p' $board/post-image.sh)
+for o in imx219 imx708; do
+  cp $board/config.txt "$pi/rpi-firmware/config.txt"
+  env ONEAUTO_CSI_OVERLAY=$o sh -ec "set -- '$pi'; $case_text"
+  grep -qx "dtoverlay=$o" "$pi/rpi-firmware/config.txt" || fail "ONEAUTO_CSI_OVERLAY=$o did not turn it on"
+  [ "$(grep -c '^dtoverlay=imx' "$pi/rpi-firmware/config.txt")" = 1 ] || fail "ONEAUTO_CSI_OVERLAY=$o turned another on"
+done
+env ONEAUTO_CSI_OVERLAY=evil sh -ec "set -- '$pi'; $case_text" 2>/dev/null && fail "a bad ONEAUTO_CSI_OVERLAY was accepted"
+rm -rf "$pi"
 # devices: rtl_433 on the rtl-sdr-blog fork (pinned, hashed), and no DVB driver to claim the stick first.
 grep -qx 'override LIBRTLSDR_SITE = $(call github,rtlsdrblog,rtl-sdr-blog,$(LIBRTLSDR_VERSION))' $board/pins.mk || fail "librtlsdr is not the rtl-sdr-blog fork"
 grep -q "librtlsdr-$(sed -n 's/^override LIBRTLSDR_VERSION = //p' $board/pins.mk).tar.gz" $board/patches/librtlsdr/librtlsdr.hash || fail "the fork's tarball has no hash"
@@ -366,9 +391,10 @@ echo "ok $t"
 t=gst_audio_plugins_on # M6 Task 9 (R140): only the plugins OneAuto's pipelines use: AA's appsrc ! h264parse !
 # v4l2h264dec ! appsink, and local audio's containers, parsers, tags, parsebin and decodebin, conversion and Vorbis;
 # Task 16 (R152): local video's containers (Matroska and WebM, AVI, FLV, MPEG-TS and -PS) and videoconvert; no Theora (R115)
-# 0.12 (f-install): the reverse camera's videotestsrc (its simulator) and videofilter's videoflip (mirror and turn)
+# 0.12 (f-install): the reverse camera's videotestsrc (its simulator) and videofilter's videoflip (mirror and turn);
+# cameras: the dashcam's splitmuxsink (multifile), mpegtsmux, ALSA source and AAC encoder
 got=$(grep -E '^BR2_PACKAGE_GST1_PLUGINS_[A-Z]+_PLUGIN_[A-Z0-9_]+=y' "$car" | LC_ALL=C sort | tr '\n' ' ')
-want='BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_AIFF=y BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_MPEGDEMUX=y BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_MPEGTSDEMUX=y BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VIDEOPARSERS=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_APP=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_AUDIOCONVERT=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_AUDIORESAMPLE=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_OGG=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_PLAYBACK=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_TYPEFIND=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VIDEOCONVERTSCALE=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VIDEOTESTSRC=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VORBIS=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_APETAG=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_AUDIOPARSERS=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_AVI=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_FLV=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_ID3DEMUX=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_ISOMP4=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_MATROSKA=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_V4L2=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_V4L2_PROBE=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_VIDEOFILTER=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_WAVPARSE=y BR2_PACKAGE_GST1_PLUGINS_UGLY_PLUGIN_ASFDEMUX=y '
+want='BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_AIFF=y BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_MPEGDEMUX=y BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_MPEGTSDEMUX=y BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_MPEGTSMUX=y BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VIDEOPARSERS=y BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VOAACENC=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_ALSA=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_APP=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_AUDIOCONVERT=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_AUDIORESAMPLE=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_OGG=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_PLAYBACK=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_TYPEFIND=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VIDEOCONVERTSCALE=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VIDEOTESTSRC=y BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VORBIS=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_APETAG=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_AUDIOPARSERS=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_AVI=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_FLV=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_ID3DEMUX=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_ISOMP4=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_MATROSKA=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_MULTIFILE=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_V4L2=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_V4L2_PROBE=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_VIDEOFILTER=y BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_WAVPARSE=y BR2_PACKAGE_GST1_PLUGINS_UGLY_PLUGIN_ASFDEMUX=y '
 [ "$got" = "$want" ] || fail "GStreamer plugins: $got"
 has "$car" BR2_PACKAGE_GST1_PLUGINS_UGLY=y BR2_PACKAGE_GST1_LIBAV=y
 # No libopus: Opus is FFmpeg's avdec_opus.
@@ -455,6 +481,11 @@ has "$car" BR2_PACKAGE_EXFATPROGS=y
 grep -qx exfatprogs $board/car-packages.txt || fail "car-packages.txt lacks exfatprogs"
 echo "ok $t"
 
+t=car_has_fsck_fat_only # M16 (cameras review): fsck.fat before the dashcam's FAT drive is mounted read-write; nothing else of dosfstools
+has "$car" BR2_PACKAGE_DOSFSTOOLS=y BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT=y '# BR2_PACKAGE_DOSFSTOOLS_MKFS_FAT is not set' '# BR2_PACKAGE_DOSFSTOOLS_FATLABEL is not set'
+grep -qx dosfstools $board/car-packages.txt || fail "car-packages.txt lacks dosfstools"
+echo "ok $t"
+
 t=dev_defconfig_merge # R79(b): the awk br.sh config dev runs, on the real files
 before=$(cksum <"$car")
 awk -f $board/merge-fragment.awk "$car" "$dev" >"$tmp/dev_defconfig"
@@ -511,8 +542,8 @@ has "$frag" '# CONFIG_VT is not set' \
   CONFIG_DRM=y CONFIG_DRM_VC4=y CONFIG_I2C_BRCMSTB=y CONFIG_MEDIA_CEC_SUPPORT=y CONFIG_CEC_CORE=y CONFIG_DRM_VC4_HDMI_CEC=y '# CONFIG_DRM_V3D is not set' CONFIG_SENSORS_RASPBERRYPI_HWMON=y \
   CONFIG_MEDIA_SUPPORT=y CONFIG_MEDIA_CONTROLLER=y CONFIG_VIDEO_DEV=y CONFIG_VIDEO_CODEC_BCM2835=y \
   CONFIG_BCM2835_VCHIQ=y CONFIG_BCM2835_VCHIQ_MMAL=y CONFIG_BCM_VC_SM_CMA=y \
-  '# CONFIG_VIDEO_BCM2835 is not set' '# CONFIG_VIDEO_BCM2835_UNICAM is not set' \
-  '# CONFIG_VIDEO_BCM2835_UNICAM_LEGACY is not set' '# CONFIG_VIDEO_ISP_BCM2835 is not set' \
+  '# CONFIG_VIDEO_BCM2835 is not set' \
+  '# CONFIG_VIDEO_BCM2835_UNICAM_LEGACY is not set' \
   CONFIG_SND=y CONFIG_SND_SOC=y CONFIG_SND_BCM2835=y CONFIG_SND_USB_AUDIO=y \
   CONFIG_PCIE_BRCMSTB=y CONFIG_USB_XHCI_HCD=y CONFIG_USB_XHCI_PCI=y CONFIG_RESET_RASPBERRYPI=y CONFIG_USB_DWC2=y \
   CONFIG_HID_GENERIC=y CONFIG_USB_HID=y CONFIG_HID_MULTITOUCH=y CONFIG_INPUT_EVDEV=y \

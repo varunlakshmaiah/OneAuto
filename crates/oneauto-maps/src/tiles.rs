@@ -56,9 +56,10 @@ pub struct MapFile {
     pub center: (u8, f64, f64),
 }
 
-/// The `maps` folder of each volume mounted under `media` (`/run/media`: Internal storage and each USB drive).
+/// The `maps` folder of each volume mounted under `media` (`/run/media`: Internal storage and each USB drive; never the
+/// dashcam's drive, which oneauto can write: a pack is read only from a drive nothing of OneAuto's writes to).
 pub fn map_dirs(media: &Path) -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(media).into_iter().flatten().flatten().map(|e| e.path().join("maps")).filter(|p| p.is_dir()).collect();
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(media).into_iter().flatten().flatten().filter(|e| e.file_name() != "dashcam").map(|e| e.path().join("maps")).filter(|p| p.is_dir()).collect();
     dirs.sort();
     dirs
 }
@@ -407,6 +408,24 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    /// M4 (cameras review): the dashcam's drive is mounted under /run/media and oneauto can write to it, so no map pack is
+    /// ever read from it (a pack is read from a drive nothing of OneAuto's writes to).
+    #[test]
+    fn the_dashcam_drive_is_never_a_map_source() {
+        let m = dir("dashcam-maps");
+        for v in ["usb-1", "dashcam", "internal"] {
+            std::fs::create_dir_all(m.join(v).join("maps")).unwrap();
+        }
+        assert_eq!(map_dirs(&m), [m.join("internal/maps"), m.join("usb-1/maps")]);
+        std::fs::write(m.join("dashcam/maps/x.pmtiles"), b"x").unwrap();
+        let (with, without) = (crate::packs::Packs::scan_media(&m).list().len(), {
+            std::fs::remove_dir_all(m.join("dashcam")).unwrap();
+            crate::packs::Packs::scan_media(&m).list().len()
+        });
+        assert_eq!(with, without, "a pack on the dashcam's drive is not listed");
+        let _ = std::fs::remove_dir_all(m);
     }
 
     fn never() -> Connect {

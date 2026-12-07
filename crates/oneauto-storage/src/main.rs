@@ -2,6 +2,7 @@
 //! /usr/sbin/oneauto-storage (R145), as root:
 //! - `internal`: the card's p4, once per boot, from oneauto-modules after ui-up (R142, R146);
 //! - `hotplug`: mdev's `sd*` add, change and remove events (R147).
+//! - `pair`, `forget`: the dashcam drive's pairing, asked by oneauto-power for the Dashcam page.
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -22,7 +23,7 @@ mod linux {
     use std::process::ExitCode;
     use std::time::Duration;
 
-    use oneauto_storage::run::{Sys, card_of, hotplug, internal};
+    use oneauto_storage::run::{Sys, card_of, forget, hotplug, internal, pair};
     use oneauto_storage::sys::{BlockDisk, LATE, RealSys, make_dir};
     use rustix::fs::{FlockOperation, OFlags, flock};
 
@@ -39,8 +40,11 @@ mod linux {
                 internal(&BlockDisk::open(&node).map_err(|e| format!("{card}: {e}"))?, &sys, &card)
             }),
             "hotplug" => locked("storage.lock", || hotplug(&std::env::vars().collect(), &sys)),
+            // From oneauto-power for the Dashcam page: the same lock as hotplug, so the two never mount at once.
+            "pair" => locked("storage.lock", || pair(&sys)),
+            "forget" => locked("storage.lock", || forget(&sys)),
             _ => {
-                eprintln!("usage: oneauto-storage internal|hotplug");
+                eprintln!("usage: oneauto-storage internal|hotplug|pair|forget");
                 return ExitCode::from(2);
             }
         };

@@ -55,6 +55,8 @@ pub fn parse_request(line: &[u8]) -> Option<Request> {
     for base in [Base::Data, Base::Media] {
         let Some(rel) = path.strip_prefix(base.dir()).and_then(|r| r.strip_prefix('/')) else { continue };
         let ok = !rel.is_empty() && rel.split('/').all(|c| !c.is_empty() && c != "." && c != "..");
+        // Not the dashcam's drive either: oneauto can write to it, so what the helper verified there could change under it.
+        let ok = ok && !(base == Base::Media && rel.split('/').next() == Some("dashcam"));
         return ok.then(|| Request::Install { base, rel: rel.into(), allow_older });
     }
     None

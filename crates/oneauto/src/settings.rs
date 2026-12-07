@@ -141,6 +141,8 @@ pub struct Settings {
     pub drive: DriveSettings,
     /// f-install: the reverse camera (oneauto-camera), the `[camera]` table.
     pub camera: oneauto_camera::Settings,
+    /// The dashcam (oneauto-dashcam), the `[dashcam]` table; off by default.
+    pub dashcam: oneauto_dashcam::Settings,
     /// f-install: the in-dash display's setup (oneauto-screen), the `[screen]` table.
     pub screen: oneauto_screen::Settings,
     /// vehnet: the CAN interfaces, the sensor bus and the canbox.
@@ -583,6 +585,7 @@ impl Default for Settings {
             dsp: DspSettings::default(),
             drive: DriveSettings::default(),
             camera: Default::default(),
+            dashcam: Default::default(),
             screen: Default::default(),
             can: Default::default(),
             units: Default::default(),
@@ -747,6 +750,16 @@ pub fn load(path: &Path) -> Settings {
         }
         Some(Err(e)) => log::warn!("settings: camera: {}; using its defaults", e.message().lines().next().unwrap_or_default()),
     }
+    match table.get("dashcam").cloned().map(toml::Value::try_into::<oneauto_dashcam::Settings>) {
+        None => {}
+        Some(Ok(mut c)) => {
+            if c.sanitize() {
+                log::warn!("settings: dashcam has values out of range; held in range");
+            }
+            s.dashcam = c;
+        }
+        Some(Err(e)) => log::warn!("settings: dashcam: {}; using its defaults", e.message().lines().next().unwrap_or_default()),
+    }
     match table.get("screen").cloned().map(toml::Value::try_into::<oneauto_screen::Settings>) {
         None => {}
         Some(Ok(mut c)) => {
@@ -903,6 +916,8 @@ pub enum SettingChange {
     Drive(DriveChange),
     /// f-install: the reverse camera's (Settings › Vehicle › Devices › Reverse camera).
     Camera(oneauto_camera::Change),
+    /// The dashcam's settings (Settings page and the Dashcam page).
+    Dashcam(oneauto_dashcam::Change),
     /// f-install: the car battery's cut-off, to the next of `LOW_BATTERY` (Devices › Ignition and power latch).
     LowBatteryNext,
     /// f-install: the display's setup (Devices › Display and touch).
@@ -1145,6 +1160,7 @@ impl SettingsHub {
             SettingChange::Dsp(c) => self.set(|s| s.dsp.apply(c)),
             SettingChange::Drive(c) => self.set(|s| s.drive.apply(c)),
             SettingChange::Camera(c) => self.set(|s| s.camera.apply(c)),
+            SettingChange::Dashcam(c) => self.set(|s| s.dashcam.apply(c)),
             SettingChange::Screen(c) => self.set(|s| s.screen.apply(c)),
             SettingChange::LowBatteryNext => self.set(|s| {
                 let i = LOW_BATTERY.iter().position(|&v| v == s.low_battery_dv).unwrap_or(0);

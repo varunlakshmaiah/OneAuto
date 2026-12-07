@@ -27,6 +27,7 @@ fn requests_name_a_file_under_the_two_places_only() {
         "install /var/lib/oneauto/../../etc/shadow",
         "install /run/media/../oneauto-update/x",
         "install /run/media//x",
+        "install /run/media/dashcam/OneAutoCam/x.oaupd", // the dashcam's drive is oneauto's to write: never an update source
         "install /var/lib/oneauto/",
         "install /var/lib/oneautox/a",
         "install download/x.oaupd",

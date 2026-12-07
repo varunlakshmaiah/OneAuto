@@ -9,6 +9,13 @@ console=
 # config.txt from the board on every run: rpi-firmware installs it only when that package is rebuilt, so an edit would
 # never reach an existing output (M5 found the car card still turning both radios off).
 cp "$board/config.txt" "$1/rpi-firmware/config.txt"
+# docs/user/dashcam.md: a build made with ONEAUTO_CSI_OVERLAY=imx219, imx477 or imx708 has that camera sensor's overlay on, so
+# its card needs no edit of p1; unset, the camera lines stay owner options (commented out) and nothing about a camera costs boot time.
+case "${ONEAUTO_CSI_OVERLAY:-}" in
+  "") ;;
+  imx219|imx477|imx708) sed -i "s/^#dtoverlay=$ONEAUTO_CSI_OVERLAY\$/dtoverlay=$ONEAUTO_CSI_OVERLAY/" "$1/rpi-firmware/config.txt" ;;
+  *) echo "post-image.sh: ONEAUTO_CSI_OVERLAY must be imx219, imx477 or imx708" >&2; exit 1 ;;
+esac
 # R136: the board's overlay for p1, compiled with the kernel's dtc (Buildroot installs it as host dtc).
 "$HOST_DIR/bin/dtc" -@ -q -I dts -O dtb -o "$1/rpi-firmware/overlays/oneauto-mmcnr.dtbo" "$board/oneauto-mmcnr.dtso"
 # R127: Bluetooth has the PL011, so dev's console is the mini UART (ttyS0), which needs enable_uart=1, under [all]

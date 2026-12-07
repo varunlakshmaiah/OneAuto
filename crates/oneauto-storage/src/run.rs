@@ -26,6 +26,30 @@ pub trait Sys {
     fn mount(&self, dev: &Path, at: &Path, fstype: &str, data: &str) -> io::Result<()>;
     /// umount2(MNT_DETACH), then rmdir.
     fn umount_detach(&self, at: &Path) -> io::Result<()>;
+    /// The dashcam's drive: the same flags as `mount` less MS_RDONLY, then `DASHCAM_DIR` made on it, owned by oneauto.
+    /// Nothing but this one drive is ever mounted writable; an implementation without it refuses.
+    fn mount_rw(&self, _dev: &Path, _at: &Path, _fstype: &str, _data: &str) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    /// `fsck.fat -a` on the dashcam's FAT drive before it is mounted read-write (a power cut in a car leaves it dirty): true
+    /// if it may be mounted (clean, repaired, or no checker in this image), false if the check found what it cannot repair
+    /// or did not finish in time. The default checks nothing.
+    fn fsck_fat(&self, _dev: &Path) -> bool {
+        true
+    }
+    /// The paired dashcam drive's volume id, as root recorded it ("" if none): lower-case hex and '-'.
+    fn paired(&self) -> String {
+        String::new()
+    }
+    /// Records (or, with none, removes) the paired id in root's state.
+    fn set_paired(&self, _id: Option<&str>) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    /// The note of the labelled drive plugged in and not paired (`DASHCAM_CANDIDATE`), written or removed; read back.
+    fn set_candidate(&self, _text: Option<&str>) {}
+    fn candidate(&self) -> String {
+        String::new()
+    }
     /// /run/oneauto-late/storage/<dev>, written or removed.
     fn note(&self, dev: &str, text: Option<&str>);
     /// /dev/kmsg, as "oneauto-storage: <line> <uptime>s".
@@ -255,6 +279,33 @@ fn add(sys: &dyn Sys, dev: &str, disk: bool) -> Result<(), String> {
         sys.log(&format!("{dev}: {}, which {USB_FILESYSTEMS} leaves out: not mounted", fs.name()));
         return Ok(());
     }
+    // The dashcam's drive: labelled OneAutoCam (FAT or ext4) AND the one the owner paired, by its volume id: read-write
+    // at its own place, if no other is there already. A label alone is a stranger's stick: it is mounted read-only like
+    // any other, and noted for the Dashcam page, which offers "Use this drive".
+    if let Some((fstype, data)) = dashcam_options(fs).filter(|_| label_is(&head, fs, DASHCAM_LABEL) && usb_allowed(fs, &conf)) {
+        let paired = id.as_deref().is_some_and(|i| !i.is_empty() && i == sys.paired());
+        if !paired {
+            match id.as_deref() {
+                Some(i) => {
+                    let bytes = sys.read_sys(&format!("{dev}/size")).ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0).saturating_mul(512);
+                    sys.set_candidate(Some(&format!("{dev} {} {i} {bytes}", fs.name())));
+                    sys.log(&format!("{dev}: labelled {DASHCAM_LABEL} but not paired: mounted read-only; the Dashcam page offers it"));
+                }
+                None => sys.log(&format!("{dev}: labelled {DASHCAM_LABEL} but it has no volume id to pair by: mounted read-only")),
+            }
+        } else if mounts(&text).any(|(_, t)| t == DASHCAM_MOUNT) {
+            sys.log(&format!("{dev}: a dashcam drive is already mounted: this one is not"));
+        } else if fs == Fs::Vfat && !sys.fsck_fat(&node) {
+            // A dirty or damaged FAT is not written to: read-only, like a stick, and the log says why.
+            sys.log(&format!("{dev}: fsck.fat found damage it cannot repair: mounted read-only, not as the dashcam's drive"));
+        } else {
+            sys.mount_rw(&node, Path::new(DASHCAM_MOUNT), fstype, &data).map_err(|e| format!("mounting {dev} at {DASHCAM_MOUNT}: {e}"))?;
+            sys.note(dev, None);
+            clear_candidate(sys, dev, false);
+            sys.log(&format!("mounted {dev} at {DASHCAM_MOUNT} ({fstype}, read-write: the dashcam's drive)"));
+            return Ok(());
+        }
+    }
     let mut at = mount_point(id.as_deref(), dev);
     if mounts(&text).any(|(_, t)| t == at) {
         at = mount_point(None, dev);
@@ -267,8 +318,10 @@ fn detach(sys: &dyn Sys, dev: &str, disk: bool) {
     let text = sys.mounts();
     let ours = format!("{MEDIA}/usb-");
     for (src, at) in mounts(&text) {
+        // The dashcam's drive too (its mount point is not under usb-*).
+        let ours = if at == DASHCAM_MOUNT { DASHCAM_MOUNT } else { ours.as_str() };
         let Some(rest) = src.strip_prefix("/dev/").and_then(|s| s.strip_prefix(dev)) else { continue };
-        if (rest.is_empty() || disk && rest.bytes().all(|c| c.is_ascii_digit())) && at.starts_with(&ours) {
+        if (rest.is_empty() || disk && rest.bytes().all(|c| c.is_ascii_digit())) && at.starts_with(ours) {
             match sys.umount_detach(Path::new(at)) {
                 Ok(()) => sys.log(&format!("unmounted {at} ({dev} removed)")),
                 Err(e) => sys.log(&format!("unmounting {at}: {e}")),
@@ -276,4 +329,74 @@ fn detach(sys: &dyn Sys, dev: &str, disk: bool) {
         }
     }
     sys.note(dev, None);
+    clear_candidate(sys, dev, disk);
+}
+
+/// Removes the dashcam page's note of an unpaired labelled drive when it is `dev` (or, for a disk, one of its partitions).
+fn clear_candidate(sys: &dyn Sys, dev: &str, disk: bool) {
+    let c = sys.candidate();
+    let first = c.split_whitespace().next().unwrap_or("");
+    if !first.is_empty() && (first == dev || disk && first.strip_prefix(dev).is_some_and(|r| r.bytes().all(|b| b.is_ascii_digit()))) {
+        sys.set_candidate(None);
+    }
+}
+
+/// The partition mounted at the dashcam's place (`sdb1`), if any.
+fn dashcam_dev(text: &str) -> Option<String> {
+    let (src, _) = mounts(text).find(|&(_, at)| at == DASHCAM_MOUNT)?;
+    src.strip_prefix("/dev/").filter(|d| valid_dev(d) && d.starts_with("sd")).map(String::from)
+}
+
+/// A disk is sdX, a partition sdXN (a drive formatted with no partition table is the disk).
+fn is_disk(dev: &str) -> bool {
+    !dev.ends_with(|c: char| c.is_ascii_digit())
+}
+
+fn volume_id_ok(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 36 && id.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f' | b'-'))
+}
+
+/// `oneauto-storage pair` (root, asked by oneauto-power for the Dashcam page's "Use this drive"): the labelled drive the
+/// helper noted at its plug-in becomes the dashcam's. oneauto asks only; which drive is the helper's own note, checked
+/// again against what is plugged in now (the stick may have been swapped since). Its volume id goes into root's state, and
+/// it is mounted again, read-write. A drive already paired is let go (it is only read from now on).
+pub fn pair(sys: &dyn Sys) -> Result<(), String> {
+    let note = sys.candidate();
+    let f: Vec<&str> = note.split_whitespace().collect();
+    let [dev, _fs, id, _size] = f[..] else { return Err("no drive labelled OneAutoCam is waiting to be used".into()) };
+    if !dev.starts_with("sd") || !valid_dev(dev) || !volume_id_ok(id) {
+        return Err(format!("the note {note:?} is not a drive"));
+    }
+    let node = sys.wait_node(dev, Duration::from_secs(2)).map_err(|e| format!("{dev}: {e}"))?;
+    let mut head = Vec::with_capacity(HEAD);
+    File::open(&node).and_then(|f| f.take(HEAD as u64).read_to_end(&mut head)).map_err(|e| format!("{dev}: {e}"))?;
+    let (fs, now) = sniff(&head);
+    if dashcam_options(fs).is_none() || !label_is(&head, fs, DASHCAM_LABEL) || now.as_deref() != Some(id) {
+        sys.set_candidate(None);
+        return Err(format!("{dev} is not the drive that was noted any more: not paired"));
+    }
+    let old = dashcam_dev(&sys.mounts());
+    sys.set_paired(Some(id)).map_err(|e| format!("recording the pairing: {e}"))?;
+    sys.log(&format!("{dev}: paired as the dashcam's drive ({id})"));
+    // The old drive out of the dashcam's place (it is only read from now on), then the new one in.
+    for d in old.iter().map(String::as_str).chain([dev]) {
+        detach(sys, d, is_disk(d));
+    }
+    add(sys, dev, is_disk(dev))?;
+    if let Some(o) = old.filter(|o| o != dev) {
+        add(sys, &o, is_disk(&o))?;
+    }
+    Ok(())
+}
+
+/// `oneauto-storage forget` ("Forget drive"): the pairing is removed, and the drive at the dashcam's place goes back to
+/// being read like any stick (and offered again, with Use this drive).
+pub fn forget(sys: &dyn Sys) -> Result<(), String> {
+    sys.set_paired(None).map_err(|e| format!("removing the pairing: {e}"))?;
+    sys.log("the dashcam's drive is forgotten");
+    if let Some(dev) = dashcam_dev(&sys.mounts()) {
+        detach(sys, &dev, is_disk(&dev));
+        add(sys, &dev, is_disk(&dev))?;
+    }
+    Ok(())
 }

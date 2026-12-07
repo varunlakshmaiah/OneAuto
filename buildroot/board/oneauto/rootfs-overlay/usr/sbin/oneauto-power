@@ -12,7 +12,7 @@
 # file adds (the Devices page: a clock module's driver, the GNSS UART, the GPIO pins), "a" and "m" the amplifier's
 # remote-on output on and off (f-install: sequenced with OneAuto's audio device), "b" OneAuto's newest support bundle
 # onto the boot partition (f-install), "y" the map reader (g-mapproc) if none runs, "x" OneAuto's newest GPX track onto the
-# first USB drive (g-mapproc), anything else is ignored: oneauto
+# first USB drive (g-mapproc), "j" and "J" the dashcam drive's pairing and its removal (oneauto-storage pair, forget), anything else is ignored: oneauto
 # can ask, never say how or for what else. init's shutdown lines then stop OneAuto, release the keep-power output
 # after a power-off ("release", below) and unmount the data partition.
 # The dev image's ntpd runs this again with its event (step, stratum, periodic or unsync) as the only argument.
@@ -277,6 +277,15 @@ track() {
     mount -o "remount,ro,$o" "$m" 2>/dev/null || log "track: ${m##*/} stays writable until it is unplugged"
   fi
   rm -f "$st"
+}
+
+# The dashcam's drive (docs/design/cameras.md): "j" pairs the drive labelled OneAutoCam that is plugged in and not yet
+# paired, "J" forgets the pairing. Only root's storage helper acts (it records the drive's volume id in root's state and
+# mounts a paired drive read-write, no other); oneauto can ask, never say which drive: the helper takes the one it noted
+# itself at the plug-in. In the background and bounded, so a slow drive never holds up a power-off behind it.
+dashcam() {
+  [ -x /usr/sbin/oneauto-storage ] || { log "no storage helper in this image"; return 0; }
+  timeout -s KILL 30 /usr/sbin/oneauto-storage "$1" </dev/null >/dev/null 2>&1 &
 }
 
 # f-install: the amplifier's remote-on output to 1 or 0, if the hw file set one up; nothing otherwise.
@@ -675,6 +684,8 @@ while :; do
     y) maps ;;
     v) speech ;;
     q) navd ;;
+    j) dashcam pair ;;
+    J) dashcam forget ;;
     x) track ;;
     # vehnet: the CAN interfaces from OneAuto's can file (a car's listen-only), then the CAN process if none runs.
     c) [ ! -x /usr/sbin/oneauto-canup ] || /usr/sbin/oneauto-canup ;;

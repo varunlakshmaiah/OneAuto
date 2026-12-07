@@ -36,11 +36,21 @@ CONFIG_BCM2835_VCHIQ=y
 CONFIG_BCM2835_VCHIQ_MMAL=y
 CONFIG_BCM_VC_SM_CMA=y
 CONFIG_VIDEO_CODEC_BCM2835=y
-# No camera, Unicam or ISP.
+# CSI cameras (docs/design/cameras.md): Unicam (the CSI-2 receiver), the ISP node libcamera's VC4 pipeline uses, the
+# sensors of Camera Module 2 (imx219), HQ (imx477) and 3 (imx708) with its focus motor (dw9807), and the I2C mux the
+# camera's control bus is behind: late modules, loaded only when config.txt's overlay put a sensor in the device tree.
+CONFIG_MEDIA_CAMERA_SUPPORT=y
+CONFIG_VIDEO_V4L2_SUBDEV_API=y
+CONFIG_I2C_MUX=m
+CONFIG_I2C_MUX_PINCTRL=m
+CONFIG_VIDEO_BCM2835_UNICAM=m
+CONFIG_VIDEO_ISP_BCM2835=m
+CONFIG_VIDEO_IMX219=m
+CONFIG_VIDEO_IMX477=m
+CONFIG_VIDEO_IMX708=m
+CONFIG_VIDEO_DW9807_VCM=m
 # CONFIG_VIDEO_BCM2835 is not set
-# CONFIG_VIDEO_BCM2835_UNICAM is not set
 # CONFIG_VIDEO_BCM2835_UNICAM_LEGACY is not set
-# CONFIG_VIDEO_ISP_BCM2835 is not set
 # M6 (R153): the HEVC block, a V4L2 stateless decoder (/dev/video19, /dev/media*), as a late module: rpi-hevc-dec.
 # It selects the request API (a bool in the media core, so a few KB in the Image), and VIDEOBUF2_DMA_CONTIG and
 # V4L2_MEM2MEM_DEV, which bcm2835-codec has built in already.

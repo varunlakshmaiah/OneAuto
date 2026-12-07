@@ -65,6 +65,8 @@ pub mod messages;
 // f-maps: the Map page.
 pub mod map;
 mod maps;
+// Apps › Dashcam.
+pub mod dashcam;
 // Offline navigation: search, route preview and guidance (tier 3).
 pub mod navigate;
 pub mod network;
@@ -203,6 +205,9 @@ pub enum UiAction {
     OpenAbout,
     /// Settings › Connections › Maps.
     OpenMaps,
+    /// Apps › Dashcam, and its buttons (Save incident now, Protect, Delete) for the display thread's recorder.
+    OpenDashcam,
+    Dashcam(crate::dashcam::DashCmd),
     /// Offline navigation: the search page (the Map page's Navigate key).
     OpenNavSearch,
     /// Offline navigation: the list of the route's stops.
@@ -607,6 +612,16 @@ struct View {
     /// N-1: Wi-Fi internet as the network helper last said, and the panel over the Network page.
     net: crate::net::NetView,
     net_panel: Option<network::Panel>,
+    /// Apps › Dashcam: what the display thread last gave it (read while the page shows), the clip tapped, and whether
+    /// Delete is asking; whether the dashcam records now and flags an incident (the status bar's dot, the strip).
+    dash: Option<crate::dashcam::View>,
+    dash_sel: Option<String>,
+    dash_ask: bool,
+    dash_flags: (bool, bool),
+    /// The cameras the dashcam's choice lists: the USB capture devices (path, name) and whether a CSI camera is on the
+    /// ribbon, read from sysfs when Settings or Devices opens.
+    cameras: Vec<(String, String)>,
+    csi: bool,
     /// N-2: the Software update page's action now (none while something runs), and Home's update line this boot.
     update_button: Option<oneauto_update::ui::Button>,
     update_notice: Option<String>,
@@ -736,11 +751,11 @@ pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
         ("Bluetooth", &[ButtonId::BtObd, ButtonId::BleTpms]),
     ]),
     (ButtonId::CatVehicle, "Vehicle", &[
-        ("Devices and sensors", &[ButtonId::Devices, ButtonId::DriveSensors, ButtonId::ClimateProfile]),
-        ("Controls", &[ButtonId::Controls]),
+        ("Devices and sensors", &[ButtonId::Devices, ButtonId::DriveSensors, ButtonId::ClimateProfile, ButtonId::Controls]),
         ("Drive displays", &[ButtonId::DriveDemo, ButtonId::TestAlert]),
         ("Drive alerts", &[ButtonId::AlertCoolant, ButtonId::AlertBattery, ButtonId::AlertTyre]),
-        ("Reverse camera", &[ButtonId::Camera]),
+        ("Cameras", &[ButtonId::Camera, ButtonId::DashcamPage, ButtonId::DashEnabled, ButtonId::DashCamera]),
+        ("Dashcam recording", &[ButtonId::DashSegment, ButtonId::DashCap, ButtonId::DashG, ButtonId::DashAudio]),
         ("Knob and ring", &[ButtonId::Knob2, ButtonId::KnobMap, ButtonId::RingSwitch, ButtonId::RingBright]),
     ]),
     (ButtonId::CatPower, "Power", &[
@@ -802,12 +817,12 @@ pub enum Ctl {
 /// for the grace period, a sheet for a longer list, the theme's pickers; else a link to its page or an action.
 pub fn kind(b: ButtonId) -> Ctl {
     match b {
-        ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile | ButtonId::HdmiOff | ButtonId::CallCleanup | ButtonId::SpeechVoice | ButtonId::SpeedAlert | ButtonId::BleTpms | ButtonId::FanSwitch | ButtonId::Knob2 | ButtonId::RingSwitch => Ctl::Switch,
+        ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile | ButtonId::HdmiOff | ButtonId::CallCleanup | ButtonId::SpeechVoice | ButtonId::SpeedAlert | ButtonId::BleTpms | ButtonId::FanSwitch | ButtonId::Knob2 | ButtonId::RingSwitch | ButtonId::DashEnabled | ButtonId::DashAudio => Ctl::Switch,
         ButtonId::Night | ButtonId::AfterUnplug | ButtonId::Shutdown | ButtonId::MeshShare | ButtonId::UnitPreset | ButtonId::Performance => Ctl::Segmented,
         b if unit_field(b).is_some() => Ctl::Sheet,
         ButtonId::Volume | ButtonId::VolStart | ButtonId::VolMax | ButtonId::BrightDay | ButtonId::BrightNight | ButtonId::Loudness | ButtonId::SpeechVolume | ButtonId::AlertCoolant | ButtonId::AlertBattery | ButtonId::AlertTyre | ButtonId::FanOff | ButtonId::FanFull | ButtonId::RingBright => Ctl::Slider,
         ButtonId::Grace => Ctl::Chips,
-        ButtonId::DisplayMode | ButtonId::Tier | ButtonId::Dpi | ButtonId::AaLayout | ButtonId::TimeZone | ButtonId::OutCard | ButtonId::MicCard | ButtonId::Pinned | ButtonId::Backlight | ButtonId::PowerButton | ButtonId::Hotspot | ButtonId::Country | ButtonId::KnobMap | ButtonId::ClimateProfile => Ctl::Sheet,
+        ButtonId::DisplayMode | ButtonId::Tier | ButtonId::Dpi | ButtonId::AaLayout | ButtonId::TimeZone | ButtonId::OutCard | ButtonId::MicCard | ButtonId::Pinned | ButtonId::Backlight | ButtonId::PowerButton | ButtonId::Hotspot | ButtonId::Country | ButtonId::KnobMap | ButtonId::ClimateProfile | ButtonId::DashCamera | ButtonId::DashSegment | ButtonId::DashCap | ButtonId::DashG => Ctl::Sheet,
         ButtonId::Theme => Ctl::Cores,
         ButtonId::Scheme => Ctl::Schemes,
         ButtonId::Restart | ButtonId::PowerOff => Ctl::Danger,
@@ -864,6 +879,24 @@ fn category_of(b: ButtonId) -> Option<usize> {
 /// The section a button is the stop of, in the group shown.
 fn section_of(v: &View, b: ButtonId) -> Option<usize> {
     SECTS.iter().position(|&x| x == b).filter(|&i| i < group(v).2.len())
+}
+
+/// The dashcam's camera choices: its id as the setting keeps it, its name and its note. Automatic first, then the CSI
+/// camera (noted when none is on the ribbon), each USB camera, the test pattern, and the setting's own if it is none of
+/// these (a camera unplugged since).
+fn dash_cameras(v: &View) -> Vec<(String, String, String)> {
+    use oneauto_camera::{AUTO, CSI, TEST};
+    let mut list = vec![
+        (AUTO.to_string(), "Automatic".to_string(), "the CSI camera if there is one, else the first USB camera".to_string()),
+        (CSI.to_string(), "CSI camera".to_string(), if v.csi { "Raspberry Pi camera on the ribbon cable: found".into() } else { "Raspberry Pi camera on the ribbon cable: none found (see the dashcam guide)".into() }),
+    ];
+    list.extend(v.cameras.iter().map(|(p, n)| (p.clone(), n.clone(), p.clone())));
+    list.push((TEST.to_string(), "Test pattern".to_string(), "the simulator".to_string()));
+    let now = &v.settings.dashcam.camera;
+    if !list.iter().any(|c| c.0 == *now) {
+        list.push((now.clone(), now.clone(), "not plugged in".into()));
+    }
+    list
 }
 
 /// A setting's choices as its control or its sheet lists them (name and note) and the one now, in the order `change`
@@ -932,6 +965,17 @@ fn choices(v: &View, b: ButtonId) -> Option<(Vec<(String, String)>, Option<usize
                 (name.to_string(), note.to_string())
             })
         }
+        ButtonId::DashCamera => {
+            let list = dash_cameras(v);
+            (list.iter().map(|c| (c.1.clone(), c.2.clone())).collect(), list.iter().position(|c| c.0 == s.dashcam.camera))
+        }
+        ButtonId::DashSegment => (oneauto_dashcam::SEGMENTS.iter().map(|&x| (dashcam::span(x), String::new())).collect(), oneauto_dashcam::SEGMENTS.iter().position(|&x| x == s.dashcam.segment_s)),
+        ButtonId::DashCap => (oneauto_dashcam::CAPS.iter().map(|&x| (format!("{x} GB"), String::new())).collect(), oneauto_dashcam::CAPS.iter().position(|&x| x == s.dashcam.cap_gb)),
+        ButtonId::DashG => {
+            let (lo, hi) = oneauto_dashcam::INCIDENT;
+            let note = |t: u32| if t == lo { "most sensitive: even a hard kerb or pothole" } else if t == hi { "least sensitive: only a serious crash" } else if t == 25 { "default" } else { "" };
+            ((lo..=hi).step_by(5).map(|t| (format!("{:.1} G", f64::from(t) / 10.0), note(t).to_string())).collect(), s.dashcam.incident_tenths.checked_sub(lo).filter(|d| d % 5 == 0).map(|d| (d / 5) as usize))
+        }
         ButtonId::Grace => (GRACES.iter().map(|g| (format!("{}:{:02}", g / 60, g % 60), String::new())).collect(), GRACES.iter().position(|&g| g == s.grace_s)),
         ButtonId::Theme => (theme::CORES.iter().map(|c| (c.0.to_string(), c.1.to_string())).collect(), crate::settings::CORES.iter().position(|&c| c == s.core)),
         ButtonId::Scheme => (theme::SCHEMES.iter().map(|c| (c.name.to_string(), if c.light { "light, for sun" } else { "dark" }.to_string())).collect(), crate::settings::SCHEMES.iter().position(|&c| c == s.scheme)),
@@ -988,6 +1032,16 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
         ButtonId::BrightDay => SettingChange::BrightnessStep { night: false, by: 5 * by },
         ButtonId::BrightNight => SettingChange::BrightnessStep { night: true, by: 5 * by },
         ButtonId::Backlight => SettingChange::Backlight(next(&crate::power::backlight::OUTPUTS, &s.backlight)),
+        ButtonId::DashEnabled => SettingChange::Dashcam(oneauto_dashcam::Change::Enabled(!s.dashcam.enabled)),
+        ButtonId::DashAudio => SettingChange::Dashcam(oneauto_dashcam::Change::Audio(!s.dashcam.audio)),
+        ButtonId::DashCamera => {
+            let ids: Vec<String> = dash_cameras(v).into_iter().map(|c| c.0).collect();
+            let i = ids.iter().position(|c| *c == s.dashcam.camera).unwrap_or(0) as i32;
+            SettingChange::Dashcam(oneauto_dashcam::Change::Camera(ids[(i + by).rem_euclid(ids.len() as i32) as usize].clone()))
+        }
+        ButtonId::DashSegment => SettingChange::Dashcam(oneauto_dashcam::Change::SegmentStep(by)),
+        ButtonId::DashCap => SettingChange::Dashcam(oneauto_dashcam::Change::CapStep(by)),
+        ButtonId::DashG => SettingChange::Dashcam(oneauto_dashcam::Change::IncidentStep(by)),
         ButtonId::Grace => SettingChange::GraceStep(30 * by),
         ButtonId::PowerButton => SettingChange::Drive(DriveChange::PinStep(5, by)),
         ButtonId::Shutdown => SettingChange::Shutdown(next(&SHUTDOWNS, &s.shutdown)),
@@ -1117,6 +1171,13 @@ fn setting_row(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::Scheme => row(format!("Colours: {}", theme::SCHEMES[theme::index(&crate::settings::SCHEMES, &s.scheme)].name), "any colour scheme works with any layout", false),
         ButtonId::TouchCal => link("Touch calibration", "four crosses to touch, for a screen that misreads"),
         ButtonId::Camera => link("Reverse camera", "its picture now; set it up under Devices"),
+        ButtonId::DashcamPage => link("Dashcam", "clips, free space, Save incident now"),
+        ButtonId::DashEnabled => row(format!("Record with the ignition: {}", on(s.dashcam.enabled)), "needs a USB drive or SSD named OneAutoCam", false),
+        ButtonId::DashCamera => row(format!("Dashcam camera: {}", dash_cameras(v).iter().find(|c| c.0 == s.dashcam.camera).map_or(s.dashcam.camera.clone(), |c| c.1.clone())), "", false),
+        ButtonId::DashSegment => row(format!("Clip length: {}", dashcam::span(s.dashcam.segment_s)), "a power cut costs about the last second", false),
+        ButtonId::DashCap => row(format!("Storage cap: {} GB", s.dashcam.cap_gb), "the oldest unprotected clips go first", false),
+        ButtonId::DashG => row(format!("Incident sensitivity: {:.1} G", s.dashcam.incident_g()), "an impact over this protects the clip", false),
+        ButtonId::DashAudio => row(format!("Record sound: {}", on(s.dashcam.audio)), "off by default: the microphone chosen under Sound; check the law where you drive", false),
         ButtonId::MeshShare => row(format!("Share my position: {}", s.mesh_share), "with the mesh radio's other units", false),
         ButtonId::Messages => link("Messages", "the off-grid mesh messenger"),
         ButtonId::MapsPage => link("Maps", "installed map packs, check their files"),
@@ -1226,6 +1287,8 @@ fn control(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::Dsp => (name, s.dsp.on && dsp_off(v).is_none()),
         ButtonId::Bench => (name, v.bench),
         ButtonId::DriveDemo => (name, s.drive.demo),
+        ButtonId::DashEnabled => (name, s.dashcam.enabled),
+        ButtonId::DashAudio => (name, s.dashcam.audio),
         ButtonId::HdmiOff => ("Screen off with the ignition".into(), s.screen.hdmi_off_with_ignition),
         ButtonId::OutProfile => ("External DSP profile".into(), s.audio_out.strip_prefix("card:").is_some_and(|id| s.external_dsp.iter().any(|c| c == id))),
         _ => (name, false),
@@ -1846,6 +1909,7 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
         ButtonId::OpenClimate => Some(UiAction::OpenClimate),
         b if climate::key(b).is_some() => climate::press(&v.climate, b),
         ButtonId::Camera => Some(UiAction::OpenCamera),
+        ButtonId::DashcamPage => Some(UiAction::OpenDashcam),
         ButtonId::ModeKeep => Some(UiAction::KeepMode),
         ButtonId::SupportBundle => Some(UiAction::SupportBundle),
         ButtonId::ModeRevert => Some(UiAction::RevertMode),
@@ -2116,6 +2180,8 @@ fn back(v: &View) -> UiAction {
         (Screen::Browse, Some(f)) if f.rel.parent().is_some() => UiAction::Browse(f.source.clone(), f.rel.parent().unwrap_or(Path::new("")).to_path_buf()),
         (Screen::Browse | Screen::Library, _) => UiAction::OpenMedia,
         (Screen::NowPlaying | Screen::Video, _) if v.last_list == Some(Screen::Library) => UiAction::OpenLibrary,
+        // A clip played from the Dashcam page: Back goes there.
+        (Screen::NowPlaying | Screen::Video, _) if v.last_list == Some(Screen::Dashcam) => UiAction::OpenDashcam,
         (Screen::NowPlaying | Screen::Video, Some(f)) => UiAction::Browse(f.source.clone(), f.rel.clone()),
         (Screen::NowPlaying | Screen::Video, None) => UiAction::OpenMedia,
         (Screen::Queue, _) => UiAction::OpenNowPlaying,
@@ -2123,6 +2189,7 @@ fn back(v: &View) -> UiAction {
         (Screen::Drive | Screen::Climate, _) => UiAction::OpenVehicle,
         (Screen::Settings | Screen::Diagnostics | Screen::Messages, _) => UiAction::OpenApps,
         (Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::About | Screen::Network | Screen::Maps, _) => UiAction::OpenSettings,
+        (Screen::Dashcam, _) => UiAction::OpenApps,
         // N-2: About's Check for update opens the Software update page; Back goes there again.
         (Screen::SoftwareUpdate, _) => UiAction::OpenAbout,
         (Screen::Camera, _) => UiAction::CloseCamera,
@@ -2402,7 +2469,28 @@ enum Stop {
 /// Whether a panel covers the page: the pairing panel, or the Vehicle page's trouble codes. Its controls are then the
 /// page's whole share of the line (no list row under it); the rail and the bottom bar stay.
 fn panel(v: &View) -> bool {
-    pair_panel(v.screen, v.pairing || v.noted, v.shown.is_some()) || (v.screen == Screen::Vehicle && v.codes_open) || (v.screen == Screen::Network && v.net_panel.is_some())
+    pair_panel(v.screen, v.pairing || v.noted, v.shown.is_some()) || (v.screen == Screen::Vehicle && v.codes_open) || (v.screen == Screen::Network && v.net_panel.is_some()) || (v.screen == Screen::Dashcam && v.dash_ask)
+}
+
+/// The Dashcam page's stops: Back, Save incident now while recording, and Play, Protect and Delete once a clip is tapped
+/// (the clips follow as rows); the delete question has only its two answers.
+fn dash_controls(v: &View) -> Vec<ButtonId> {
+    if v.dash_ask {
+        return vec![ButtonId::DashDelYes, ButtonId::DashDelNo];
+    }
+    let rec = v.dash.as_ref().is_some_and(|d| d.state == oneauto_dashcam::recorder::State::Recording);
+    let sel = dash_selected(v).is_some();
+    [Some(ButtonId::Back), rec.then_some(ButtonId::DashIncident), v.dash.as_ref().is_some_and(|d| dashcam::drive_action(d).is_some()).then_some(ButtonId::DashDrive), sel.then_some(ButtonId::DashPlay), sel.then_some(ButtonId::DashProtect), sel.then_some(ButtonId::DashDelete)].into_iter().flatten().collect()
+}
+
+/// The media source id of the dashcam's drive (oneauto-storage mounts it at /run/media/dashcam: the folder's name), so a
+/// clip plays through the player as any file of a source does.
+const DASH_SOURCE: &str = crate::media::sources::DASHCAM;
+
+/// The clip tapped, if it is still on the drive.
+fn dash_selected(v: &View) -> Option<&oneauto_dashcam::store::Clip> {
+    let stem = v.dash_sel.as_deref()?;
+    v.dash.as_ref()?.clips.iter().find(|c| c.stem == stem)
 }
 
 /// The page's own controls, top to bottom and left to right; the list's rows follow them.
@@ -2466,6 +2554,7 @@ fn controls(v: &View, phone: bool) -> Vec<ButtonId> {
         Screen::Devices => [Some(ButtonId::Back), (!devices::page(v.devices_mode, &v.devices_info, &v.settings, Instant::now()).2.is_empty()).then_some(ButtonId::DevAction)].into_iter().flatten().collect(),
         Screen::About => vec![ButtonId::Back, ButtonId::SupportBundle, ButtonId::SoftwareUpdate],
         Screen::Maps => vec![ButtonId::Back, ButtonId::CheckMaps],
+        Screen::Dashcam => dash_controls(v),
         Screen::Messages => [Some(ButtonId::Back), v.msg_action.then_some(ButtonId::DevAction)].into_iter().flatten().collect(),
         Screen::Radio => v.radio.controls(),
         Screen::RadioTools => v.radio.tools_controls(),
@@ -2558,7 +2647,7 @@ fn media_key(v: &View, i: usize) -> Option<UiAction> {
 pub fn page_kind(s: Screen) -> PageKind {
     match s {
         // b2-split: the projection inside the shell takes the bottom bar's height too (800x480 is short).
-        Screen::Apps | Screen::Settings | Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::Messages | Screen::About | Screen::Maps | Screen::NavSearch | Screen::NavStops | Screen::Climate | Screen::Network | Screen::SoftwareUpdate | Screen::Projection => PageKind::Tall,
+        Screen::Apps | Screen::Settings | Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::Messages | Screen::About | Screen::Maps | Screen::Dashcam | Screen::NavSearch | Screen::NavStops | Screen::Climate | Screen::Network | Screen::SoftwareUpdate | Screen::Projection => PageKind::Tall,
         Screen::Map => PageKind::Map,
         _ => PageKind::Normal,
     }
@@ -2617,6 +2706,7 @@ fn line_rows(v: &View, app: &app::App) -> usize {
         Screen::Messages => v.msg_rows,
         Screen::NavSearch => v.nav_rows,
         Screen::Network => network::rows(&v.net).len(),
+        Screen::Dashcam => v.dash.as_ref().map_or(0, |d| d.clips.len()),
         Screen::Radio => v.radio.rows().len(),
         Screen::Emergency => v.radio.emergency_rows().len(),
         _ => 0,
@@ -3494,6 +3584,12 @@ impl Ui {
         if changed && s == Screen::Maps {
             self.maps.get_or_insert_with(maps::Page::real).open();
         }
+        if changed && matches!(s, Screen::Settings | Screen::Devices) {
+            // The dashcam's camera choice: what is plugged in now (sysfs, a few small reads, once per visit).
+            let sys = Path::new("/sys");
+            let usb = oneauto_camera::capture_devices(sys).into_iter().map(|d| (d.path, d.name)).collect();
+            self.set_cameras(usb, oneauto_camera::csi_present(sys));
+        }
         if changed && s == Screen::Messages {
             self.msgs.get_or_insert_with(|| msgs_page(messages::Page::new, &self.view.borrow().settings)).open(Instant::now()); // f-mesh: made at the first visit
             self.show_messages();
@@ -3529,8 +3625,11 @@ impl Ui {
             (self.view.borrow_mut().controls_until, self.view.borrow_mut().swallowed) = (None, false); // a video starts bare
             self.app.set_video_controls(false);
             let mut v = self.view.borrow_mut();
-            if matches!(s, Screen::Browse | Screen::Library) {
+            if matches!(s, Screen::Browse | Screen::Library | Screen::Dashcam) {
                 v.last_list = Some(s);
+            }
+            if s == Screen::Dashcam {
+                (v.dash_ask, v.dash_sel) = (false, None);
             }
             let typing = v.typing.take().is_some(); // the keyboard belongs to the screen it was opened on
             drop(v);
@@ -3541,6 +3640,7 @@ impl Ui {
             self.show_rows();
             self.show_panel();
             self.show_registry(); // the pinned slot lights on its app's page
+            self.show_dashcam();
         }
     }
 
@@ -3901,6 +4001,90 @@ impl Ui {
             self.app.set_maps_check(p.check_text().into());
             self.app.set_maps_note(p.note().into());
         }
+    }
+
+    /// Apps › Dashcam: the display thread wants the recorder's and the drive's state while the page shows.
+    pub fn dashcam_wanted(&self) -> bool {
+        self.view.borrow().screen == Screen::Dashcam
+    }
+
+    /// Apps › Dashcam: the recorder's and the drive's state; draws nothing unless it changed.
+    pub fn set_dashcam(&mut self, d: crate::dashcam::View) {
+        if self.view.borrow().dash.as_ref() == Some(&d) {
+            return;
+        }
+        self.view.borrow_mut().dash = Some(d);
+        self.show_dashcam();
+    }
+
+    /// The status bar's red dot while recording, and the strip for a few seconds after an incident is saved.
+    pub fn set_dashcam_flags(&mut self, recording: bool, incident: bool) {
+        if std::mem::replace(&mut self.view.borrow_mut().dash_flags, (recording, incident)) == (recording, incident) {
+            return;
+        }
+        let d = self.app.global::<app::DashData>();
+        d.set_recording(recording);
+        d.set_incident(incident);
+        d.set_incident_text("This clip and the one before it are protected".into());
+    }
+
+    /// The cameras the Settings and Devices choices offer (the USB capture devices and whether a CSI camera is fitted).
+    pub fn set_cameras(&mut self, usb: Vec<(String, String)>, csi: bool) {
+        let mut v = self.view.borrow_mut();
+        (v.cameras, v.csi) = (usb, csi);
+    }
+
+    /// The Dashcam page from the view.
+    fn show_dashcam(&self) {
+        let v = self.view.borrow();
+        if v.screen != Screen::Dashcam {
+            return;
+        }
+        let zone = crate::clock::zone(&v.settings.time_zone);
+        let off = |t: u64| zone.as_ref().map_or(0, |z| crate::clock::offset(z, t as i64));
+        dashcam::sync(&self.app, &dashcam::model(v.dash.as_ref(), v.dash_sel.as_deref(), v.dash_ask, &off, v.settings.units()));
+    }
+
+    /// A Dashcam page button: Save incident now, Play (the clip through the media player: MPEG-TS from the
+    /// dashcam drive's source), Protect or Unprotect, Delete (asks first) and the question's answers.
+    fn dash_button(&mut self, b: ButtonId) {
+        let mut v = self.view.borrow_mut();
+        let sel = dash_selected(&v).map(|c| (c.stem.clone(), c.protected));
+        let a = match (b, sel) {
+            (ButtonId::DashIncident, _) => Some(UiAction::Dashcam(crate::dashcam::DashCmd::Incident)),
+            (ButtonId::DashPlay, Some((stem, _))) => {
+                let rel = std::path::Path::new(oneauto_dashcam::store::DIR).join(format!("{stem}.ts"));
+                Some(UiAction::Media(Cmd::PlayItems(vec![QItem { source: DASH_SOURCE.into(), rel }], 0)))
+            }
+            (ButtonId::DashProtect, Some((stem, was))) => Some(UiAction::Dashcam(crate::dashcam::DashCmd::Protect(stem, !was))),
+            (ButtonId::DashDelete, Some(_)) => {
+                v.dash_ask = true;
+                None
+            }
+            // Only as the answer to the question: a stray press of this id (a stale knob target) deletes nothing.
+            (ButtonId::DashDelYes, Some((stem, _))) if v.dash_ask => {
+                (v.dash_ask, v.dash_sel) = (false, None);
+                Some(UiAction::Dashcam(crate::dashcam::DashCmd::Delete(stem)))
+            }
+            (ButtonId::DashDrive, _) => v.dash.as_ref().and_then(dashcam::drive_action).map(|(_, c)| UiAction::Dashcam(c)),
+            (ButtonId::DashDelNo, _) => {
+                v.dash_ask = false;
+                None
+            }
+            _ => None,
+        };
+        let ask = v.dash_ask;
+        drop(v);
+        self.actions.borrow_mut().extend(a);
+        // The knob's outline goes with the button it was on: to the safe answer of the question, and back to Back after it.
+        if self.app.get_focused() != ButtonId::None {
+            match b {
+                ButtonId::DashDelete if ask => self.app.set_focused(ButtonId::DashDelNo),
+                ButtonId::DashDelYes | ButtonId::DashDelNo => self.app.set_focused(ButtonId::Back),
+                _ => {}
+            }
+        }
+        self.show_dashcam();
     }
 
     /// The Maps page, for tests (its packs from a simulated helper).
@@ -4412,6 +4596,9 @@ impl Ui {
                     p.check();
                 }
             }
+            // Apps › Dashcam: its buttons, and Back from the delete question.
+            ButtonId::DashIncident | ButtonId::DashPlay | ButtonId::DashProtect | ButtonId::DashDelete | ButtonId::DashDelYes | ButtonId::DashDelNo | ButtonId::DashDrive => self.dash_button(b),
+            ButtonId::Back if self.view.borrow().screen == Screen::Dashcam && self.view.borrow().dash_ask => self.dash_button(ButtonId::DashDelNo),
             ButtonId::DevAction if self.view.borrow().screen == Screen::Messages => {
                 if let Some(p) = self.msgs.as_mut() {
                     p.action();
@@ -4473,6 +4660,14 @@ impl Ui {
         }
         if screen == Screen::Network {
             return self.net_row(i);
+        }
+        // Dashcam: a tap on a clip chooses it (Play, Protect and Delete then work on it).
+        if screen == Screen::Dashcam {
+            let mut v = self.view.borrow_mut();
+            let stem = v.dash.as_ref().and_then(|d| d.clips.iter().rev().nth(i)).map(|c| c.stem.clone());
+            v.dash_sel = stem;
+            drop(v);
+            return self.show_dashcam();
         }
         if screen == Screen::NavSearch {
             return self.nav_row(i);
@@ -5647,11 +5842,22 @@ mod tests {
                     "Devices | detect and add the OBD adapter, sensors, clock, inputs and knob | false | link".into(),
                     "Sensors and tyres | IMU calibration, tyre sensors, each sensor's state | false | link".into(),
                     "Climate profile: none | a file in dbc/ on the data partition | false".into(),
+                    "Controls | keys, remotes, knobs and the steering wheel's buttons | false | link".into(),
                 ],
-                vec!["Controls | keys, remotes, knobs and the steering wheel's buttons | false | link".into()],
                 vec!["Demo drive: off | a synthetic drive in place of the car and the sensors | false".into(), "Test alert | the strip, the block and the takeover, once | false | link".into()],
                 vec!["Coolant alert: 105 °C | the takeover from 7 °C more | true".into(), "Battery alert: below 11.8 V |  | true".into(), "Tyre alert: below 1.90 bar | a puncture below 70 % of it | true".into()],
-                vec!["Reverse camera | its picture now; set it up under Devices | false | link".into()],
+                vec![
+                    "Reverse camera | its picture now; set it up under Devices | false | link".into(),
+                    "Dashcam | clips, free space, Save incident now | false | link".into(),
+                    "Record with the ignition: off | needs a USB drive or SSD named OneAutoCam | false".into(),
+                    "Dashcam camera: Automatic |  | false".into(),
+                ],
+                vec![
+                    "Clip length: 1 min | a power cut costs about the last second | false".into(),
+                    "Storage cap: 32 GB | the oldest unprotected clips go first | false".into(),
+                    "Incident sensitivity: 2.5 G | an impact over this protects the clip | false".into(),
+                    "Record sound: off | off by default: the microphone chosen under Sound; check the law where you drive | false".into(),
+                ],
                 vec![
                     "Second knob: off | three GPIO pins; set under Devices | false".into(),
                     "Knob turn: Default | what a turn does on each kind of page | false".into(),
@@ -5680,7 +5886,7 @@ mod tests {
              "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources", "Call clean-up: on", "Voice prompts: on", "Voice volume: 80 %",
              "Pair phone", "Wireless: off", "After unplugging: reconnect wirelessly", "Video: 1080p", "DPI: 200", "Android Auto layout: strip",
              "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages", "Maps", "Speed limit alert: off", "Bluetooth OBD-II adapter", "Bluetooth tyre sensors: off",
-             "Devices", "Sensors and tyres", "Climate profile: none", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera", "Second knob: off", "Knob turn: Default", "LED ring: off", "Ring brightness: 25 %",
+             "Devices", "Sensors and tyres", "Climate profile: none", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera", "Dashcam", "Record with the ignition: off", "Dashcam camera: Automatic", "Clip length: 1 min", "Storage cap: 32 GB", "Incident sensitivity: 2.5 G", "Record sound: off", "Second knob: off", "Knob turn: Default", "LED ring: off", "Ring brightness: 25 %",
              "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Restart", "Power off", "Power button: off", "Fan: off", "Fan off below: 55 °C", "Fan full at: 75 °C", "Software update", "Time zone: UTC", "Clock: 24 hour", "Date: Day, month", "Performance: off", "Diagnostics", "About", "Save a support bundle"]
         );
     }

@@ -10,6 +10,7 @@ pub mod audio;
 pub mod boot;
 /// f-install: the reverse camera on the display thread.
 pub mod camera;
+pub mod dashcam;
 pub mod clock;
 pub mod diagnostics;
 pub mod display;

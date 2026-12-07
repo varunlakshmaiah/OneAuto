@@ -377,9 +377,13 @@ rule=$(grep -v '^#' legacy/system/70-oneauto-usb.rules)
 group=$(sed -nE 's/.*GROUP="([^"]+)".*/\1/p' <<<"$rule") mode=$(sed -nE 's/.*MODE="0?([0-7]+)".*/\1/p' <<<"$rule")
 hub=$((16#$(sed -nE 's/.*ATTR\{bDeviceClass\}!="([0-9a-f]+)".*/\1/p' <<<"$rule")))
 [ "$group $mode $hub" = "oneauto 660 9" ] || fail "70-oneauto-usb.rules: group $group, mode $mode, hub class $hub"
-for d in dri/card0 dri/renderD128 video10 video19 media0 media3 dma_heap/linux,cma dma_heap/system snd/pcmC0D0p snd/controlC0 input/event0; do
+# M3 (cameras review): the CSI camera's sub-devices and heap, which libcamera opens, are OneAuto's too.
+for d in dri/card0 dri/renderD128 video10 video19 media0 media3 v4l-subdev0 v4l-subdev12 vcsm-cma dma_heap/linux,cma dma_heap/system snd/pcmC0D0p snd/controlC0 input/event0; do
   is "root:$group $mode" "$d"
 done
+is "root:root 660" vchiq
+is "root:root 660" vcio
+is "root:root 660" v4l-subdevice
 # USB uevents carry TYPE=class/subclass/protocol (drivers/usb/core/driver.c), in decimal. S-M2: not the udev rule's
 # any-device grant any more: a device stays root's 600 until oneauto-usbperm has seen its interfaces, and an Android
 # accessory (18d1:2d00 to 2d05, PRODUCT in hex without leading zeros) is OneAuto's at once.
@@ -1056,12 +1060,14 @@ t=power_bytes_and_ui_up_tokens # merge 3: the one list of what OneAuto may ask r
 # of ui-up's words, with each side's: OneAuto's byte() and write_ui_up, and the root scripts that act on them. N-2's
 # updater adds neither (its own helper and FIFO, oneauto-update).
 pw=$ov/usr/sbin/oneauto-power
-bytes=$(sed -nE 's/^    ([a-z])\) .*/\1/p' "$pw" | sort | tr -d '\n')
+allb=$(sed -nE 's/^    ([a-zA-Z])\) .*/\1/p' "$pw" | LC_ALL=C sort)
+[ -z "$(echo "$allb" | uniq -d)" ] || fail "oneauto-power has two arms for one request byte: $(echo "$allb" | uniq -d | tr -d '\n')"
+bytes=$(echo "$allb" | tr -d '\n')
 # 0.12: f-install's amplifier (a, m) and support bundle (b), f-vehnet's CAN (c), f-mesh's mesh (n: m was taken),
-# f-radio's radio (f) and RDS clock (t), the HDMI display helper (h), g-mapproc's map reader (y) and GPX copy (x), M5's Bluetooth decoder (u), the HDMI display helper (h), the speech helper (v), the navigation helper (q):
+# f-radio's radio (f) and RDS clock (t), the HDMI display helper (h), g-mapproc's map reader (y) and GPX copy (x), M5's Bluetooth decoder (u), the HDMI display helper (h), the speech helper (v), the navigation helper (q), the dashcam drive's pairing (j) and forgetting (J: every lowercase letter was taken), the vehicle parts' pins (i); z and l are held for storage mode (docs/design/request-bytes.md):
 # each its own byte.
-[ "$bytes" = abcdefghkmnopqrstuvwxy ] || fail "oneauto-power acts on '$bytes', not a b c d e f g h k m n o p q r s t u v w x y"
-asked=$(sed -n '/^fn byte(r: Request)/,/^}/p' crates/oneauto/src/power/mod.rs | sed -nE "s/.*=> b'([a-z])',.*/\1/p" | sort | tr -d '\n')
+[ "$bytes" = Jabcdefghijkmnopqrstuvwxy ] || fail "oneauto-power acts on '$bytes', not Jabcdefghijkmnopqrstuvwxy"
+asked=$(sed -n '/^fn byte(r: Request)/,/^}/p' crates/oneauto/src/power/mod.rs | sed -nE "s/.*=> b'([a-zA-Z])',.*/\1/p" | LC_ALL=C sort | tr -d '\n')
 [ "$asked" = "$bytes" ] || fail "OneAuto asks '$asked', oneauto-power takes '$bytes'"
 # ui-up: wireless=on|off, country=XX, hotspot=new (with a fresh passphrase), internet=on (N-1).
 written=$(sed -n '/^pub fn write_ui_up/,/^}/p' crates/oneauto/src/boot.rs | grep -oE '(wireless|country|hotspot|internet)=' | sort -u | tr -d '\n')
@@ -1070,4 +1076,4 @@ read_by() { grep -hoE "(wireless|country|hotspot|internet)=[*a-z]*\)" "$@" | sed
 [ "$(read_by $ov/usr/sbin/oneauto-modules)" = "internet=wireless=" ] || fail "oneauto-modules reads $(read_by $ov/usr/sbin/oneauto-modules)"
 [ "$(read_by $ov/usr/sbin/oneauto-wireless)" = "country=hotspot=wireless=" ] || fail "oneauto-wireless reads $(read_by $ov/usr/sbin/oneauto-wireless)"
 [ "$(read_by $ov/usr/sbin/oneauto-modules $ov/usr/sbin/oneauto-wireless)" = "$written" ] || fail "a ui-up word nobody reads, or read and never written"
-echo "ok $t: oneauto-power takes a b c d e f g h k m n o p q r s t u v w x y, as OneAuto asks; ui-up says country hotspot internet wireless, each read by root"
+echo "ok $t: oneauto-power takes J a b c d e f g h i j k m n o p q r s t u v w x y, as OneAuto asks; ui-up says country hotspot internet wireless, each read by root"

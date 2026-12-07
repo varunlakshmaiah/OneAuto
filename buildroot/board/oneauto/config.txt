@@ -52,6 +52,11 @@ dtoverlay=w1-gpio
 #dtparam=spi=on
 # An external power board, told that the Pi is off: GPIO 26 driven high at the very end of a power-off.
 #dtoverlay=gpio-poweroff,gpiopin=26
+# A CSI camera on the ribbon connector (docs/user/dashcam.md): one overlay for the sensor fitted, or none and the
+# firmware's auto-detect below. Left off, nothing about a camera costs boot time. The sensors' drivers are late modules.
+#dtoverlay=imx219
+#dtoverlay=imx477
+#dtoverlay=imx708
 # Phase 1 (legacy/image/config.txt.append):
 [pi4]
 over_voltage=6

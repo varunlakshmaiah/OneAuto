@@ -35,6 +35,10 @@ pub struct CameraRun {
     warm_tried: bool,
     /// M5: the capture as MJPEG (hardware JPEG decoder) rather than raw: tried after a raw capture fails, and back.
     mjpeg: bool,
+    /// The dashcam is recording from this same camera: its frames are the picture, and this opens nothing.
+    pub shared: bool,
+    /// "auto" as last resolved, and when (sysfs is read every few seconds, not every pass).
+    auto: Option<(Instant, String)>,
 }
 
 impl CameraRun {
@@ -51,8 +55,10 @@ impl CameraRun {
     /// Warm start, once, after the first frame (the shell loaded) with a camera added: the pipeline made and taken to
     /// READY on its own thread (GStreamer's init and plugins loaded, the device open, nothing streaming), so the first
     /// reverse costs only the stream's start. Measured on the test pattern: 1.3 s cold against under 10 ms warm.
-    pub fn warm_up(&mut self, s: &Settings) {
-        if std::mem::replace(&mut self.warm_tried, true) || self.cam.is_some() || self.opening.is_some() {
+    /// Not when the dashcam records from this same camera (`dash_has_it`): a warm pipeline holds the device open at READY,
+    /// and the dashcam's own open would then find it "in use" (libcamera allows one) and fail every retry.
+    pub fn warm_up(&mut self, s: &Settings, dash_has_it: bool) {
+        if std::mem::replace(&mut self.warm_tried, true) || dash_has_it || self.cam.is_some() || self.opening.is_some() {
             return;
         }
         if let Ok(d) = pipeline_for(s, self.mjpeg) {
@@ -62,10 +68,41 @@ impl CameraRun {
         }
     }
 
+    /// The dashcam wants this camera: a capture kept warm (READY, or still opening for the warm start) lets go of the
+    /// device so the dashcam can open it. A capture that is playing (reverse is on screen now) is left to its owner.
+    /// Dropped on a thread of its own: closing a device can take a while. True if something was released.
+    pub fn release_for_dashcam(&mut self) -> bool {
+        let mut released = false;
+        if self.warming && self.opening.take().is_some() {
+            self.warming = false;
+            released = true;
+        }
+        if !self.playing && let Some(c) = self.cam.take() {
+            let _ = std::thread::Builder::new().name("camera-drop".into()).spawn(move || drop(c));
+            released = true;
+        }
+        released
+    }
+
+    /// Whether the capture holds the device open at all (warm or playing).
+    pub fn holds_device(&self) -> bool {
+        self.cam.is_some() || self.opening.is_some()
+    }
+
     /// One pass: `reverse` as the wired input says now. Returns why the camera is on screen, starting or stopping
     /// the capture to match. Reverse counts only with a camera added: without one it takes no screen. M2 (security
     /// review 0.12.0): nor while `fast` (a fresh OBD speed above `MAX_KPH`): no takeover while driving forward.
     pub fn tick(&mut self, reverse: Option<bool>, fast: bool, s: &Settings, now: Instant) -> Option<Why> {
+        let resolved;
+        let s = if s.device == oneauto_camera::AUTO {
+            if self.auto.as_ref().is_none_or(|a| now.saturating_duration_since(a.0) >= Duration::from_secs(3)) {
+                self.auto = Some((now, oneauto_camera::resolve(&s.device, std::path::Path::new("/sys"))));
+            }
+            resolved = Settings { device: self.auto.as_ref().map(|a| a.1.clone()).unwrap_or_default(), ..s.clone() };
+            &resolved
+        } else {
+            s
+        };
         self.shown.reverse(reverse.filter(|_| s.added()).map(|r| r && !fast), now);
         let why = self.shown.why(now, Duration::from_secs(s.keep_s.into()));
         self.finish_open(now);
@@ -74,7 +111,7 @@ impl CameraRun {
             (self.cam, self.playing, self.failed) = (None, false, Some((now, e)));
             self.mjpeg = !self.mjpeg; // the other format at the next try (the test pattern has only one)
         }
-        match why {
+        match why.filter(|_| !self.shared) {
             Some(_) => {
                 let desc = pipeline_for(s, self.mjpeg);
                 if self.asked.is_none() {
@@ -186,7 +223,7 @@ mod tests {
         assert!(c.note(&s, Instant::now()).is_empty());
         // The warm start: READY after the first frame, then the camera plays from it.
         let mut w = CameraRun::default();
-        w.warm_up(&s);
+        w.warm_up(&s, false);
         let t = Instant::now();
         while w.cam.is_none() && t.elapsed() < Duration::from_secs(5) {
             w.tick(None, false, &s, Instant::now());
@@ -196,6 +233,21 @@ mod tests {
         w.manual(true);
         let warm_first = wait_frame(&mut w, &s);
         eprintln!("camera runtime (test pattern): after the warm start, first frame in {warm_first:?}");
+        // M6: the dashcam records from the same camera: no warm start at all, and a warm capture is let go (reverse
+        // playing is not).
+        let mut shared = CameraRun::default();
+        shared.warm_up(&s, true);
+        assert!(!shared.holds_device(), "no warm start while the dashcam has the camera");
+        assert!(w.playing, "reverse is playing from the warm start");
+        assert!(!w.release_for_dashcam() && w.holds_device(), "a playing capture is its owner's");
+        w.manual(false);
+        w.tick(None, false, &s, Instant::now());
+        assert!(!w.playing && w.holds_device(), "back to READY: the device is held");
+        assert!(w.release_for_dashcam() && !w.holds_device(), "released for the dashcam");
+        let mut opening = CameraRun::default();
+        opening.warm_up(&s, false);
+        assert!(opening.holds_device());
+        assert!(opening.release_for_dashcam() && !opening.holds_device(), "a warm start still opening is dropped too");
         // A device that is not there: said on the screen, and not retried at every pass.
         let gone = Settings { device: "/dev/video999".into(), ..s.clone() };
         let t = Instant::now();

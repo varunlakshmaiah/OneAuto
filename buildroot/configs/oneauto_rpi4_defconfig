@@ -84,6 +84,12 @@ BR2_PACKAGE_WPA_SUPPLICANT_CTRL_IFACE=y
 BR2_PACKAGE_CA_CERTIFICATES=y
 # M6 (R145, R146): mkfs.exfat, for the card's media partition p4 on the first boot; post-build.sh drops the other tools.
 BR2_PACKAGE_EXFATPROGS=y
+# Cameras review (M16): fsck.fat alone (-a: the safe repairs), run by oneauto-storage before it mounts the dashcam's FAT drive
+# read-write, which a power cut in a car leaves dirty. No mkfs.fat, no fatlabel. GPL-3.0-or-later, a separate program.
+BR2_PACKAGE_DOSFSTOOLS=y
+# BR2_PACKAGE_DOSFSTOOLS_FATLABEL is not set
+BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT=y
+# BR2_PACKAGE_DOSFSTOOLS_MKFS_FAT is not set
 # devices, f-radio: the radio (oneauto-radio runs rtl_433 and rtl_sdr under its own uid, its filter allowing no network
 # socket, only while the tyres are added or the radio is used): rtl_433 and librtlsdr (the rtl-sdr-blog fork, pins.mk)
 # with libusb.
@@ -111,6 +117,16 @@ BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_AUDIORESAMPLE=y
 BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VIDEOCONVERTSCALE=y
 # 0.12 (f-install): the reverse camera's test pattern (its simulator, Devices › Reverse camera).
 BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_VIDEOTESTSRC=y
+# Cameras (docs/design/cameras.md): the CSI camera through libcamera's Raspberry Pi VC4 pipeline handler and its GStreamer
+# element (libcamera builds libcamerasrc itself when GStreamer is in the image), the dashcam's MPEG-TS segments
+# (splitmuxsink is in multifile, mpegtsmux in -bad), and the optional sound's ALSA source and AAC encoder (VisualOn, Apache-2.0).
+BR2_PACKAGE_LIBCAMERA=y
+BR2_PACKAGE_LIBCAMERA_PIPELINE_RPI_VC4=y
+BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_ALSA=y
+BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_MULTIFILE=y
+BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_MPEGTSMUX=y
+BR2_PACKAGE_VO_AACENC=y
+BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VOAACENC=y
 # M6: parsebin and decodebin, and typefind, which they use to tell a file's container.
 BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_PLAYBACK=y
 BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_TYPEFIND=y

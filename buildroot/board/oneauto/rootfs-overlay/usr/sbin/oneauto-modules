@@ -74,6 +74,12 @@ log "sensor modules loaded"
 # overlay at OneAuto's first CAN request; OneAuto's own processes start only on first use.
 load uvcvideo usbtv em28xx em28xx_v4l saa7115 tuner stk1160
 log "camera modules loaded"
+# A CSI camera: its modules only when the device tree has a sensor node (config.txt's overlay), so a car with no camera
+# loads nothing and pays nothing. The nodes are a few levels down; the search is bounded.
+if find "$proc/device-tree" -maxdepth 6 \( -name 'imx219*' -o -name 'imx477*' -o -name 'imx708*' \) 2>/dev/null | grep -q .; then
+  load i2c-mux i2c-mux-pinctrl bcm2835-unicam bcm2835-isp dw9807-vcm imx219 imx477 imx708
+  log "CSI camera modules loaded"
+fi
 load can can_raw can_dev spi_bcm2835 mcp251x
 log "CAN modules loaded"
 # Vehicle parts (docs/user/knobs-and-rings.md): spidev, for the optional LED ring's /dev/spidev0.0, only when OneAuto's parts

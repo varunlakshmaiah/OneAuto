@@ -40,7 +40,9 @@ export enum Screen { splash, home, settings, diagnostics, projection, media, bro
     // Offline navigation: the route's stops (the list with Remove, Add stop).
     nav-stops,
     // Vehicle parts: the Climate page (hidden until a profile is loaded and its signals are seen).
-    climate }
+    climate,
+    // Apps › Dashcam (ui/dashcam.rs).
+    dashcam }
 
 // R114: how a page sits in the shell (ui::page_kind). normal: the status bar above it and the bottom bar under it;
 // tall: no bottom bar (Apps, Settings); map: the rail collapses to its icons and the page takes the rest of the
@@ -142,6 +144,10 @@ export enum ButtonId { none, android-auto, settings, diagnostics, back, display-
     nav-go, nav-fuel, nav-charging, nav-parking, nav-food, nav-hospital, nav-atm, nav-start, nav-cancel, nav-stop, nav-done, nav-maps, nav-here,
     // Several stops: the preview's Add stop and Stops, a stop's Remove, guidance's Skip stop; Settings' speed limit alert.
     nav-add, nav-stops, nav-skip, nav-rm0, nav-rm1, nav-rm2, nav-rm3, nav-rm4, speed-alert,
+    // The Dashcam app's tile and page: Save incident now, Play, Protect or Unprotect, Delete and its question's two answers;
+    // Settings › Vehicle › Cameras: record with the ignition, the camera, segment length, storage cap, incident threshold, sound.
+    dashcam-page, dash-incident, dash-play, dash-protect, dash-delete, dash-del-yes, dash-del-no, dash-drive,
+    dash-enabled, dash-camera, dash-segment, dash-cap, dash-g, dash-audio,
     unit-preset, unit-speed, unit-distance, unit-temperature, unit-pressure, unit-economy, unit-time, unit-date, unit-altitude, unit-coords, hdmi-off, performance, call-cleanup, power-button, speech-voice, speech-volume,
     // Vehicle parts (ui/parts.rs): Settings' rows for the Bluetooth OBD link, BLE tyre sensors, fan, second knob, ring and the
     // Climate profile; and the Climate page's keys.

@@ -108,7 +108,7 @@ impl Packs {
     /// The `maps` folders of each volume under `media` (`/run/media`), scanned.
     pub fn scan_media(media: &Path) -> Packs {
         // The same folders as tiles::map_dirs (not called: this file is also built on its own by the host tool).
-        let mut dirs: Vec<PathBuf> = fs::read_dir(media).into_iter().flatten().flatten().map(|e| e.path().join("maps")).filter(|p| p.is_dir()).collect();
+        let mut dirs: Vec<PathBuf> = fs::read_dir(media).into_iter().flatten().flatten().filter(|e| e.file_name() != "dashcam").map(|e| e.path().join("maps")).filter(|p| p.is_dir()).collect();
         dirs.sort();
         Packs::scan(&dirs)
     }

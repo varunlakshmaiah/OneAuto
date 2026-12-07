@@ -87,6 +87,8 @@ pub enum Action {
     FocusNative,
     /// A change from the settings page, for the hub.
     Setting(SettingChange),
+    /// The Dashcam page's button, for the recorder.
+    Dashcam(crate::dashcam::DashCmd),
     /// R125: the wireless handle's pairing window, and the answer to the code shown.
     PairWindow,
     ClosePairWindow,
@@ -414,6 +416,8 @@ impl Controller {
             UiAction::OpenAudioPage => vec![Action::AudioPage],
             UiAction::OpenAbout => self.open(Screen::About),
             UiAction::OpenMaps => self.open(Screen::Maps),
+            UiAction::OpenDashcam => self.open(Screen::Dashcam),
+            UiAction::Dashcam(c) => vec![Action::Dashcam(c)],
             UiAction::OpenNavSearch => self.open(Screen::NavSearch),
             UiAction::OpenNavStops => self.open(Screen::NavStops),
             UiAction::OpenClimate => self.open(Screen::Climate),
@@ -916,6 +920,11 @@ struct Thread<D> {
     /// them at the last pass.
     cam: crate::camera::CameraRun,
     camera_cfg: oneauto_camera::Settings,
+    /// The dashcam (tier 3): made at the first pass that wants it, and its settings as the hub had them.
+    dash: crate::dashcam::DashRun,
+    dash_cfg: oneauto_dashcam::Settings,
+    dash_shared_at: Option<Instant>,
+    dash_view_at: Option<Instant>,
     /// f-install: the battery cut-off is set (the Drive model then runs for the OBD-II battery reading), and that
     /// reading as last seen (fresh and real, never the simulator's), for the power thread.
     batt_cut: bool,
@@ -946,7 +955,7 @@ struct Thread<D> {
 impl<D: VideoDecoder> Thread<D> {
     fn new(rx: VideoRx, first_commit: FirstCommit, cursor: CursorPos, link: UiLink) -> Self {
         let (ctl, pacer, decoder_retry) = (Controller::new(), Pacer::new(REFRESH), Instant::now());
-        Self { rx, ctl, pacer, decoder: None, decoder_retry, first_commit, cursor, link, settings_seen: None, mode: String::new(), reopen: false, diag_seen: None, update_seen: None, update_shown: false, update_notice_since: None, restarts: 0, off: None, off_read: None, net_scan: None, net_pause: None, media_seen: None, bt_vol: None, bt_hub_ver: None, bt_target: None, folders: std::sync::mpsc::channel(), power_seen: None, vehicle_shown: None, drive_shown: None, devices_shown: None, climate_shown: None, drive_cfg: Default::default(), first_flip: None, shell: false, local: None, layout: LayoutMode::default(), nav: Default::default(), delay: DecodeDelay::default(), cam: Default::default(), camera_cfg: Default::default(), batt_cut: false, battery: None, trial: None, reverting: false, screen_cfg: Default::default(), tz: String::new(), night_seen: None, fix: None, fix_read: false, fix_at: None, support_rx: None, radio_owned: false, batt_trusted: None, fast: false }
+        Self { rx, ctl, pacer, decoder: None, decoder_retry, first_commit, cursor, link, settings_seen: None, mode: String::new(), reopen: false, diag_seen: None, update_seen: None, update_shown: false, update_notice_since: None, restarts: 0, off: None, off_read: None, net_scan: None, net_pause: None, media_seen: None, bt_vol: None, bt_hub_ver: None, bt_target: None, folders: std::sync::mpsc::channel(), power_seen: None, vehicle_shown: None, drive_shown: None, devices_shown: None, climate_shown: None, drive_cfg: Default::default(), first_flip: None, shell: false, local: None, layout: LayoutMode::default(), nav: Default::default(), delay: DecodeDelay::default(), cam: Default::default(), camera_cfg: Default::default(), dash: Default::default(), dash_cfg: Default::default(), dash_shared_at: None, dash_view_at: None, batt_cut: false, battery: None, trial: None, reverting: false, screen_cfg: Default::default(), tz: String::new(), night_seen: None, fix: None, fix_read: false, fix_at: None, support_rx: None, radio_owned: false, batt_trusted: None, fast: false }
     }
 
     /// b2-split: the layout the video is placed by: the setting's, or Full for now.
@@ -1298,6 +1307,7 @@ impl<D: VideoDecoder> Thread<D> {
             }
         }
         u.set_net(&self.link.net.view());
+        self.dashcam_ui(u);
         if self.ctl.screen() == Screen::Network && self.net_scan.is_none_or(|t| t.elapsed() >= Duration::from_secs(15)) {
             self.net_scan = Some(Instant::now());
             self.link.net.send(oneauto_net::proto::Cmd::Scan);
@@ -1508,7 +1518,7 @@ impl<D: VideoDecoder> Thread<D> {
         }
         // f-install: what holds the power past the grace period (a call, the OBD-II log), and the battery.
         let recording = self.link.vehicle.running() && self.link.vehicle.shared().read(|t| matches!(t.logging, oneauto_obd::telemetry::Logging::On(_)));
-        self.link.diag.power.set_busy(call, recording, self.battery);
+        self.link.diag.power.set_busy(call, recording || self.dash.closing(), self.battery); // the dashcam finishing its file holds the power too
         // f-radio: the radio's state for its page, the media tiles and the bar; a call is a gap for it (§5).
         let radio = self.link.vehicle.radio();
         // One owner of the music (media::arbiter): another source took it from the radio: the radio stops, its
@@ -1568,8 +1578,9 @@ impl<D: VideoDecoder> Thread<D> {
         // f-install: the reverse camera, at every pass (reverse to picture within 200 ms): it takes the screen first.
         let now = Instant::now();
         if self.shell && self.camera_cfg.added() {
-            self.cam.warm_up(&self.camera_cfg); // once, after the first frame: the first reverse only starts the stream
+            self.cam.warm_up(&self.camera_cfg, self.dash_wants_camera()); // once, after the first frame: the first reverse only starts the stream
         }
+        self.dashcam_pass(now);
         let why = self.cam.tick(self.link.vehicle.reverse(), self.fast, &self.camera_cfg, now);
         let mut actions = self.ctl.on_camera(why.is_some());
         if self.ctl.screen() == Screen::Camera {
@@ -1697,10 +1708,79 @@ impl<D: VideoDecoder> Thread<D> {
         }
     }
 
+    /// A Dashcam page button: the dashcam's worker does it; the answer comes with a later pass (`dashcam_ui`).
+    fn dashcam_cmd(&mut self, c: &crate::dashcam::DashCmd) {
+        self.dash.apply(c.clone(), &self.dash_cfg);
+        self.dash_view_at = None; // the page reads the drive again at once
+    }
+
+    /// The Dashcam's share of each UI pass: the status bar's dot and the incident strip, the buttons' answers, and the
+    /// page's model (the drive's folder is read once a second by the worker, and only while the page shows).
+    fn dashcam_ui(&mut self, u: &mut Ui) {
+        let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let (rec, incident) = self.dash.flags(unix);
+        u.set_dashcam_flags(rec, incident);
+        for r in self.dash.replies() {
+            match r {
+                Ok(t) => u.say(&t, false),
+                Err(e) => u.say(&e, true),
+            }
+        }
+        if u.dashcam_wanted() && self.dash_view_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
+            self.dash_view_at = Some(Instant::now());
+            if let Some(v) = self.dash.view(&self.dash_cfg, unix) {
+                u.set_dashcam(v);
+            }
+        }
+    }
+
+    /// Whether the dashcam is (to be) recording from the reverse camera's own camera: then the reverse view reads the
+    /// recording's frames, and the reverse capture must not hold the device.
+    fn dash_wants_camera(&self) -> bool {
+        let sys = std::path::Path::new("/sys");
+        let (a, b) = (oneauto_camera::resolve(&self.dash_cfg.camera, sys), oneauto_camera::resolve(&self.camera_cfg.device, sys));
+        self.dash_cfg.enabled && !a.is_empty() && a == b
+    }
+
+    /// The dashcam, at every pass: wanted while it is enabled, the shell is up (after the first frame) and the power
+    /// machine has not dimmed the screen (ignition on); at the ignition's end recording is finished within a deadline,
+    /// well before the power goes (the power machine holds the power while the file is being finished). The reverse view
+    /// reads the recording's frames when it is the same camera.
+    fn dashcam_pass(&mut self, now: Instant) {
+        let want = self.dash_cfg.enabled && self.shell && self.link.diag.power.get().dim == 0;
+        if !want && !self.dash.recording() && !self.dash_cfg.enabled {
+            self.cam.shared = false;
+            return;
+        }
+        if !want && self.dash.recording() {
+            self.dash.stop(crate::dashcam::SHUTDOWN_LIMIT);
+        }
+        let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let (mut t, mut accel) = (oneauto_dashcam::recorder::Telemetry::default(), Vec::new());
+        if self.link.vehicle.drive_started() {
+            use oneauto_sensors::chan::Chan;
+            let mut d = self.link.vehicle.drive().lock().unwrap_or_else(PoisonError::into_inner);
+            let fresh = |c| d.store.state(c, now).fresh();
+            t.pos = fresh(Chan::Lat).zip(fresh(Chan::Lon));
+            t.kph = fresh(Chan::SpeedKph).or(fresh(Chan::PosSpeed));
+            accel = d.take_accel();
+        }
+        self.dash.tick(&self.dash_cfg, want, now, unix, &t, &accel);
+        if self.dash_shared_at.is_none_or(|a| now.saturating_duration_since(a) >= Duration::from_secs(1)) {
+            self.dash_shared_at = Some(now);
+            let same = self.dash_wants_camera();
+            self.cam.shared = self.dash.recording() && same;
+            // The dashcam opens this camera: a reverse capture kept warm (READY holds the device) lets go of it.
+            if want && same && self.cam.release_for_dashcam() {
+                log::info!("camera: the warm reverse capture is released: the dashcam records from the same camera");
+            }
+        }
+    }
+
     /// f-install: the camera's newest frame, copied into the display's ring as a software-decoded video's is (committed
     /// with no dmabuf frame).
     fn camera_frame(&mut self, display: &mut Display) -> Option<DecodedFrame> {
-        let f = self.cam.frame()?;
+        let f = if self.cam.shared { self.dash.frame() } else { self.cam.frame() }?;
         let raw = crate::media::pipeline::RawFrame { pts_us: f.pts_us, w: f.w, h: f.h, par: (1, 1), sample: f.sample };
         if let Err(e) = display.raw_frame(&raw) {
             self.ctl.frame_failed(&e).into_iter().for_each(|line| log::warn!("{line}"));
@@ -1715,6 +1795,9 @@ impl<D: VideoDecoder> Thread<D> {
         self.settings_seen = Some(hub.version());
         self.drive_cfg = s.drive.clone();
         self.camera_cfg = s.camera.clone();
+        self.dash_cfg = s.dashcam.clone();
+        self.dash.set_mic(&s.mic);
+        self.dash.set_flip(s.camera.mirror, s.camera.flip);
         // f-install: the touch calibration into the input layer; night by the clock's settings.
         crate::input::touch::set_calibration(oneauto_screen::Cal::from_vec(&s.screen.touch_cal));
         (self.screen_cfg, self.tz) = (s.screen.clone(), s.time_zone.clone());
@@ -1933,6 +2016,7 @@ impl<D: VideoDecoder> Thread<D> {
                     radio.command(c);
                 }
                 Action::Net(c) => self.link.net.send(c),
+                Action::Dashcam(c) => self.dashcam_cmd(&c),
                 Action::Update(b) => self.link.update.press(b),
                 Action::Camera(on) => self.cam.manual(on),
                 Action::StayOn => self.link.diag.power.stay_on(),
@@ -3313,6 +3397,8 @@ fn devices_info(v: &crate::vehicle::Vehicle, s: &crate::settings::DriveSettings,
     }
     i.clock = crate::data::read_text(std::path::Path::new("/run/oneauto-clock"), 16).map(|s| s.trim().to_string()).unwrap_or_default();
     i.cameras = oneauto_camera::capture_devices(std::path::Path::new("/sys")).into_iter().map(|d| (d.path, d.name)).collect();
+    i.csi = oneauto_camera::csi_present(std::path::Path::new("/sys"));
+    i.dash_drive = oneauto_dashcam::store::Drive::root(&oneauto_dashcam::store::UsbDrive::real()).is_some();
     i.can = v.can().snapshot(); // vehnet
     i
 }

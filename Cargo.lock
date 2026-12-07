@@ -3575,6 +3575,7 @@ dependencies = [
  "oneauto-camera",
  "oneauto-can",
  "oneauto-ctl",
+ "oneauto-dashcam",
  "oneauto-data",
  "oneauto-dsp",
  "oneauto-guidance",
@@ -3645,6 +3646,16 @@ dependencies = [
 [[package]]
 name = "oneauto-ctl"
 version = "0.19.0"
+
+[[package]]
+name = "oneauto-dashcam"
+version = "0.19.0"
+dependencies = [
+ "log",
+ "oneauto-camera",
+ "rustix 1.1.6",
+ "serde",
+]
 
 [[package]]
 name = "oneauto-data"

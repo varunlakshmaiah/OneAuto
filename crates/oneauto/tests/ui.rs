@@ -1803,7 +1803,7 @@ fn distinct(hits: impl IntoIterator<Item = UiAction>) -> Vec<UiAction> {
 /// its columns (four at 800×480, five from 1280 px), Home's bottom row and the rail's pinned slot.
 #[test]
 fn the_registry_feeds_apps_home_and_the_pinned_slot() {
-    let all = [UiAction::OpenConnect, UiAction::OpenMedia, UiAction::OpenPhone, UiAction::OpenVehicle, UiAction::OpenDrive, UiAction::OpenMap, UiAction::OpenCamera, UiAction::OpenMessages, UiAction::OpenEmergency, UiAction::OpenSettings, UiAction::OpenDiagnostics];
+    let all = [UiAction::OpenConnect, UiAction::OpenMedia, UiAction::OpenPhone, UiAction::OpenVehicle, UiAction::OpenDrive, UiAction::OpenMap, UiAction::OpenCamera, UiAction::OpenDashcam, UiAction::OpenMessages, UiAction::OpenEmergency, UiAction::OpenSettings, UiAction::OpenDiagnostics];
     for (w, h, cols) in [(800u32, 480u32, 4), (1280, 720, 5), (1920, 1080, 5)] {
         let mut ui = shell(w, h);
         ui.set_screen(Screen::Apps);
@@ -3101,6 +3101,19 @@ fn focus_moves_on_every_page() {
             assert_eq!(ui.take_actions(), [], "{what}");
             assert_focus_graph(&mut ui, &format!("{theme} {w}x{h} Network, {what}"));
         }
+        // Apps › Dashcam: no drive; recording with clips (Save incident now, Back, the rows); a clip chosen (Play, Protect,
+        // Delete); the delete question.
+        ui.set_screen(Screen::Dashcam);
+        ui.set_dashcam(dash_view(false, oneauto_dashcam::recorder::State::NoDrive));
+        assert_focus_graph(&mut ui, &format!("{theme} {w}x{h} Dashcam, no drive"));
+        ui.set_dashcam(dash_view(true, oneauto_dashcam::recorder::State::Recording));
+        assert_focus_graph(&mut ui, &format!("{theme} {w}x{h} Dashcam, recording"));
+        for _ in 0..4 {
+            ui.input(UiInput::Key(UiKey::Next)); // Back, Save incident, Forget drive, the first row
+        }
+        ui.input(UiInput::Key(UiKey::Enter)); // the first row
+        assert_eq!(ui.take_actions(), []);
+        assert_focus_graph(&mut ui, &format!("{theme} {w}x{h} Dashcam, a clip chosen"));
         ui.set_screen(Screen::Home);
         ui.set_settings(&Settings { core: if theme == "race" { "race" } else { "main" }.into(), scheme: if theme == "race" { "race" } else { "amber" }.into(), ..Default::default() }, false);
         ui.set_net(&Default::default());
@@ -3537,4 +3550,80 @@ fn navigation_pages_are_reachable_and_big_enough_in_every_core() {
         assert!(has(&mut ui, "NavMaps") && !has(&mut ui, "NavStart"));
         assert_eq!(press(&mut ui, "NavMaps"), [UiAction::OpenMaps]);
     }
+}
+
+/// The dashcam's view for the Dashcam page: two clips (the older protected), in `state`.
+fn dash_view(drive: bool, state: oneauto_dashcam::recorder::State) -> oneauto::dashcam::View {
+    use oneauto_dashcam::store::{Clip, stem_time};
+    let clip = |stem: &str, bytes, protected| Clip { stem: stem.into(), bytes, protected, start: stem_time(stem).unwrap(), modified: 0 };
+    let clips = if drive { vec![clip("20261203-100500", 45_000_000, true), clip("20261203-100600", 12_000_000, false)] } else { vec![] };
+    oneauto::dashcam::View {
+        settings: oneauto_dashcam::Settings { enabled: true, ..Default::default() },
+        current: drive.then(|| "20261203-100600".to_string()),
+        state,
+        drive,
+        free: drive.then_some(118_000_000_000),
+        clips,
+        older: 0,
+        used: 0,
+        incident: false,
+        incident_failed: false,
+        note: None,
+        candidate: None,
+    }
+}
+
+/// Apps › Dashcam by touch and keys: Save incident now only while recording; a clip tapped enables Play (through the
+/// player, from the dashcam source), Protect and Delete; Delete asks and Keep it changes nothing.
+#[test]
+fn dashcam_page_buttons_and_the_delete_question() {
+    use oneauto::dashcam::DashCmd;
+    use oneauto_dashcam::recorder::State;
+    let mut ui = shell(800, 480);
+    ui.set_screen(Screen::Dashcam);
+    ui.set_dashcam(dash_view(true, State::Recording));
+    let names = |ui: &mut Ui| ui.focus_map().into_iter().map(|s| s.0).collect::<Vec<_>>();
+    let before = names(&mut ui);
+    assert!(before.contains(&"DashIncident".to_string()) && !before.contains(&"DashPlay".to_string()), "{before:?}");
+    ui.set_dashcam(dash_view(true, State::Idle));
+    assert!(!names(&mut ui).contains(&"DashIncident".to_string()), "not recording: nothing to save");
+    ui.set_dashcam(dash_view(true, State::Recording));
+    let k = |ui: &mut Ui, key| ui.input(UiInput::Key(key));
+    (0..4).for_each(|_| k(&mut ui, UiKey::Next)); // Back, Save incident, Forget drive, the first row
+    k(&mut ui, UiKey::Enter);
+    let after = names(&mut ui);
+    for b in ["DashPlay", "DashProtect", "DashDelete"] {
+        assert!(after.contains(&b.to_string()), "{b} once a clip is chosen: {after:?}");
+    }
+    // Protect: the newest clip is the first row, unprotected: it asks to protect.
+    (0..2).for_each(|_| k(&mut ui, UiKey::Prev));
+    k(&mut ui, UiKey::Enter);
+    assert_eq!(ui.take_actions(), [UiAction::Dashcam(DashCmd::Protect("20261203-100600".into(), true))]);
+    // Delete asks first; Back keeps it.
+    k(&mut ui, UiKey::Next);
+    k(&mut ui, UiKey::Enter);
+    assert_eq!(ui.take_actions(), []);
+    assert_eq!(names(&mut ui)[..2], ["DashDelYes", "DashDelNo"], "the question first, then the rail");
+    k(&mut ui, UiKey::Back);
+    assert!(names(&mut ui).contains(&"DashDelete".to_string()), "kept");
+    assert_eq!(ui.take_actions(), []);
+}
+
+/// M5: a labelled drive nobody paired is offered with a button that pairs it; the paired drive offers Forget.
+#[test]
+fn the_dashcam_page_pairs_and_forgets_a_drive() {
+    use oneauto::dashcam::DashCmd;
+    use oneauto_dashcam::recorder::State;
+    let mut ui = Ui::new(800, 480);
+    ui.load_shell(false);
+    ui.set_screen(Screen::Dashcam);
+    let cand = oneauto_dashcam::store::Candidate { fs: "FAT".into(), size: 31_914_983_424 };
+    ui.set_dashcam(oneauto::dashcam::View { candidate: Some(cand), ..dash_view(false, State::NoDrive) });
+    let k = |ui: &mut Ui, key| ui.input(UiInput::Key(key));
+    (0..2).for_each(|_| k(&mut ui, UiKey::Next)); // Back, then the drive button
+    k(&mut ui, UiKey::Enter);
+    assert_eq!(ui.take_actions(), [UiAction::Dashcam(DashCmd::Pair)]);
+    ui.set_dashcam(dash_view(true, State::Idle)); // the same button, now Forget
+    k(&mut ui, UiKey::Enter);
+    assert_eq!(ui.take_actions(), [UiAction::Dashcam(DashCmd::Forget)]);
 }
