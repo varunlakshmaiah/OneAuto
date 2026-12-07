@@ -719,7 +719,25 @@ want='  <policy user="oneauto">
     <deny send_type="method_call" send_destination="org.freedesktop.DBus" send_interface="org.freedesktop.DBus" send_member="UpdateActivationEnvironment"/>
   </policy>'
 [ "$pol" = "$want" ] || fail "oneauto's policy: $pol"
-[ "$(grep -c '<policy' "$p")" = 1 ] || fail "a second policy: $(grep '<policy' "$p")"
+# The OBD broker's (uid obd): BlueZ's object list, property reads and the three GATT calls it makes; no agent, pairing, adapter
+# or property write, and a call to org.bluez outside those is not allowed.
+ob=$(sed -n '/<policy user="obd">/,/<\/policy>/p' "$p" | grep -vE '^\s*<!--|^\s*$')
+want_obd='  <policy user="obd">
+    <deny own="*"/>
+    <deny send_type="method_call"/>
+    <allow send_type="method_call" send_destination="org.bluez" send_interface="org.freedesktop.DBus.ObjectManager" send_member="GetManagedObjects"/>
+    <allow send_type="method_call" send_destination="org.bluez" send_interface="org.freedesktop.DBus.Properties" send_member="Get"/>
+    <allow send_type="method_call" send_destination="org.bluez" send_interface="org.freedesktop.DBus.Properties" send_member="GetAll"/>
+    <allow send_type="method_call" send_destination="org.bluez" send_interface="org.bluez.Device1" send_member="Connect"/>
+    <allow send_type="method_call" send_destination="org.bluez" send_interface="org.bluez.GattCharacteristic1" send_member="WriteValue"/>
+    <allow send_type="method_call" send_destination="org.bluez" send_interface="org.bluez.GattCharacteristic1" send_member="StartNotify"/>
+    <allow send_type="method_call" send_destination="org.freedesktop.DBus" send_interface="org.freedesktop.DBus"/>
+    <deny send_type="method_call" send_destination="org.freedesktop.DBus" send_interface="org.freedesktop.DBus" send_member="UpdateActivationEnvironment"/>
+  </policy>'
+[ "$ob" = "$want_obd" ] || fail "obd's policy: $ob"
+! echo "$ob" | grep -E 'send_destination="org\.bluez"' | grep -qvE 'send_interface=.* send_member=' || fail "obd may call a whole interface of org.bluez"
+! echo "$ob" | grep -qE 'AgentManager1|Adapter1|Agent1|Profile1|Pair|RemoveDevice' || fail "obd policy names agent, adapter or pairing calls"
+[ "$(grep -c '<policy' "$p")" = 2 ] || fail "other policies: $(grep '<policy' "$p")"
 ! grep -qE '<allow[^>]*(own|send_interface="org\.bluez\.(Profile1|Agent1)")' "$p" || fail "a hole for a name or for our Profile1/Agent1"
 # dbus-daemon parses it (an unknown user only skips that policy).
 mkdir -p "$tmp/bus/system.d" && cp "$p" "$tmp/bus/system.d/"

@@ -115,6 +115,17 @@ mod zbus_bus {
     pub struct ZbusBus {
         conn: Connection,
         values: Option<Receiver<Vec<u8>>>,
+        /// The thread that carries the characteristic's notifications to `values`.
+        pump: Option<std::thread::JoinHandle<()>>,
+    }
+
+    /// The link ends with the bus: closing the connection wakes the notification thread (which waits for the signal stream and
+    /// holds a clone of the connection, so the stream alone never ends) and it returns, instead of living on after every
+    /// disconnect.
+    impl Drop for ZbusBus {
+        fn drop(&mut self) {
+            let _ = self.conn.clone().close();
+        }
     }
 
     impl ZbusBus {
@@ -125,7 +136,37 @@ mod zbus_bus {
                 None => zbus::blocking::connection::Builder::system(),
             };
             let conn = b.and_then(|b| b.method_timeout(Duration::from_secs(20)).build()).map_err(io_err)?;
-            Ok(ZbusBus { conn, values: None })
+            Ok(ZbusBus { conn, values: None, pump: None })
+        }
+
+        /// The notification thread: the stream's values to `values`, until the stream ends (the bus closed) or nobody reads.
+        fn pump(&mut self, mut changes: zbus::proxy::PropertyStream<'static, Vec<u8>>) -> io::Result<()> {
+            use futures_lite::{StreamExt, future::or};
+            let (tx, rx) = channel();
+            self.values = Some(rx);
+            let conn = self.conn.inner().clone();
+            self.pump = Some(
+                std::thread::Builder::new()
+                    .name("obd-gatt".into())
+                    .spawn(move || {
+                        zbus::block_on(async move {
+                            loop {
+                                let next = or(changes.next(), async {
+                                    conn.closed().await;
+                                    None
+                                })
+                                .await;
+                                let Some(ch) = next else { return };
+                                let Ok(v) = ch.get().await else { continue };
+                                if tx.send(v).is_err() {
+                                    return;
+                                }
+                            }
+                        })
+                    })
+                    .map_err(io_err)?,
+            );
+            Ok(())
         }
 
         fn proxy(&self, path: &str, iface: &'static str) -> io::Result<Proxy<'static>> {
@@ -186,22 +227,9 @@ mod zbus_bus {
 
         fn start_notify(&mut self, c: &Char) -> io::Result<()> {
             let p = self.proxy(&c.path, "org.bluez.GattCharacteristic1")?;
-            let changes = p.receive_property_changed::<Vec<u8>>("Value");
+            let changes = zbus::block_on(p.inner().receive_property_changed::<Vec<u8>>("Value"));
             p.call_method("StartNotify", &()).map_err(io_err)?;
-            let (tx, rx) = channel();
-            self.values = Some(rx);
-            std::thread::Builder::new()
-                .name("obd-gatt".into())
-                .spawn(move || {
-                    for ch in changes {
-                        let Ok(v) = ch.get() else { continue };
-                        if tx.send(v).is_err() {
-                            return;
-                        }
-                    }
-                })
-                .map_err(io_err)?;
-            Ok(())
+            self.pump(changes)
         }
 
         fn value(&mut self, _c: &Char, timeout: Duration) -> io::Result<Option<Vec<u8>>> {
@@ -211,6 +239,47 @@ mod zbus_bus {
                 Err(RecvTimeoutError::Timeout) => Ok(None),
                 Err(RecvTimeoutError::Disconnected) => Err(io::ErrorKind::BrokenPipe.into()),
             }
+        }
+    }
+
+    /// A private dbus-daemon: the notification thread of a bus that is dropped (a disconnect) must end.
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::io::{BufRead, BufReader};
+        use std::process::{Command, Stdio};
+
+        #[test]
+        fn the_notification_thread_ends_with_the_bus() {
+            let dir = std::env::temp_dir().join(format!("oneauto-obd-gatt-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let conf = dir.join("bus.conf");
+            std::fs::write(&conf, r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><auth>EXTERNAL</auth>
+<policy context="default"><allow user="*"/><allow own="*"/><allow send_destination="*"/><allow receive_sender="*"/></policy></busconfig>"#).unwrap();
+            let Ok(mut child) = Command::new("dbus-daemon").args(["--nofork", "--print-address", &format!("--config-file={}", conf.display())]).stdout(Stdio::piped()).spawn() else {
+                eprintln!("no dbus-daemon here: the thread-leak test is skipped");
+                return;
+            };
+            let mut addr = String::new();
+            BufReader::new(child.stdout.take().unwrap()).read_line(&mut addr).unwrap();
+            let mut bus = ZbusBus::new(Some(addr.trim())).unwrap();
+            let p = bus.proxy("/org/bluez/hci0/dev_AA/service0001/char0002", "org.bluez.GattCharacteristic1").unwrap();
+            let changes = zbus::block_on(p.inner().receive_property_changed::<Vec<u8>>("Value"));
+            bus.pump(changes).unwrap();
+            let h = bus.pump.take().unwrap();
+            std::thread::sleep(Duration::from_millis(200));
+            assert!(!h.is_finished(), "the thread waits for notifications while the bus is up");
+            drop(bus);
+            let end = Instant::now() + Duration::from_secs(5);
+            while !h.is_finished() && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let ended = h.is_finished();
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = std::fs::remove_dir_all(&dir);
+            assert!(ended, "the obd-gatt thread outlived its bus (one leaked per reconnect)");
         }
     }
 }
