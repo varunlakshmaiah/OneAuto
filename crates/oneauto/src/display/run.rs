@@ -3278,7 +3278,10 @@ impl<D> Thread<D> {
 /// Vehicle parts: what the Devices page says about them, from the runtime's shared state.
 fn parts_info(v: &crate::vehicle::Vehicle) -> crate::ui::parts::Info {
     let rt = crate::parts::runtime();
-    crate::ui::parts::Info { bt: v.bt().view(), ble: v.ble().view(), fan: rt.fan.get(), knob: rt.knob(), ring: rt.ring(), pins: crate::parts::Pins::parse(&crate::data::read_text(std::path::Path::new(crate::parts::PARTS_FILE), 256).unwrap_or_default()), learn: None }
+    let mut bt = v.bt().view();
+    let car_silent = v.running() && v.shared().read(|t| t.status == oneauto_obd::telemetry::Status::NoCar);
+    bt.status = crate::ui::parts::with_car(bt.status.take(), car_silent);
+    crate::ui::parts::Info { bt, ble: v.ble().view(), fan: rt.fan.get(), knob: rt.knob(), ring: rt.ring(), pins: crate::parts::Pins::parse(&crate::data::read_text(std::path::Path::new(crate::parts::PARTS_FILE), 256).unwrap_or_default()), learn: None }
 }
 
 fn devices_info(v: &crate::vehicle::Vehicle, s: &crate::settings::DriveSettings, now: Instant) -> crate::ui::devices::Info {

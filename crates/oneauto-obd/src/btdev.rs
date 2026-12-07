@@ -139,8 +139,6 @@ pub enum Status {
     Connected { name: String },
     /// Connected to the adapter, but the car does not answer: ignition off or a wrong protocol.
     NoCar { name: String },
-    /// The adapter is not a working ELM327 (a GPS, a headset...).
-    NotAdapter { name: String },
 }
 
 impl Status {
@@ -151,7 +149,6 @@ impl Status {
             Status::Connecting { name, attempt } => format!("{name} is not answering (try {attempt}): is it plugged in and the ignition on? Trying again"),
             Status::Connected { name } => format!("Connected to {name}"),
             Status::NoCar { name } => format!("{name} is connected, but the car does not answer: turn the ignition on"),
-            Status::NotAdapter { name } => format!("{name} is not an OBD-II adapter: remove it and Scan again"),
         }
     }
 }
@@ -272,6 +269,5 @@ mod tests {
         assert_eq!(Status::Connected { name: "OBDII".into() }.words(), "Connected to OBDII");
         assert!(Status::Connecting { name: "OBDII".into(), attempt: 3 }.words().contains("not answering"));
         assert!(Status::NoCar { name: "OBDII".into() }.words().contains("ignition"));
-        assert!(Status::NotAdapter { name: "GPS".into() }.words().contains("not an OBD-II adapter"));
     }
 }

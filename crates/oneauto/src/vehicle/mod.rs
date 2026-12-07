@@ -268,6 +268,7 @@ impl Vehicle {
             return;
         }
         if p.ble_tpms {
+            self.0.ble.set_paired(&self.0.drive_settings.lock().unwrap_or_else(PoisonError::into_inner).tyres);
             let me = self.clone();
             let sink = move |l: oneauto_sensors::chan::Line| {
                 let s = me.0.drive_settings.lock().unwrap_or_else(PoisonError::into_inner).clone();

@@ -64,6 +64,15 @@ pub fn pin(p: u8) -> String {
     format!("GPIO {p} (pin {header})")
 }
 
+/// The reconnect loop says "connected" when the broker has the link; if the car's telemetry is "no answer" (ignition off, a
+/// wrong protocol) the page says that instead.
+pub fn with_car(st: Option<oneauto_obd::btdev::Status>, car_silent: bool) -> Option<oneauto_obd::btdev::Status> {
+    match st {
+        Some(oneauto_obd::btdev::Status::Connected { name }) if car_silent => Some(oneauto_obd::btdev::Status::NoCar { name }),
+        other => other,
+    }
+}
+
 /// The Bluetooth OBD-II adapter's rows, under the OBD panel's own.
 pub fn obd_rows(i: &Info, s: &Settings) -> Vec<Row> {
     let p = &s.parts;
@@ -74,7 +83,7 @@ pub fn obd_rows(i: &Info, s: &Settings) -> Vec<Row> {
     } else {
         let name = if p.obd_bt_name.is_empty() { p.obd_bt.clone() } else { p.obd_bt_name.clone() };
         let st = i.bt.status.clone().unwrap_or(oneauto_obd::btdev::Status::Connecting { name: name.clone(), attempt: 0 });
-        rows.push(Row { bad: matches!(st, oneauto_obd::btdev::Status::NoCar { .. } | oneauto_obd::btdev::Status::NotAdapter { .. }), ..info(st.words()) });
+        rows.push(Row { bad: matches!(st, oneauto_obd::btdev::Status::NoCar { .. }), ..info(st.words()) });
         rows.push(row(format!("Forget {name}"), "Removes the pairing", Go::Parts(PartsCmd::BtForget)));
     }
     rows.push(row(if i.bt.scanning { "Scanning…".to_string() } else { "Scan for adapters".to_string() }, "About ten seconds", if i.bt.scanning { Go::Nothing } else { Go::Parts(PartsCmd::BtScan) }));
@@ -274,6 +283,17 @@ pub fn profiles(dir: &std::path::Path) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_connected_adapter_with_a_silent_car_says_so() {
+        use oneauto_obd::btdev::Status as S;
+        let c = Some(S::Connected { name: "OBDII".into() });
+        assert_eq!(super::with_car(c.clone(), true), Some(S::NoCar { name: "OBDII".into() }));
+        assert_eq!(super::with_car(c.clone(), false), c);
+        let t = Some(S::Connecting { name: "OBDII".into(), attempt: 1 });
+        assert_eq!(super::with_car(t.clone(), true), t, "only a connected link can be 'no answer'");
+        assert_eq!(super::with_car(None, true), None);
+    }
+
     use super::*;
 
     fn heard(v: &[(&str, f64)]) -> Vec<(String, f64)> {

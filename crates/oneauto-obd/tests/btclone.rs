@@ -4,6 +4,7 @@
 
 use std::collections::VecDeque;
 use std::io;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use oneauto_obd::Link;
@@ -83,17 +84,36 @@ impl Link for Spp {
     }
 }
 
-struct Notify(Adapter);
+/// The adapter behind GATT: the test keeps a handle on it, to see afterwards that the whole script was consumed.
+struct Notify(Arc<Mutex<Adapter>>);
 
 impl Gatt for Notify {
     fn write(&mut self, chunk: &[u8]) -> io::Result<()> {
         assert!(chunk.len() <= CHUNK);
-        self.0.write(chunk);
+        self.0.lock().unwrap().write(chunk);
         Ok(())
     }
     fn notify(&mut self, _t: Duration) -> io::Result<Option<Vec<u8>>> {
-        let n = self.0.out.len().min(CHUNK);
-        Ok((n > 0).then(|| self.0.out.drain(..n).collect()))
+        let mut a = self.0.lock().unwrap();
+        let n = a.out.len().min(CHUNK);
+        Ok((n > 0).then(|| a.out.drain(..n).collect()))
+    }
+}
+
+/// Only records the sizes of the writes it is given, with the chunk size the link was negotiated to.
+struct Sizes(usize, Arc<Mutex<Vec<usize>>>);
+
+impl Gatt for Sizes {
+    fn chunk(&self) -> usize {
+        self.0
+    }
+    fn write(&mut self, chunk: &[u8]) -> io::Result<()> {
+        assert!(chunk.len() <= self.0);
+        self.1.lock().unwrap().push(chunk.len());
+        Ok(())
+    }
+    fn notify(&mut self, _t: Duration) -> io::Result<Option<Vec<u8>>> {
+        Ok(None)
     }
 }
 
@@ -120,6 +140,19 @@ fn the_conversation_over_a_serial_stream() {
 
 #[test]
 fn the_conversation_over_gatt_notifications() {
-    let l = session(BleLink::new(Notify(Adapter::new())));
-    drop(l);
+    let a = Arc::new(Mutex::new(Adapter::new()));
+    drop(session(BleLink::new(Notify(a.clone()))));
+    let a = a.lock().unwrap();
+    assert!(a.script.is_empty(), "every recorded command was used: {:?}", a.script.iter().map(|s| &s.0).collect::<Vec<_>>());
+    assert!(a.typed.is_empty() && a.out.is_empty(), "nothing half-sent or unread");
+}
+
+#[test]
+fn a_long_command_is_split_at_the_negotiated_write_size() {
+    for (chunk, want) in [(CHUNK, vec![20, 20, 5]), (100, vec![45]), (30, vec![30, 15])] {
+        let sizes = Arc::new(Mutex::new(Vec::new()));
+        let mut l = BleLink::new(Sizes(chunk, sizes.clone()));
+        l.send(&[b'A'; 45]).unwrap();
+        assert_eq!(*sizes.lock().unwrap(), want, "chunk {chunk}");
+    }
 }

@@ -81,10 +81,12 @@ fn parse_br(a: &Adv) -> Option<Reading> {
     let volts = f64::from(d[1]) / 10.0;
     let temp_c = f64::from(d[2] as i8);
     let psi_abs = f64::from(u16::from_be_bytes([d[3], d[4]])) / 10.0;
-    let kpa = (psi_abs - 14.5) * PSI_KPA;
-    // A coin cell is 2 to 3.6 V; a reading outside that, or a pressure no tyre has, is not this family.
-    ((1.5..=4.0).contains(&volts) && (-40.0..=150.0).contains(&temp_c) && (0.0..=700.0).contains(&kpa))
-        .then_some(Reading { addr: a.addr, kpa, temp_c, battery: ((volts - 2.0) * 100.0).clamp(0.0, 100.0) as u8, alarm: false })
+    let gauge = (psi_abs - 14.5) * PSI_KPA;
+    // A coin cell is 2 to 3.6 V; a reading outside that, or a pressure no tyre has, is not this family. A flat tyre reads
+    // a little under one atmosphere absolute (negative gauge, down to -50 kPa of sensor error): shown as 0 and flagged,
+    // never dropped.
+    ((1.5..=4.0).contains(&volts) && (-40.0..=150.0).contains(&temp_c) && (-50.0..=700.0).contains(&gauge))
+        .then_some(Reading { addr: a.addr, kpa: gauge.max(0.0), temp_c, battery: ((volts - 2.0) * 100.0).clamp(0.0, 100.0) as u8, alarm: gauge < 0.0 })
 }
 
 const PSI_KPA: f64 = 6.894_757;
@@ -219,6 +221,36 @@ mod tests {
                 assert!(matches!(r.line(), Line::Tpms { .. }));
             }
         }
+    }
+
+    /// The BR family's 7 bytes (company id first), random: the fuzz above reaches length 7 only now and then.
+    #[test]
+    fn hostile_br_advertisements_stay_in_range_and_a_flat_tyre_is_kept() {
+        let mut x = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        let mut got = 0;
+        for _ in 0..50_000 {
+            let mut d: Vec<u8> = (0..7).map(|_| next() as u8).collect();
+            d[1] = 20 + (next() % 20) as u8; // volts x10 in the plausible band half the time
+            if let Some(r) = decode(&Adv { addr: A, name: "BR1234", data: &d }) {
+                got += 1;
+                assert!((0.0..=700.0).contains(&r.kpa) && (-40.0..=150.0).contains(&r.temp_c) && r.battery <= 100, "{d:?} -> {r:?}");
+            }
+        }
+        assert!(got > 100, "the BR branch is reached: {got}");
+        // 13.0 psi absolute is 1.5 psi under one atmosphere: a flat tyre, kept as 0 and flagged.
+        let flat = [0x4c, 30, 20, 0, 130, 0, 0];
+        let r = decode(&Adv { addr: A, name: "BR1234", data: &flat }).expect("a flat tyre is a reading");
+        assert_eq!((r.kpa, r.alarm), (0.0, true));
+        let ok = [0x4c, 30, 20, 0, 0xf0, 0, 0]; // 24.0 psi absolute: 65 kPa gauge
+        let r = decode(&Adv { addr: A, name: "BR1234", data: &ok }).unwrap();
+        assert!(r.kpa > 60.0 && !r.alarm, "{r:?}");
+        assert_eq!(decode(&Adv { addr: A, name: "BR1234", data: &[0x4c, 30, 20, 0, 10, 0, 0] }), None, "1 psi absolute is no tyre");
     }
 
     #[test]

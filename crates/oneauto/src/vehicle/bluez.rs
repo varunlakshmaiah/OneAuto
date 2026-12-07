@@ -139,12 +139,24 @@ impl Bluetooth {
     }
 }
 
-/// The remembered adapter alone: the broker's classic link, else its BLE one. A failure is the backoff's.
+/// The transport (the broker's "B" classic or "L" BLE) that last connected, per address: tried first next time, so a BLE
+/// adapter does not wait out the classic link's 10 s timeout at every reconnect.
+static LAST_KIND: std::sync::Mutex<Option<(String, &'static str)>> = std::sync::Mutex::new(None);
+
+fn kinds_for(addr: &str) -> [&'static str; 2] {
+    match &*LAST_KIND.lock().unwrap_or_else(std::sync::PoisonError::into_inner) {
+        Some((a, "L")) if a.eq_ignore_ascii_case(addr) => ["L", "B"],
+        _ => ["B", "L"],
+    }
+}
+
+/// The remembered adapter alone: the transport that worked last time, else the other. A failure is the backoff's.
 fn try_remembered(addr: &str, socket: &std::path::Path, tx: &Sender<(String, BrokerLink)>) -> Result<(), String> {
     let mut why = String::new();
-    for open in ["B", "L"] {
+    for open in kinds_for(addr) {
         match BrokerLink::open(socket, &format!("{open} {addr}")) {
             Ok(link) => {
+                *LAST_KIND.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((addr.to_string(), open));
                 log::info!("vehicle: Bluetooth adapter {addr} connected by the OBD broker");
                 let _ = tx.send((addr.to_string(), link));
                 return Ok(());
@@ -226,4 +238,19 @@ pub fn ble_adapters(conn: &Connection) -> zbus::Result<Vec<String>> {
 /// "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF" as "AA:BB:CC:DD:EE:FF".
 fn address(device: &str) -> String {
     device.rsplit('/').next().unwrap_or("").trim_start_matches("dev_").replace('_', ":")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_transport_that_worked_is_tried_first() {
+        assert_eq!(kinds_for("AA:BB:CC:DD:EE:01"), ["B", "L"], "nothing known: classic first");
+        *LAST_KIND.lock().unwrap() = Some(("AA:BB:CC:DD:EE:01".into(), "L"));
+        assert_eq!(kinds_for("aa:bb:cc:dd:ee:01"), ["L", "B"]);
+        assert_eq!(kinds_for("AA:BB:CC:DD:EE:02"), ["B", "L"], "another adapter");
+        *LAST_KIND.lock().unwrap() = Some(("AA:BB:CC:DD:EE:01".into(), "B"));
+        assert_eq!(kinds_for("AA:BB:CC:DD:EE:01"), ["B", "L"]);
+    }
 }
