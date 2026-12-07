@@ -32,9 +32,42 @@ bootp() {
   return 1
 }
 [ -d "$late" ] || mkdir -m 0755 "$late"
-# One at a time: a live pid in the pid file.
-if read -r old <"$pidf" 2>/dev/null && [ -n "$old" ] && kill -0 "$old" 2>/dev/null && [ "$old" != "$$" ]; then exit 0; fi
-echo "$$" >"$pidf"
+# remount: the way back, and what is done after any end past this point.
+back() {
+  state finishing "giving internal storage back to the unit"
+  if [ -d "$g" ]; then
+    echo 1 >"$lun/forced_eject" 2>/dev/null || : >"$lun/file" 2>/dev/null || true
+    sync
+    echo "" >"$g/UDC" 2>/dev/null || true
+    rm -f "$g/configs/c.1/mass_storage.0"
+    rmdir "$g/configs/c.1/strings/0x409" "$g/configs/c.1" "$g/functions/mass_storage.0" "$g/strings/0x409" "$g" 2>/dev/null || true
+  fi
+  # A read-only check of the exFAT the laptop may have left dirty; it never repairs (the unit does not guess).
+  chk="not checked"
+  if command -v fsck.exfat >/dev/null 2>&1; then
+    if fsck.exfat -n "$p4" >/dev/null 2>&1; then chk="checked: no problems"; else chk="checked: it reports problems (repair it on the computer)"; fi
+  fi
+  if ionice -c3 "$sbin/oneauto-storage" internal >/dev/null 2>&1 && grep -q " $media " "$mounts" 2>/dev/null; then
+    state finished "internal storage is back, read-only ($chk)"
+  else
+    state error "internal storage did not mount again ($chk): restart the unit"
+  fi
+  rm -f "$pidf"
+  exit 0
+}
+
+# One at a time, claimed atomically (noclobber): a live storage-mode in the pid file, else a stale file is replaced once.
+claim() { ( set -C; echo "$$" >"$pidf" ) 2>/dev/null; }
+alive() { read -r old <"$pidf" 2>/dev/null && [ -n "$old" ] && [ "$old" != "$$" ] && kill -0 "$old" 2>/dev/null && { [ ! -r "$proc/$old/cmdline" ] || tr '\0' ' ' <"$proc/$old/cmdline" | grep -q oneauto-storage-mode; }; }
+if ! claim; then
+  if alive; then exit 0; fi
+  rm -f "$pidf"
+  claim || exit 0
+fi
+# From here every way out removes the pid file, and a stop request (TERM, also while starting) ends the mode the normal way.
+cancel=''
+trap 'rm -f "$pidf"' EXIT
+trap 'cancel=1' TERM INT HUP
 
 p4=$(bootp 4) || p4=''
 [ -n "$p4" ] || { state refused "no internal storage partition to share"; exit 0; }
@@ -61,39 +94,16 @@ for h in oneauto-mediad oneauto-maps oneauto-navd; do
   # shellcheck disable=SC2086  # pidof's list, one word a pid
   kill $pids 2>/dev/null
 done
+[ -z "$cancel" ] || back
 i=0
 while grep -q " $media " "$mounts" 2>/dev/null; do
   umount "$media" 2>/dev/null && break
   i=$((i + 1))
   if [ $i -ge 5 ]; then state refused "internal storage is still in use (stop the music, the video and the map, then try again)"; exit 0; fi
   sleep "$poll"
+  [ -z "$cancel" ] || back
 done
 
-# remount: the way back, and what is done after any end past this point.
-cancel=''
-trap 'cancel=1' TERM INT HUP
-back() {
-  state finishing "giving internal storage back to the unit"
-  if [ -d "$g" ]; then
-    echo 1 >"$lun/forced_eject" 2>/dev/null || : >"$lun/file" 2>/dev/null || true
-    sync
-    echo "" >"$g/UDC" 2>/dev/null || true
-    rm -f "$g/configs/c.1/mass_storage.0"
-    rmdir "$g/configs/c.1/strings/0x409" "$g/configs/c.1" "$g/functions/mass_storage.0" "$g/strings/0x409" "$g" 2>/dev/null || true
-  fi
-  # A read-only check of the exFAT the laptop may have left dirty; it never repairs (the unit does not guess).
-  chk="not checked"
-  if command -v fsck.exfat >/dev/null 2>&1; then
-    if fsck.exfat -n "$p4" >/dev/null 2>&1; then chk="checked: no problems"; else chk="checked: it reports problems (repair it on the computer)"; fi
-  fi
-  if ionice -c3 "$sbin/oneauto-storage" internal >/dev/null 2>&1 && grep -q " $media " "$mounts" 2>/dev/null; then
-    state finished "internal storage is back, read-only ($chk)"
-  else
-    state error "internal storage did not mount again ($chk): restart the unit"
-  fi
-  rm -f "$pidf"
-  exit 0
-}
 mkdir -p "$g/strings/0x409" "$g/configs/c.1/strings/0x409" "$g/functions/mass_storage.0" 2>/dev/null ||
   { state error "no configfs for the gadget"; back; }
 echo 0x1d6b >"$g/idVendor" && echo 0x0104 >"$g/idProduct" && echo 0x0200 >"$g/bcdUSB"

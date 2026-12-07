@@ -29,7 +29,7 @@ case " \${HELPERS:-} " in *" \$1 "*) echo "helper-found \$1" >>$tmp/log; echo 99
 STUB
 cat >"$tmp/bin/sleep" <<STUB
 #!/bin/sh
-/bin/sleep 0.02
+/bin/sleep \${SLEEP:-0.02}
 STUB
 printf '#!/bin/sh\necho "sync" >>%s/log\n' "$tmp" >"$tmp/bin/sync"
 cat >"$tmp/bin/ionice" <<STUB
@@ -132,5 +132,27 @@ echo "ok $t"
 t=second_start_is_ignored_while_one_runs
 card; start; await waiting
 PATH="$tmp/bin:$PATH" sh "$tmp/script"; [ "$(st | cut -d' ' -f1)" = waiting ] || fail "a second run changed the state: $(st)"
+echo "ok $t"
+
+t=a_stop_request_while_starting_gives_the_media_back
+card; SLEEP=0.3 BUSY=1 start; await starting; kill -TERM "$pid"; await finished
+grep -q "oneauto-storage internal" "$tmp/log" || fail "p4 was not given back"
+[ ! -e "$tmp/run/oneauto-late/storage-mode.pid" ] || fail "the pid file stayed"
+echo "ok $t"
+
+t=a_refusal_leaves_no_pid_file_and_a_stale_pid_is_replaced
+card nodwc2; start; await refused; wait "$pid" 2>/dev/null || true
+[ ! -e "$tmp/run/oneauto-late/storage-mode.pid" ] || fail "the pid file stayed after a refusal"
+# A pid file naming a live process that is not this script (a reused pid): not a running one, and never signalled.
+card; mkdir -p "$tmp/run/oneauto-late" "$tmp/proc/$$"; echo "$$" >"$tmp/run/oneauto-late/storage-mode.pid"; echo "some other program" >"$tmp/proc/$$/cmdline"
+start; await waiting
+echo "ok $t"
+
+t=two_starts_at_once_run_one_gadget
+card; PATH="$tmp/bin:$PATH" setsid sh "$tmp/script" >"$tmp/out1" 2>&1 & p1=$!
+PATH="$tmp/bin:$PATH" setsid sh "$tmp/script" >"$tmp/out2" 2>&1 & p2=$!
+await waiting; /bin/sleep 0.3; pid=$p1
+[ "$(grep -c 'waiting' "$tmp/kmsg")" = 1 ] || fail "two gadget scripts ran: $(cat "$tmp/kmsg")"
+kill -TERM -- "-$p2" 2>/dev/null || true
 echo "ok $t"
 stop

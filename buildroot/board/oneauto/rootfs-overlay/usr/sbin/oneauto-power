@@ -599,18 +599,27 @@ storage_mode() {
   [ -x /usr/sbin/oneauto-storage-mode ] || { log "no USB drive mode in this image"; return 0; }
   /usr/sbin/oneauto-storage-mode </dev/null >/dev/null 2>>"$kmsg" &
 }
+# Ends it: TERM to the pid in its file, only if that process really is oneauto-storage-mode (a stale file's pid may be reused).
 storage_mode_end() {
   p=''
   { read -r p <"$run/oneauto-late/storage-mode.pid"; } 2>/dev/null
   case $p in '' | *[!0-9]*) return 0 ;; esac
+  tr '\0' ' ' <"/proc/$p/cmdline" 2>/dev/null | grep -q oneauto-storage-mode || return 0
   kill -TERM "$p" 2>/dev/null || true
+}
+# Before a power off: USB drive mode ends first (syncs, unbinds the gadget, mounts p4 read-only again), up to 10 s.
+storage_mode_before_off() {
+  storage_mode_end
+  i=0
+  while [ -e "$run/oneauto-late/storage-mode.pid" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  return 0
 }
 log ready
 while :; do
   # One byte a request; the open waits for a writer. A failed open or read waits a second, so it never spins.
   r=$(head -c 1 <"$d/request") || { sleep 1; continue; }
   case $r in
-    p) settle "power off" && : >"$d/off" && log "power off, asked by OneAuto" && poweroff ;;
+    p) settle "power off" && storage_mode_before_off && : >"$d/off" && log "power off, asked by OneAuto" && poweroff ;;
     r) settle reboot && log "reboot, asked by OneAuto" && reboot ;;
     # Root's own file in root's 0700 state, bound by oneauto-dirs: no path oneauto can replace. rm of a link removes the link.
     k) rm -f "$run/oneauto-wireless/state/ap.conf" && sync && log "a new hotspot passphrase at the next start, asked by OneAuto" ;;
