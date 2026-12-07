@@ -26,7 +26,7 @@ if [ "${BR_INNER:-}" != 1 ]; then
   exec docker run --rm --name "oneauto-br-$$" "$tty" ${ONEAUTO_DOCKER_ARGS:-} -v "${ONEAUTO_BR_VOLUME:-oneauto-br}:/build" -v "$root/buildroot:/src/buildroot:ro" -v "$root:/src/oneauto:ro" \
     ${gitdir[@]+"${gitdir[@]}"} \
     -v "$root/dist:/dist" -v "$root/tools/br.sh:/usr/local/bin/br.sh:ro" \
-    -e BR_INNER=1 -e BR2_EXTERNAL=/src/buildroot -e ONEAUTO_DEV_PUBKEY -e ONEAUTO_NO_CERT -e MAKEFLAGS "$image" ${ONEAUTO_NICE:-} br.sh "$@"
+    -e BR_INNER=1 -e BR2_EXTERNAL=/src/buildroot -e ONEAUTO_DEV_PUBKEY -e ONEAUTO_NO_CERT -e ONEAUTO_FAST_KERNEL -e ONEAUTO_FAST_BOOT -e ONEAUTO_GPU -e MAKEFLAGS "$image" ${ONEAUTO_NICE:-} br.sh "$@"
 fi
 
 usage() { echo "usage: tools/br.sh fetch | config [dev] | check-kernel [dev] | build [dev] | app [dev] | kernel [dev] | release [dev] | shell" >&2; exit 2; }
@@ -35,6 +35,14 @@ board=/src/buildroot/board/oneauto
 repo=/src/oneauto dist=/dist
 case "${2:-car}" in car | dev) profile=${2:-car} ;; *) usage ;; esac
 out=/build/out-$profile
+# OPT IN (docs/design/boot-6s.md): ONEAUTO_FAST_KERNEL=1 adds linux-fast.fragment, ONEAUTO_FAST_BOOT=1 the fast boot files
+# (post-image.sh), ONEAUTO_GPU=1 buildroot/configs/oneauto_gpu.fragment and linux-gpu.fragment. Each builds in its own
+# output, so the default one is never touched.
+[ "${ONEAUTO_FAST_KERNEL:-0}${ONEAUTO_FAST_BOOT:-0}" = 00 ] || out=$out-fast
+[ "${ONEAUTO_GPU:-0}" != 1 ] || out=$out-gpu
+extra_kernel=() # the kernel fragments those add, after linux.fragment (and linux-dev.fragment)
+[ "${ONEAUTO_FAST_KERNEL:-0}" != 1 ] || extra_kernel+=(linux-fast.fragment)
+[ "${ONEAUTO_GPU:-0}" != 1 ] || extra_kernel+=(linux-gpu.fragment)
 
 # The kernel tree has names that differ only by case, and a Docker Desktop bind mount is case-insensitive
 # and slow (research §5.5): refuse an O= that is not in the volume.
@@ -77,6 +85,16 @@ config() {
     awk -f "$board/merge-fragment.awk" "$def" "$board/dev.fragment" >"$out/oneauto_rpi4_dev_defconfig"
     def=$out/oneauto_rpi4_dev_defconfig
   fi
+  if [ "${ONEAUTO_GPU:-0}" = 1 ]; then
+    awk -f "$board/merge-fragment.awk" "$def" /src/buildroot/configs/oneauto_gpu.fragment >"$out/oneauto_rpi4_gpu_defconfig"
+    def=$out/oneauto_rpi4_gpu_defconfig
+  fi
+  if [ ${#extra_kernel[@]} -gt 0 ]; then
+    local f add=
+    for f in "${extra_kernel[@]}"; do add="$add \$(BR2_EXTERNAL_ONEAUTO_PATH)/board/oneauto/$f"; done
+    sed "s|^\(BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES=\".*\)\"\$|\1$add\"|" "$def" >"$out/oneauto_rpi4_extra_defconfig"
+    def=$out/oneauto_rpi4_extra_defconfig
+  fi
   make -C "$src" O="$out" BR2_DEFCONFIG="$def" defconfig
   patches_fresh
   # The defconfig's second overlay: a plain make (tools/br.sh shell) needs it before build-br-app.sh fills it.
@@ -88,7 +106,7 @@ config() {
   got=$(make -s -C "$src" O="$out" printvars VARS=RPI_FIRMWARE_VERSION)
   [ "$got" = "RPI_FIRMWARE_VERSION=$pin" ] || { echo "br.sh: rpi-firmware is $got, not the pinned $pin" >&2; exit 1; }
   echo "br.sh: rpi-firmware pinned at $pin"
-  [ "$profile" = car ] || return 0
+  [ "$profile" = car ] && [ "${ONEAUTO_GPU:-0}" != 1 ] || return 0 # the GPU image's packages are the car's and Mesa
   # R79a: the car image's target packages are exactly car-packages.txt; review a change there against spec 7.10.
   make -s -C "$src" O="$out" printvars VARS=PACKAGES | sed 's/^PACKAGES=//' | tr ' ' '\n' | grep -v -e '^$' -e '^host-' |
     LC_ALL=C sort >"$out/packages.txt"
@@ -109,6 +127,10 @@ check_kernel() {
     awk -f "$board/merge-fragment.awk" "$frag" "$board/linux-dev.fragment" >"$out/linux-dev.fragment" && frag=$out/linux-dev.fragment
     dev=("$board/config-dev.txt")
   fi
+  local f
+  for f in ${extra_kernel[@]+"${extra_kernel[@]}"}; do
+    awk -f "$board/merge-fragment.awk" "$frag" "$board/$f" >"$out/$f" && frag=$out/$f
+  done
   sh "$board/check-config.sh" "$frag" "$cfg"
   bash /src/oneauto/tools/br-dt-audit.sh "$out" "$cfgtxt" "${dev[@]}"
   # R111, R134: the modules built are exactly the list the explicit modprobe calls load (or skip, with "!").

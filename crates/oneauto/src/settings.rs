@@ -165,6 +165,32 @@ pub struct Settings {
     pub navigation: NavigationSettings,
     /// The `[map]` table: how the map draws (the labels' language).
     pub map: MapSettings,
+    /// The `[perf]` table: the UI renderer (docs/design/boot-6s.md section 7).
+    pub perf: PerfSettings,
+}
+
+/// The renderers `[perf] renderer` may name. "gpu" needs a build with the GPU path (buildroot/configs/oneauto_gpu.fragment's
+/// image); this build has none, so it is accepted and then runs "software" with a log line (`PerfSettings::effective`).
+pub const RENDERERS: [&str; 2] = ["software", "gpu"];
+
+/// The `[perf]` table. `renderer`: "software" (the default, Slint's software renderer into the KMS buffers) or "gpu".
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PerfSettings {
+    pub renderer: String,
+}
+
+impl Default for PerfSettings {
+    fn default() -> Self {
+        PerfSettings { renderer: "software".into() }
+    }
+}
+
+impl PerfSettings {
+    /// The renderer this build runs for the setting: always "software" until the GPU path exists (it is not compiled in).
+    pub fn effective(&self) -> &'static str {
+        "software"
+    }
 }
 
 /// The `[navigation]` table. `speed_alert`: say the posted limit (once) when the car goes over it (default off; the
@@ -612,6 +638,7 @@ impl Default for Settings {
             speech: Default::default(),
             navigation: Default::default(),
             map: Default::default(),
+            perf: Default::default(),
             performance: "off".into(),
         }
     }
@@ -815,6 +842,12 @@ pub fn load(path: &Path) -> Settings {
             s.map = m;
         }
         Some(Err(e)) => log::warn!("settings: map: {}; using its defaults", e.message().lines().next().unwrap_or_default()),
+    }
+    match table.get("perf").cloned().map(toml::Value::try_into::<PerfSettings>) {
+        None => {}
+        Some(Ok(p)) if RENDERERS.contains(&p.renderer.as_str()) => s.perf = p,
+        Some(Ok(p)) => log::warn!("settings: perf renderer {:?} is not one of {RENDERERS:?}; using software", p.renderer),
+        Some(Err(e)) => log::warn!("settings: perf: {}; using its defaults", e.message().lines().next().unwrap_or_default()),
     }
     match table.get("navigation").cloned().map(toml::Value::try_into::<NavigationSettings>) {
         None => {}

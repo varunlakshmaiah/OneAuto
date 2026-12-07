@@ -882,3 +882,24 @@ fn navigation_speed_alert() {
     hub.apply(SettingChange::SpeedAlert(true));
     assert!(hub.get().navigation.speed_alert && load(&p).navigation.speed_alert, "saved");
 }
+
+/// `[perf] renderer`: software by default and in every older file; "gpu" is accepted (and runs software in a build without
+/// the GPU path); an unknown word or a wrong type keeps the default.
+#[test]
+fn perf_renderer() {
+    let d = dir("perf");
+    let p = d.join("settings.toml");
+    assert_eq!(Settings::default().perf.renderer, "software");
+    std::fs::write(&p, "core = \"main\"\n").unwrap();
+    assert_eq!(load(&p).perf.renderer, "software");
+    std::fs::write(&p, "[perf]\nrenderer = \"gpu\"\n").unwrap();
+    let l = load(&p);
+    assert_eq!((l.perf.renderer.as_str(), l.perf.effective()), ("gpu", "software"));
+    assert!(oneauto::settings::check_strict(&p).is_ok());
+    std::fs::write(&p, "[perf]\nrenderer = \"vulkan\"\n").unwrap();
+    assert_eq!(load(&p).perf.renderer, "software");
+    std::fs::write(&p, "[perf]\nrenderer = 3\n").unwrap();
+    assert_eq!(load(&p).perf.renderer, "software");
+    save(&p, &l).unwrap();
+    assert!(std::fs::read_to_string(&p).unwrap().contains("[perf]\nrenderer = \"gpu\""));
+}

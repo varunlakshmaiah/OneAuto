@@ -184,6 +184,9 @@ fn main() {
     let mut loaded = settings::load(Path::new(SETTINGS_PATH));
     settings::at_start(&mut loaded); // pre2: the External DSP profile's start-up level (a min, nothing loaded)
     log::info!("settings loaded in {} ms", t.elapsed().as_millis());
+    if loaded.perf.renderer != loaded.perf.effective() {
+        log::warn!("perf: renderer {:?} asked for, but this build has only the software renderer", loaded.perf.renderer);
+    }
     let isolate_decode = loaded.media.isolate_decode;
     let hub = SettingsHub::new(loaded, PathBuf::from(SETTINGS_PATH)); // the display, input, audio, mic and session threads share it
     // The display thread first, so the splash is drawn as early as it can be; the phone search
