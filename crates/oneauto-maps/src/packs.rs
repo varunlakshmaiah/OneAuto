@@ -586,6 +586,48 @@ mod tests {
         }
     }
 
+    /// Hostile manifest.json (any USB drive's): a valid one with bytes changed, cut short, or nested and padded to the
+    /// parser's limits is refused or read, never a panic; one that is read has a sane box and zooms.
+    #[test]
+    fn mutated_manifests_never_panic() {
+        let d = tmp("fuzz");
+        fs::write(d.join("tiles.pmtiles"), b"x").unwrap();
+        let good = manifest("fz", "[77.3,12.7,77.9,13.2]", "2026-12-01", "");
+        assert!(parse_manifest(&d, &good).is_ok());
+        let mut s: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut rnd = || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s
+        };
+        let b = good.as_bytes();
+        for n in 0..b.len() {
+            if let Ok(t) = std::str::from_utf8(&b[..n]) {
+                let _ = parse_manifest(&d, t);
+            }
+        }
+        let mut read = 0;
+        for _ in 0..20_000 {
+            let mut c = b.to_vec();
+            for _ in 0..1 + rnd() % 4 {
+                let i = (rnd() as usize) % c.len();
+                c[i] = b"{}[]\",:\\u-+.e0123456789tfn \x00\xff"[(rnd() as usize) % 29];
+            }
+            if let Ok(t) = std::str::from_utf8(&c)
+                && let Ok(p) = parse_manifest(&d, t)
+            {
+                read += 1;
+                let bb = p.bbox.unwrap();
+                assert!(bb.west < bb.east && bb.south < bb.north && p.min_zoom <= p.max_zoom);
+            }
+        }
+        assert!(read > 0);
+        for t in ["[".repeat(100_000), "{\"a\":".repeat(100_000), format!("\"{}", "\\u00e9".repeat(100_000)), format!("[{}]", "1,".repeat(200_000)), "-".repeat(1_000_000), format!("{{\"id\":\"{}\"}}", "x".repeat(1_000_000))] {
+            let _ = parse_manifest(&d, &t);
+        }
+    }
+
     #[test]
     fn route_chains_follow_overlapping_boxes() {
         let m = tmp("chain");

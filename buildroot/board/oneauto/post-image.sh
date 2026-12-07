@@ -25,6 +25,15 @@ if [ "${2:-}" = dev ]; then
   grep -v '^#' "$board/config-dev.txt" >>"$1/rpi-firmware/config.txt"
 fi
 echo "$(cat "$board/cmdline.txt")$console" >"$1/cmdline.txt"
+# OPT IN (docs/design/boot-6s.md section 4), never set in the default build: ONEAUTO_FAST_BOOT=1 boots the gzipped kernel (the firmware
+# gunzips it: 0.14 s faster measured, and the slot and the update bundle carry 7 MB, not 16) and expedites RCU until boot ends.
+if [ "${ONEAUTO_FAST_BOOT:-0}" = 1 ]; then
+  sed -i 's/^kernel=Image$/kernel=Image.gz/' "$1/rpi-firmware/config.txt"
+  grep -qx 'kernel=Image.gz' "$1/rpi-firmware/config.txt" || { echo "post-image.sh: no kernel=Image line to make Image.gz" >&2; exit 1; }
+  echo "$(cat "$1/cmdline.txt") rcupdate.rcu_expedited=1 rcupdate.rcu_normal_after_boot=1" >"$1/cmdline.txt"
+fi
+# The firmware reads at most 511 bytes of the command line: a build that outgrows it fails here, not on the card.
+[ "$(wc -c <"$1/cmdline.txt")" -le 511 ] || { echo "post-image.sh: cmdline.txt is $(wc -c <"$1/cmdline.txt") bytes; the firmware stops at 511" >&2; exit 1; }
 # m4c F2: the same kernel gzipped, beside the raw Image, which config.txt's kernel= keeps booting. kernel=Image.gz
 # makes the firmware gunzip it (a smaller SD read against the VPU's gunzip): the maintainer times both (docs/dev/buildroot.md).
 gzip -9 -n -c "$1/Image" >"$1/Image.gz"

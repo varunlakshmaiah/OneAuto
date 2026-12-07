@@ -309,6 +309,7 @@ fn view<E: Encoder, D: Drive>(rec: &Recorder<E, D>, settings: Settings, unix: u6
 }
 
 /// The display thread's handle on the dashcam. Every method returns at once.
+#[derive(Default)]
 pub struct DashRun {
     w: Option<Arc<Shared>>,
     last: Option<Instant>,
@@ -317,12 +318,6 @@ pub struct DashRun {
     /// The Sound setting's microphone and the reverse camera's turn, for the encoder once there is one.
     mic: String,
     flip: (bool, bool),
-}
-
-impl Default for DashRun {
-    fn default() -> Self {
-        DashRun { w: None, last: None, start: None, batch: Vec::new(), mic: String::new(), flip: (false, false) }
-    }
 }
 
 impl DashRun {

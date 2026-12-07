@@ -33,7 +33,7 @@ fn sample() -> SecondData {
 }
 
 fn save(path: &std::path::Path, w: u32, h: u32, bgra: &[u8]) {
-    let rgba: Vec<u8> = bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
+    let rgba: Vec<u8> = bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], 255]).collect();
     let mut png = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(path).unwrap()), w, h);
     png.set_color(png::ColorType::Rgba);
     png.set_depth(png::BitDepth::Eight);
@@ -55,10 +55,10 @@ fn every_view_in_every_core_draws_and_differs() {
                 ui.show(mode, &sample());
                 let mut buf = vec![0u8; (w * h * 4) as usize];
                 ui.render_into(&mut buf);
-                let lit = buf.chunks_exact(4).filter(|p| p[..3] != buf[..3]).count();
+                let lit = buf.as_chunks::<4>().0.iter().filter(|p| p[..3] != buf[..3]).count();
                 assert!(lit > (w * h / 50) as usize, "{core} {name} {w}x{h}: only {lit} pixels differ from the corner's");
                 // Opaque: the second screen has no video plane under it.
-                assert!(buf.chunks_exact(4).all(|p| p[3] == 255), "{core} {name}: not opaque");
+                assert!(buf.as_chunks::<4>().0.iter().all(|p| p[3] == 255), "{core} {name}: not opaque");
                 if let Some(d) = &dir {
                     save(&d.join(format!("second-{core}-{name}-{w}x{h}.png")), w, h, &buf);
                 }

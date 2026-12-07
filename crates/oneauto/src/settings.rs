@@ -31,6 +31,10 @@ pub const AFTER_UNPLUG: [&str; 2] = ["wait", "reconnect"];
 /// The `hotspot_password` values (security audit M1): a new hotspot password when a phone is forgotten, or at every
 /// start as well (root's oneauto-wireless makes it; Forget asks oneauto-power, the start asks through ui-up).
 pub const HOTSPOT_PASSWORD: [&str; 2] = ["forget", "start"];
+/// `[speech] language`: the voices the image carries data for (oneauto_speech::proto::LANGS without its "en-US" twin).
+pub const SPEECH_LANGUAGE: [&str; 5] = ["en", "hi", "kn", "ta", "te"];
+/// `[map] label_language` (oneauto_maps::proto::LabelLang's words).
+pub const LABEL_LANGUAGE: [&str; 3] = ["auto", "local", "english"];
 /// g-batch: the `mesh_share` values: the Messages radio's "Share my position" (oneauto_mesh::app::Share).
 pub const MESH_SHARE: [&str; 3] = ["off", "request", "periodic"];
 /// f-radio: the APRS frequencies and the radiosonde frequencies a setting may hold, in Hz (the 2 m band; the 70 cm
@@ -133,6 +137,9 @@ pub struct Settings {
     pub wifi_internet: bool,
     /// Echo cancellation and noise suppression on the mic during a Bluetooth call (oneauto-dsp `CallCleaner`); on by default.
     pub call_cleanup: bool,
+    /// The microphone's auto-EQ for calls: seven whole dB for 125 Hz to 8 kHz octaves ("0,0,-3,2,0,4,0"), set by the
+    /// calibration step; empty is flat (oneauto-dsp `mic_eq`).
+    pub call_mic_eq: String,
     /// N-2 (docs/design/ota-design.md D8): look for an update once a boot when the internet is reachable, and only say so on
     /// Home; off by default (the maintainer checks on the Software update page). Installing always needs a tap.
     pub update_check_online: bool,
@@ -177,6 +184,34 @@ pub struct Settings {
     pub navigation: NavigationSettings,
     /// The `[parts]` table: the Bluetooth OBD adapter, BLE tyre sensors, fan, second knob, ring and Climate profile.
     pub parts: crate::parts::PartsSettings,
+    /// The `[map]` table: how the map draws (the labels' language).
+    pub map: MapSettings,
+    /// The `[perf]` table: the UI renderer (docs/design/boot-6s.md section 7).
+    pub perf: PerfSettings,
+}
+
+/// The renderers `[perf] renderer` may name. "gpu" needs a build with the GPU path (buildroot/configs/oneauto_gpu.fragment's
+/// image); this build has none, so it is accepted and then runs "software" with a log line (`PerfSettings::effective`).
+pub const RENDERERS: [&str; 2] = ["software", "gpu"];
+
+/// The `[perf]` table. `renderer`: "software" (the default, Slint's software renderer into the KMS buffers) or "gpu".
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PerfSettings {
+    pub renderer: String,
+}
+
+impl Default for PerfSettings {
+    fn default() -> Self {
+        PerfSettings { renderer: "software".into() }
+    }
+}
+
+impl PerfSettings {
+    /// The renderer this build runs for the setting: always "software" until the GPU path exists (it is not compiled in).
+    pub fn effective(&self) -> &'static str {
+        "software"
+    }
 }
 
 /// The `[navigation]` table. `speed_alert`: say the posted limit (once) when the car goes over it (default off; the
@@ -188,17 +223,33 @@ pub struct NavigationSettings {
 }
 
 /// The `[speech]` table. `voice`: the spoken directions on or off (nothing starts before the first prompt either way);
-/// `volume`: their level, 0 to 100 %, on top of the system volume (the mixer ducks the music under them).
+/// `volume`: their level, 0 to 100 %, on top of the system volume (the mixer ducks the music under them); `language`: the
+/// prompts' language, one of `SPEECH_LANGUAGE` (English by default; the others speak in their own script).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SpeechSettings {
     pub voice: bool,
     pub volume: u32,
+    pub language: String,
 }
 
 impl Default for SpeechSettings {
     fn default() -> Self {
-        SpeechSettings { voice: true, volume: 80 }
+        SpeechSettings { voice: true, volume: 80, language: "en".into() }
+    }
+}
+
+/// The `[map]` table. `label_language`: which name the map's labels show where a place has several, one of
+/// `LABEL_LANGUAGE`: "auto" (the local script where it can be drawn, else English), "local" or "english".
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MapSettings {
+    pub label_language: String,
+}
+
+impl Default for MapSettings {
+    fn default() -> Self {
+        MapSettings { label_language: "auto".into() }
     }
 }
 
@@ -206,23 +257,21 @@ impl SpeechSettings {
     /// Held in range; whether anything changed.
     pub fn sanitize(&mut self) -> bool {
         let v = self.volume.clamp(SPEECH_VOLUME.0, SPEECH_VOLUME.1);
-        std::mem::replace(&mut self.volume, v) != v
+        let bad_language = !SPEECH_LANGUAGE.contains(&self.language.as_str());
+        if bad_language {
+            self.language = "en".into();
+        }
+        std::mem::replace(&mut self.volume, v) != v || bad_language
     }
 }
 
 /// The `[media]` table. `isolate_decode` (default false until the Pi has run it): local audio files are decoded by the restricted
 /// `oneauto-mediad` process, not by GStreamer inside OneAuto (docs/security/decoder-isolation.md). Where the image has
 /// no helper (a desktop build) files decode in process either way; false forces that.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MediaSettings {
     pub isolate_decode: bool,
-}
-
-impl Default for MediaSettings {
-    fn default() -> Self {
-        MediaSettings { isolate_decode: false }
-    }
 }
 
 /// drive: the Drive displays' settings (Settings › Vehicle › Drive displays, and the Drive page's Sensors view).
@@ -366,6 +415,10 @@ pub enum DriveChange {
     CoolantStep(i32),
     BatteryStep(i32),
     TyreStep(i32),
+    /// A slider let go: the value itself, not a step from what the screen showed (the view lags the hub).
+    CoolantTo(u32),
+    BatteryTo(u32),
+    TyreTo(u32),
     Tpms(bool),
     /// A corner (0 to 3) to a heard sensor's id, or "" for none; an id already at another corner leaves it.
     Tyre(usize, String),
@@ -483,6 +536,9 @@ impl DriveSettings {
             DriveChange::CoolantStep(by) => self.coolant_c = step(self.coolant_c, by, COOLANT_C),
             DriveChange::BatteryStep(by) => self.battery_low_dv = step(self.battery_low_dv, by, BATTERY_LOW_DV),
             DriveChange::TyreStep(by) => self.tyre_low_kpa = step(self.tyre_low_kpa, by, TYRE_LOW_KPA),
+            DriveChange::CoolantTo(v) => self.coolant_c = step(v, 0, COOLANT_C),
+            DriveChange::BatteryTo(v) => self.battery_low_dv = step(v, 0, BATTERY_LOW_DV),
+            DriveChange::TyreTo(v) => self.tyre_low_kpa = step(v, 0, TYRE_LOW_KPA),
             DriveChange::Tpms(on) => self.tpms = on,
             DriveChange::Tyre(corner, id) if corner < 4 && tyre_id_ok(&id) => {
                 self.tyres.resize(4, String::new());
@@ -593,6 +649,7 @@ impl Default for Settings {
             aa_layout: LayoutMode::default(),
             wifi_internet: false,
             call_cleanup: true,
+            call_mic_eq: String::new(),
             update_check_online: false,
             update_url: String::new(),
             external_dsp: Vec::new(),
@@ -614,6 +671,8 @@ impl Default for Settings {
             speech: Default::default(),
             navigation: Default::default(),
             parts: Default::default(),
+            map: Default::default(),
+            perf: Default::default(),
             performance: "off".into(),
         }
     }
@@ -736,6 +795,7 @@ pub fn load(path: &Path) -> Settings {
     flag("wifi_internet", &mut s.wifi_internet);
     flag("drm", &mut s.drm);
     flag("call_cleanup", &mut s.call_cleanup);
+    text("call_mic_eq", &|v| oneauto_dsp::mic_eq_parse(v).is_some(), &mut s.call_mic_eq);
     flag("update_check_online", &mut s.update_check_online);
     text("update_url", &|v| v.is_empty() || ((v.starts_with("https://") || v.starts_with("file:///")) && v.bytes().all(|b| b.is_ascii_graphic())), &mut s.update_url);
     match table.get("aa_layout").map(|v| v.as_str().and_then(LayoutMode::parse)) {
@@ -814,11 +874,28 @@ pub fn load(path: &Path) -> Settings {
         None => {}
         Some(Ok(mut c)) => {
             if c.sanitize() {
-                log::warn!("settings: speech volume is out of range {SPEECH_VOLUME:?}; held in range");
+                log::warn!("settings: speech volume is out of range {SPEECH_VOLUME:?}, or its language is not one of {SPEECH_LANGUAGE:?}; held in range");
             }
             s.speech = c;
         }
         Some(Err(e)) => log::warn!("settings: speech: {}; using its defaults", e.message().lines().next().unwrap_or_default()),
+    }
+    match table.get("map").cloned().map(toml::Value::try_into::<MapSettings>) {
+        None => {}
+        Some(Ok(mut m)) => {
+            if !LABEL_LANGUAGE.contains(&m.label_language.as_str()) {
+                log::warn!("settings: map label_language {:?} is not one of {LABEL_LANGUAGE:?}; auto", m.label_language);
+                m.label_language = "auto".into();
+            }
+            s.map = m;
+        }
+        Some(Err(e)) => log::warn!("settings: map: {}; using its defaults", e.message().lines().next().unwrap_or_default()),
+    }
+    match table.get("perf").cloned().map(toml::Value::try_into::<PerfSettings>) {
+        None => {}
+        Some(Ok(p)) if RENDERERS.contains(&p.renderer.as_str()) => s.perf = p,
+        Some(Ok(p)) => log::warn!("settings: perf renderer {:?} is not one of {RENDERERS:?}; using software", p.renderer),
+        Some(Err(e)) => log::warn!("settings: perf: {}; using its defaults", e.message().lines().next().unwrap_or_default()),
     }
     match table.get("navigation").cloned().map(toml::Value::try_into::<NavigationSettings>) {
         None => {}
@@ -865,7 +942,14 @@ pub fn check_strict(path: &Path) -> Result<(), String> {
     let table: toml::Table = text.parse().map_err(|e: toml::de::Error| format!("{}: {}", path.display(), e.message()))?;
     let canon = toml::Table::try_from(load(path)).map_err(|e| e.to_string())?;
     // Unknown keys are ignored by `load`, so they pass here too.
-    match table.iter().find(|(k, v)| canon.get(*k).is_some_and(|c| c != *v)) {
+    // A table written with fewer keys than the settings have (a field added since) passes; a key the canonical table lacks (a typo) does not.
+    fn differs(canon: &toml::Value, file: &toml::Value) -> bool {
+        match (canon, file) {
+            (toml::Value::Table(c), toml::Value::Table(f)) => f.iter().any(|(k, v)| c.get(k).is_none_or(|c| differs(c, v))),
+            _ => canon != file,
+        }
+    }
+    match table.iter().find(|(k, v)| canon.get(*k).is_some_and(|c| differs(c, v))) {
         Some((k, v)) => Err(format!("{k} = {v} was not accepted as written (out of range, wrong type or invalid)")),
         None => Ok(()),
     }
@@ -927,12 +1011,17 @@ pub enum SettingChange {
     /// N-1: Wi-Fi internet on or off.
     WifiInternet(bool),
     CallCleanup(bool),
+    /// The call microphone's corrections (`oneauto_dsp::mic_eq`'s text; empty: none).
+    CallMicEq(String),
     /// Spoken directions on or off, and their level in steps of percent.
     SpeechVoice(bool),
     SpeedAlert(bool),
     /// The optional vehicle parts (crate::parts).
     Parts(crate::parts::PartsChange),
     SpeechVolumeStep(i32),
+    /// One of `SPEECH_LANGUAGE`, and one of `LABEL_LANGUAGE`.
+    SpeechLanguage(String),
+    MapLabelLanguage(String),
     /// N-2: the Software update page's "Check when online".
     UpdateCheckOnline(bool),
     /// From the DSP screen (seam(ui-shell)): a slider's moves are many, so send them with `apply_deferred`.
@@ -1108,7 +1197,18 @@ impl SettingsHub {
             SettingChange::Wireless(on) => self.set(|s| s.wireless = on),
             SettingChange::WifiInternet(on) => self.set(|s| s.wifi_internet = on),
             SettingChange::CallCleanup(on) => self.set(|s| s.call_cleanup = on),
+            SettingChange::CallMicEq(t) if oneauto_dsp::mic_eq_parse(&t).is_some() => self.set(|s| s.call_mic_eq = t),
+            SettingChange::CallMicEq(t) => {
+                log::warn!("settings: call_mic_eq {t:?} is not seven whole dB within 9; ignored");
+                false
+            }
             SettingChange::SpeechVoice(on) => self.set(|s| s.speech.voice = on),
+            SettingChange::SpeechLanguage(l) if SPEECH_LANGUAGE.contains(&l.as_str()) => self.set(|s| s.speech.language = l),
+            SettingChange::MapLabelLanguage(l) if LABEL_LANGUAGE.contains(&l.as_str()) => self.set(|s| s.map.label_language = l),
+            SettingChange::SpeechLanguage(l) | SettingChange::MapLabelLanguage(l) => {
+                log::warn!("settings: language {l:?} is not one of {SPEECH_LANGUAGE:?} or {LABEL_LANGUAGE:?}; ignored");
+                false
+            }
             SettingChange::SpeedAlert(on) => self.set(|s| s.navigation.speed_alert = on),
             SettingChange::Parts(c) => self.set(|s| {
                 s.parts.apply(c);

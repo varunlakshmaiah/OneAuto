@@ -44,7 +44,7 @@ fn shot(ui: &mut Ui, w: u32, h: u32, dir: &std::path::Path, name: &str) {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     // Premultiplied BGRA over the scheme's ground, as the display shows it, to RGB PNG.
-    let rgb: Vec<u8> = buf.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect(); // premultiplied over black
+    let rgb: Vec<u8> = buf.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0]]).collect(); // premultiplied over black
     std::fs::create_dir_all(dir).unwrap();
     let f = std::fs::File::create(dir.join(format!("{name}.png"))).unwrap();
     let mut enc = png::Encoder::new(std::io::BufWriter::new(f), w, h);

@@ -169,10 +169,11 @@ available.
 
 ## Names on the map
 
-The map draws place names, road names and (zoomed in) points of interest, in Latin letters only. A name written only in
-Kannada, Hindi, Tamil or another script is left off the map rather than drawn as blanks; where the map has an English
-`name:en` that is shown instead. So in a region where OpenStreetMap carries only local-script names, the map shows its
-roads and areas but few names. Searching by name works on both scripts either way.
+The map draws place names, road names and (zoomed in) points of interest. Latin, Devanagari (Hindi), Kannada, Tamil, Telugu
+and Bengali names are drawn, shaped properly; a script with no font on the device (Gujarati, Malayalam, ...) is left off
+rather than drawn as boxes, and the English `name:en` is shown instead where the map has one. Which name wins where a
+place has several is **Settings > Connections > Offline maps > Map label language**: see
+[languages.md](languages.md).
 
 ## Credit and licence
 

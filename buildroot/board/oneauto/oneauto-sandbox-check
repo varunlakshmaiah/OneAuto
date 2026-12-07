@@ -1,0 +1,94 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Dev image only (post-build.sh installs it as /usr/sbin/oneauto-sandbox-check; tools/qemu-smoke.sh runs it as root):
+# for each restricted helper, starts it the way OneAuto does (the request byte into oneauto-power's FIFO), then reads
+# from /proc and from its seccomp filters (oneauto-sandbox-probe, also dev only) that it is as restricted as its code
+# says: its uid and gid, no capabilities, NoNewPrivs, seccomp mode 2, an address-space limit where it sets one, no
+# network socket, no exec or file creation where its filter forbids them; that OneAuto's uid can connect to its socket,
+# and that it is still alive a moment later (a normal start-up and request). A helper that needs a device (sensors, radio,
+# mesh) and has none exits at start-up: that row is SKIP, not FAIL. One PASS/FAIL/SKIP line per check, then totals;
+# exit 1 if any FAIL. New helpers: add a row to $rows. PROC, RUN, PROBE and the sleep are overridable for
+# tools/test-sandbox-check.sh, which runs this on a fake /proc.
+#
+# row: NAME BYTE UID GID RUNDIR HW  INET UNIX EXEC MKDIR AS    (verdicts allow|deny|-; HW 1 = may be absent; AS y = RLIMIT_AS set)
+proc=${PROC:-/proc} run=${RUN:-/run} probe=${PROBE:-/usr/sbin/oneauto-sandbox-probe} sleep=${SLEEP:-sleep} tries=${TRIES:-40}
+fifo=$run/oneauto-power/request
+rows='
+oneauto-btaudio  u 1013 1013 oneauto-btaudio 0  deny allow deny deny y
+oneauto-mediad   e 1015 1015 oneauto-mediad  0  deny allow deny deny y
+oneauto-speechd  v 1016 1016 oneauto-speech  0  deny allow deny deny y
+oneauto-navd     q 1017 1001 oneauto-navd    0  deny deny  deny deny y
+oneauto-maps     y 1012 1012 oneauto-maps    0  deny deny  deny deny y
+oneauto-obd      o 1002 1002 oneauto-obd     0  deny allow -    -    -
+oneauto-sensors  s 1004 1004 oneauto-sensors 1  deny allow -    -    -
+oneauto-radio    f 1011 1011 oneauto-radio   1  deny allow -    -    -
+oneauto-mesh     n 1010 1010 oneauto-mesh    1  deny allow -    -    -
+'
+out=
+ok=0 bad=0 skip=0
+res() { # VERDICT HELPER CHECK DETAIL
+  case $1 in PASS) ok=$((ok + 1)) ;; FAIL) bad=$((bad + 1)) ;; *) skip=$((skip + 1)) ;; esac
+  out="$out$(printf '%-5s %-16s %-14s %s' "$1" "$2" "$3" "$4")
+"
+}
+# field PID NAME FILE: the rest of FILE's line "NAME:" (spaces and tabs squeezed), empty if none.
+field() { sed -n "s/^$2:[[:space:]]*//p" "$proc/$1/$3" 2>/dev/null | head -n 1 | tr -s ' \t' '  '; }
+# same PID NAME WANT: every word of status line NAME is WANT (Uid and Gid list real, effective, saved, filesystem).
+same() { v=$(field "$1" "$2" status); [ -n "$v" ] || return 1; for w in $v; do [ "$w" = "$3" ] || return 1; done; }
+# running NAME: a pid of the helper's, none if it is not up (the kernel's comm is cut at 15 characters).
+running() { c=$(printf %.15s "$1"); for p in "$proc"/[0-9]*; do [ "$(cat "$p/comm" 2>/dev/null)" = "$c" ] && { echo "${p##*/}"; return 0; }; done; return 1; }
+
+while read -r name byte uid gid dir hw inet unix exe mkd as; do
+  [ -n "$name" ] || continue
+  pid=$(running "$name") || pid=
+  # shellcheck disable=SC2016  # the inner shell expands them
+  [ -n "$pid" ] || { [ -e "$fifo" ] && timeout 2 sh -c 'printf %s "$0" >"$1"' "$byte" "$fifo"; }
+  i=0
+  while [ -z "$pid" ] && [ $i -lt "$tries" ]; do $sleep 0.5; i=$((i + 1)); pid=$(running "$name") || pid=; done
+  if [ -z "$pid" ]; then
+    if [ "$hw" = 1 ]; then res SKIP "$name" start "not up: needs its device"; else res FAIL "$name" start "not started by request '$byte' within $((tries / 2)) s"; fi
+    continue
+  fi
+  # The filters go on after the limits, a moment after the process is up: wait for seccomp mode 2.
+  i=0
+  while [ "$(field "$pid" Seccomp status)" != 2 ] && [ $i -lt "$tries" ]; do $sleep 0.5; i=$((i + 1)); done
+  res PASS "$name" start "pid $pid"
+  if same "$pid" Uid "$uid"; then res PASS "$name" uid "$uid"; else res FAIL "$name" uid "want $uid, have: $(field "$pid" Uid status)"; fi
+  if same "$pid" Gid "$gid"; then res PASS "$name" gid "$gid"; else res FAIL "$name" gid "want $gid, have: $(field "$pid" Gid status)"; fi
+  if same "$pid" CapEff 0000000000000000; then res PASS "$name" no-caps "CapEff 0"; else res FAIL "$name" no-caps "CapEff: $(field "$pid" CapEff status)"; fi
+  v=$(field "$pid" NoNewPrivs status)
+  if [ "$v" = 1 ]; then res PASS "$name" no-new-privs 1; else res FAIL "$name" no-new-privs "NoNewPrivs: ${v:-none}"; fi
+  v=$(field "$pid" Seccomp status)
+  if [ "$v" = 2 ]; then res PASS "$name" seccomp "mode 2"; else res FAIL "$name" seccomp "Seccomp: ${v:-none}"; fi
+  if [ "$as" = y ]; then
+    v=$(sed -n 's/^Max address space  *\([^ ]*\).*/\1/p' "$proc/$pid/limits" 2>/dev/null | head -n 1)
+    case $v in
+      '' | *[!0-9]* | 0) res FAIL "$name" mem-limit "Max address space: ${v:-none}" ;;
+      *) res PASS "$name" mem-limit "RLIMIT_AS $((v >> 20)) MiB" ;;
+    esac
+  fi
+  # The filters themselves: what a socket or exec call from this process would get.
+  if [ -x "$probe" ]; then
+    v=$(timeout 10 "$probe" filters "$pid" 2>&1) || v=
+    for pair in "inet $inet" "inet6 $inet" "unix $unix" "exec $exe" "execat $exe" "mkdir $mkd"; do
+      # shellcheck disable=SC2086  # "name verdict", split on purpose
+      set -- $pair
+      [ "$2" != - ] || continue
+      got=$(printf '%s\n' "$v" | sed -n "s/^$1=//p")
+      if [ "$got" = "$2" ]; then res PASS "$name" "filter-$1" "$got"; else res FAIL "$name" "filter-$1" "want $2, probe says: ${got:-nothing ($(printf '%s' "$v" | head -n 1))}"; fi
+    done
+  else
+    res FAIL "$name" filters "no $probe"
+  fi
+  # A normal request: OneAuto's uid connects to the helper's socket, and the helper is still there afterwards.
+  if [ -x "$probe" ] && chpst -u oneauto:oneauto "$probe" connect "$run/$dir/sock" 2>/dev/null; then res PASS "$name" connect "oneauto -> $dir/sock"; else res FAIL "$name" connect "oneauto cannot connect to $run/$dir/sock"; fi
+  $sleep 1
+  if [ -d "$proc/$pid" ] && [ "$(cat "$proc/$pid/comm" 2>/dev/null)" = "$(printf %.15s "$name")" ]; then res PASS "$name" alive "after the request"; else res FAIL "$name" alive "gone after the request"; fi
+done <<EOF
+$rows
+EOF
+
+echo "SANDBOX-CHECK  RESULT HELPER          CHECK          DETAIL"
+printf '%s' "$out"
+echo "SANDBOX-CHECK  $ok PASS, $bad FAIL, $skip SKIP"
+[ "$bad" = 0 ]

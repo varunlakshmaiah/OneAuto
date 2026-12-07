@@ -31,7 +31,8 @@
 # Task 13: dev times gst::init on both boots (R158) and decodes the CI's audio fixtures from p4 with the image's
 # GStreamer (media_check_on_image; tools/make-media-fixtures.sh into the volume's /build/media-fixtures first). Both:
 # the media thread starts only after SPLASH_WAIT, QEMU having no display (media_thread_after_first_frame), and
-# ONEAUTO_M5_STARTED (the base image's car start on the same host) gates the car's first start (G1).
+# ONEAUTO_M5_STARTED (the base image's car start on the same host) gates the car's first start (G1), and
+# ONEAUTO_BOOT_BUDGET (default 8 s on an arm64 host, 15 s elsewhere: QEMU's TCG on an x86 VPS is slower) caps it outright (boot_budget).
 # Consoles and cards are kept in /build/smoke/<profile> in the oneauto-br volume, or $ONEAUTO_BR_VOLUME's as in br.sh.
 # Tested by tools/test-qemu-smoke.sh.
 # Usage: tools/qemu-smoke.sh [car|dev]   (after tools/br.sh build [dev])
@@ -42,7 +43,7 @@ if [ "${BR_INNER:-}" != 1 ]; then
   docker build -q -t "$image" -f "$root/tools/docker/Dockerfile.buildroot" "$root/tools/docker" >/dev/null
   # shellcheck disable=SC2086  # ONEAUTO_DOCKER_ARGS and ONEAUTO_NICE are word lists (tools/ci.sh)
   exec docker run --rm --name "oneauto-qemu-smoke-$$" ${ONEAUTO_DOCKER_ARGS:-} -v "${ONEAUTO_BR_VOLUME:-oneauto-br}:/build" -v "$root/tools/qemu-smoke.sh:/usr/local/bin/qemu-smoke.sh:ro" \
-    -e BR_INNER=1 -e ONEAUTO_M5_STARTED -e ONEAUTO_SMOKE_SLACK -e ONEAUTO_OLD_IMAGE "$image" ${ONEAUTO_NICE:-} qemu-smoke.sh "$@"
+    -e BR_INNER=1 -e ONEAUTO_M5_STARTED -e ONEAUTO_SMOKE_SLACK -e ONEAUTO_BOOT_BUDGET -e ONEAUTO_OLD_IMAGE "$image" ${ONEAUTO_NICE:-} qemu-smoke.sh "$@"
 fi
 
 # What OneAuto prints (main.rs, display/kms.rs and run.rs, settings.rs; tools/test-qemu-smoke.sh checks them).
@@ -677,6 +678,18 @@ if [ "$profile" = dev ]; then
   ! grep -q oneauto_net <<<"$o" || fail "a firewall table with no client interface: $o"
   grep -qaE -- "$nethelper" "$con" || fail "no 'network helper started' line ($con)"
   echo "ok $t: refused with Wi-Fi internet off at start-up (M2); then uid and gid 1003, no group, CapEff net_admin, net_raw, net_bind_service and sys_time (three ambient), no new privileges, seccomp on, /run/oneauto-net net:oneauto 0750, no radio in QEMU"
+  t=helper_sandboxes # the dev image's oneauto-sandbox-check (buildroot/board/oneauto/oneauto-sandbox-check, with
+  # oneauto-sandbox-probe): each restricted helper started by its request byte, then its uid and gid, capabilities,
+  # NoNewPrivs, seccomp mode 2, address-space limit, the verdicts of its seccomp filters on a network socket and an exec
+  # (read with ptrace from the process itself), OneAuto's uid connecting to its socket, and its still being alive. Helpers
+  # that need a device (sensors, radio, mesh) are SKIP in QEMU. The table goes to the log; any FAIL fails the smoke.
+  # shellcheck disable=SC2016  # expanded by the guest's shell
+  o=$(as_root 'oneauto-sandbox-check; echo "sandbox-rc: $?"' 300)
+  printf '%s\n' "$o" >"$w/dev-2.sandbox"
+  echo "$t:"; grep -E '^(SANDBOX-CHECK|PASS|FAIL|SKIP) ' <<<"$o" | sed 's/^/  /'
+  grep -qx 'sandbox-rc: 0' <<<"$o" || fail "a helper is not as restricted as its code says: $(grep -E '^FAIL ' <<<"$o" | head -n 5 | tr '\n' ';') ($w/dev-2.sandbox)"
+  [ "$(grep -c '^PASS ' <<<"$o")" -ge 60 ] || fail "too few sandbox checks ran: $(grep -c '^PASS ' <<<"$o") ($w/dev-2.sandbox)"
+  echo "ok $t: $(grep -E '^SANDBOX-CHECK  [0-9]' <<<"$o" | sed 's/^SANDBOX-CHECK  //')"
   t=reflash_keeps_media # R146: a file put on p4 (from the Mac in life; a root remount here), then the card reflashed
   o=$(as_root 'mount -o remount,rw /run/media/internal && echo m6-keep >/run/media/internal/keep.txt && sync && mount -o remount,ro /run/media/internal && cat /run/media/internal/keep.txt')
   grep -qx m6-keep <<<"$o" || fail "could not put a file on p4: $o"
@@ -965,6 +978,15 @@ else
   else
     echo "SKIP $t: oneauto started at ${x1}s; set ONEAUTO_M5_STARTED to M5's median on this host to compare"
   fi
+  t=boot_budget # G1's guard: "oneauto started N s after boot" (QEMU has no display, so the first frame is the hardware
+  # check's: docs/dev/boot-times.md, tools/soak.sh) must stay inside a budget. M5's image started at 4.52 s under TCG on the quiet Mac
+  # and the Pi's is 2.80 s; the default 8 s fails a real regression (a new always-on process or boot-path work) and
+  # not host noise. ONEAUTO_BOOT_BUDGET tightens or widens it for this host.
+  # The 8 s was measured on an arm64 Mac; an x86 host emulates the whole CPU and needs the wider 15 s (still a regression
+  # guard: M5's image starts in about 4.5 s there).
+  budget=${ONEAUTO_BOOT_BUDGET:-$([ "$(uname -m)" = aarch64 ] && echo 8 || echo 15)}
+  within 0 "$x1" "$budget" || fail "oneauto started at ${x1}s after boot, over the ${budget} s budget"
+  echo "ok $t: ${x1}s of the ${budget} s budget"
   carup car-2 2
   t=second_boot_reuses_registry
   within "$x1" "$x" "$slack" || fail "the second boot started OneAuto at ${x}s, the first at ${x1}s"

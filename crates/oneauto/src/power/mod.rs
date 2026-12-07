@@ -1370,7 +1370,8 @@ mod tests {
     /// Performance: with the setting on the threads are placed at the next pass, then looked at every two seconds; off, reset.
     #[test]
     fn the_performance_setting_places_the_threads_and_off_resets_them() {
-        struct Rec(Arc<Mutex<Vec<(i32, Vec<usize>)>>>);
+        type Calls = Vec<(i32, Vec<usize>)>;
+        struct Rec(Arc<Mutex<Calls>>);
         impl crate::performance::Threads for Rec {
             fn cores(&self) -> usize {
                 4

@@ -201,6 +201,8 @@ pub struct Map {
     pub heading_up: bool,
     /// The app's night state: vector maps are drawn in the night style.
     pub night: bool,
+    /// `[map] label_language`: which names the vector maps' labels show.
+    pub labels: oneauto_maps::proto::LabelLang,
     /// The knob holds the map (Move pushed): the arrows pan it and a turn zooms, until a push or Back.
     pub moving: bool,
     fix: Option<Fix>,
@@ -665,6 +667,10 @@ impl Map {
         let style = if self.night { oneauto_maps::proto::Style::Night } else { oneauto_maps::proto::Style::Day };
         if let Some(t) = self.tiles.as_mut().filter(|t| t.style() != style) {
             t.set_style(style);
+            self.dirty = true;
+        }
+        if let Some(t) = self.tiles.as_mut().filter(|t| t.labels() != self.labels) {
+            t.set_labels(self.labels);
             self.dirty = true;
         }
         let fresh = self.tiles.as_mut().is_some_and(Tiles::poll);

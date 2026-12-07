@@ -358,7 +358,8 @@ mod tests {
     fn a_planted_store_never_blocks_the_start() {
         use rustix::fs::{CWD, FileType, Mode, mknodat};
         let fifo = |p: &Path| mknodat(CWD, p, FileType::Fifo, Mode::from_raw_mode(0o600), 0).unwrap();
-        let plant: [(&str, &dyn Fn(&Path)); 4] = [
+        type Plant<'a> = (&'a str, &'a dyn Fn(&Path));
+        let plant: [Plant; 4] = [
             ("fifo", &|p| fifo(p)),
             ("fifo-tmp", &|p| fifo(&p.with_extension("toml.tmp"))),
             ("link", &|p| std::os::unix::fs::symlink("/dev/zero", p).unwrap()),

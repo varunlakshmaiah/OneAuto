@@ -839,7 +839,7 @@ mod tests {
     fn the_ring_loop_shows_the_state_and_stops_on_a_write_error() {
         let inputs = RingInputs::default();
         inputs.set(ring::Inputs { ignition: true, ..Default::default() });
-        assert_eq!(inputs.get().ignition, true);
+        assert!(inputs.get().ignition);
         let mut rec = Rec(Vec::new());
         let mut states = Vec::new();
         let r = ring_loop(&mut rec, &inputs, &|| (12, 50), &AtomicBool::new(false), |s| states.push(s));

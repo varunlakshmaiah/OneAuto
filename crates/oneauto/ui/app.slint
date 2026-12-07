@@ -44,6 +44,7 @@ import { EmergencyPage, EmergencyData } from "emergency.slint";
 import { HobbyPage, HobbyData } from "hobby.slint";
 import { UpdatePage } from "update.slint";
 import { SecondApp } from "second.slint";
+import { MicCalPage } from "miccal.slint";
 import { CameraPage, GuideMark } from "camera.slint";
 import { TouchCalPage, ModeTrialPanel } from "screen.slint";
 // f-maps: the Map page and its data.
@@ -109,6 +110,16 @@ export component App inherits Window {
     // The diagnostics page (R44): the values on the left, the log's tail on the right.
     in property <string> diag-info;
     in property <string> diag-log;
+    // Settings › Sound › Phone calls › Calibrate microphone (ui::miccal): the page's model.
+    in property <string> miccal-status;
+    in property <string> miccal-hint;
+    in property <string> miccal-current;
+    in property <string> miccal-action;
+    // 0 to 100 along the 8 seconds (-1: no bar); the level meter, 0 to 100.
+    in property <int> miccal-percent: -1;
+    in property <int> miccal-level;
+    in property <bool> miccal-failed;
+    in property <bool> miccal-reset-on;
     // N-2: the Software update page (ui::update_page), from the update worker's model.
     in property <string> update-installed;
     in property <string> update-result;
@@ -243,6 +254,17 @@ export component App inherits Window {
     in property <string> camera-note;
     in property <bool> video-controls;
     in property <string> video-cue;
+    // A styled cue (an ASS file's): colour, weight, slant, size (1 = the normal line), font, numpad alignment, anchor as
+    // fractions of the picture (-1: by alignment) and fade opacity.
+    in property <color> video-cue-color: white;
+    in property <bool> video-cue-bold;
+    in property <bool> video-cue-italic;
+    in property <int> video-cue-align: 2;
+    in property <float> video-cue-x: -1;
+    in property <float> video-cue-y: -1;
+    in property <float> video-cue-size: 1;
+    in property <string> video-cue-family;
+    in property <float> video-cue-opacity: 1;
     in property <bool> video-heavy;
     in property <bool> video-start-over;
     in property <string> video-audio;
@@ -398,7 +420,7 @@ export component App inherits Window {
             : root.screen == Screen.media ? "Media" : root.screen == Screen.browse ? "Browse" : root.screen == Screen.now-playing ? "Now Playing"
             : root.screen == Screen.queue ? "Queue" : root.screen == Screen.library ? "Library" : root.screen == Screen.phone ? "Phone" : root.screen == Screen.vehicle ? "Vehicle"
             : root.screen == Screen.apps ? "Apps" : root.screen == Screen.drive ? DriveData.title : root.connect-page ? "Android Auto"
-            : root.screen == Screen.equaliser ? "Equaliser" : root.screen == Screen.speakers ? "Speakers" : root.screen == Screen.about ? "About" : root.screen == Screen.maps ? "Maps" : root.screen == Screen.dashcam ? "Dashcam" : root.screen == Screen.nav-search ? "Navigate" : root.screen == Screen.nav-stops ? "Stops" : root.screen == Screen.climate ? "Climate"
+            : root.screen == Screen.equaliser ? "Equaliser" : root.screen == Screen.speakers ? "Speakers" : root.screen == Screen.about ? "About" : root.screen == Screen.maps ? "Maps" : root.screen == Screen.mic-cal ? "Microphone" : root.screen == Screen.dashcam ? "Dashcam" : root.screen == Screen.nav-search ? "Navigate" : root.screen == Screen.nav-stops ? "Stops" : root.screen == Screen.climate ? "Climate"
             : root.screen == Screen.network ? "Network" : root.screen == Screen.messages ? "Messages" : root.screen == Screen.radio ? "Radio" : root.screen == Screen.radio-tools ? "Radio tools" : root.screen == Screen.hobby ? "Hobby radio" : root.screen == Screen.emergency ? "Emergency" : "";
         phone: root.phone-connected ? Live.phone-name + (Live.phone-battery != "" ? " · " + Live.phone-battery : "") : "";
         audio: Live.audio-out;
@@ -665,6 +687,22 @@ export component App inherits Window {
         focused-row: root.focused-row;
         clicked(b) => { root.clicked(b); }
         row-clicked(i) => { root.row-clicked(i); }
+    }
+    if root.shell && root.screen == Screen.mic-cal: MicCalPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        status: root.miccal-status;
+        hint: root.miccal-hint;
+        current: root.miccal-current;
+        action: root.miccal-action;
+        percent: root.miccal-percent;
+        level: root.miccal-level;
+        failed: root.miccal-failed;
+        reset-on: root.miccal-reset-on;
+        focused: root.focused;
+        clicked(b) => { root.clicked(b); }
     }
     if root.shell && root.screen == Screen.nav-search: NavSearchPage {
         x: root.cx;
@@ -948,6 +986,15 @@ export component App inherits Window {
         height: root.height;
         controls: root.video-controls;
         cue: root.video-cue;
+        cue-color: root.video-cue-color;
+        cue-bold: root.video-cue-bold;
+        cue-italic: root.video-cue-italic;
+        cue-align: root.video-cue-align;
+        cue-x: root.video-cue-x;
+        cue-y: root.video-cue-y;
+        cue-size: root.video-cue-size;
+        cue-family: root.video-cue-family;
+        cue-opacity: root.video-cue-opacity;
         heavy: root.video-heavy;
         start-over: root.video-start-over;
         phone: root.phone-connected;

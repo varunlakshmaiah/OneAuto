@@ -5,6 +5,7 @@
 //! through the helper and plays through the audio output the app gives it.
 
 pub mod engine;
+pub mod indic;
 pub mod phrases;
 pub mod proto;
 pub mod queue;

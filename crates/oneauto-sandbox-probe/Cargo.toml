@@ -1,0 +1,22 @@
+[package]
+name = "oneauto-sandbox-probe"
+description = "Dev image only: reads a running helper's seccomp filters and says which probe calls they refuse (tools/qemu-smoke.sh, oneauto-sandbox-check)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# libc only, and oneauto-data (already in the lock) for the tests' reference filters. build-br-app.sh builds it for
+# the dev image alone: the car image never carries it.
+[dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+oneauto-data = { path = "../oneauto-data" }
+
+[lib]
+name = "oneauto_sandbox_probe"
+
+[[bin]]
+name = "oneauto-sandbox-probe"

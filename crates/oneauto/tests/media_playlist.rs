@@ -155,7 +155,7 @@ fn saved_queue_roundtrip_atomic() {
     let mounted = [s.clone(), card.clone()];
     assert_eq!(parse_saved(text.as_bytes(), &mounted), queue);
     // A source not mounted now: its entries are left out, the others kept.
-    assert_eq!(parse_saved(text.as_bytes(), &[card.clone()]), [queue[1].clone()]);
+    assert_eq!(parse_saved(text.as_bytes(), std::slice::from_ref(&card)), [queue[1].clone()]);
     // Saving again under the same name replaces the list.
     save_m3u8(&dir, "Road/trip: 2026", &queue[..1]).unwrap();
     assert_eq!(parse_saved(&fs::read(&path).unwrap(), &mounted), queue[..1]);
@@ -173,23 +173,23 @@ fn saved_queue_refuses_what_parse_m3u_refuses() {
     let s = source("saved-hostile");
     let text = "#EXTM3U\n#ONEAUTO-SOURCE:usb-1234\n/etc/passwd\n../../x.mp3\nMusic/evil.mp3\nMusic/out/x.mp3\n.hidden/x.mp3\nMusic/notes.txt\nMusic/Album/01 a.mp3\n\
                 #ONEAUTO-SOURCE:nowhere\nMusic/Album/02 b.flac\n#ONEAUTO-SOURCE:\nMusic/Album/02 b.flac\n";
-    assert_eq!(rels(&parse_saved(text.as_bytes(), &[s.clone()])), ["Music/Album/01 a.mp3"]);
+    assert_eq!(rels(&parse_saved(text.as_bytes(), std::slice::from_ref(&s))), ["Music/Album/01 a.mp3"]);
     // Entries before any source line belong to none.
-    assert_eq!(parse_saved(b"Music/Album/01 a.mp3\n", &[s.clone()]), []);
+    assert_eq!(parse_saved(b"Music/Album/01 a.mp3\n", std::slice::from_ref(&s)), []);
     // At most 10,000 entries are written, and read.
     let many = vec![QItem { source: s.id.clone(), rel: "Music/Album/01 a.mp3".into() }; 10_050];
     let dir = s.root.parent().unwrap().join("data");
     let path = save_m3u8(&dir, "many", &many).unwrap();
-    assert_eq!(parse_saved(&fs::read(&path).unwrap(), &[s.clone()]).len(), 10_000);
+    assert_eq!(parse_saved(&fs::read(&path).unwrap(), std::slice::from_ref(&s)).len(), 10_000);
     // Random bytes never panic.
     let mut seed = 0x9e37_79b9_7f4a_7c15u64;
     for _ in 0..2_000 {
         let len = (next(&mut seed) % 600) as usize;
         let mut b: Vec<u8> = (0..len).map(|_| next(&mut seed) as u8).collect();
-        if next(&mut seed) % 2 == 0 {
+        if next(&mut seed).is_multiple_of(2) {
             b.splice(0..0, b"#ONEAUTO-SOURCE:usb-1234\n".iter().copied());
         }
-        let _ = parse_saved(&b, &[s.clone()]);
+        let _ = parse_saved(&b, std::slice::from_ref(&s));
     }
 }
 

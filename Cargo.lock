@@ -3696,6 +3696,7 @@ name = "oneauto-mapread"
 version = "0.19.0"
 dependencies = [
  "flate2",
+ "harfrust",
  "image",
  "libc",
  "oneauto-data",
@@ -3791,6 +3792,14 @@ version = "0.19.0"
 dependencies = [
  "oneauto-navtypes",
  "osmpbf",
+]
+
+[[package]]
+name = "oneauto-sandbox-probe"
+version = "0.19.0"
+dependencies = [
+ "libc",
+ "oneauto-data",
 ]
 
 [[package]]

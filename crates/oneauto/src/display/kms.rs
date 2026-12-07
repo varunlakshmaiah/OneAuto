@@ -1147,7 +1147,11 @@ mod tests {
         assert_eq!(result, Ok(()));
         assert_eq!(tried, [edge, Some(None)], "the same commit again, the pointer hidden");
         tried.clear();
-        m.commit(|pos| Ok::<_, &str>(tried.push(pos))).unwrap();
+        m.commit(|pos| {
+            tried.push(pos);
+            Ok::<_, &str>(())
+        })
+        .unwrap();
         assert_eq!(tried, [None], "the next frame carries no stale move");
         // A failed retry is a display error; the move waits for the next commit.
         m.pending = Some(Some((5, 5)));

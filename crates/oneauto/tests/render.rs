@@ -131,7 +131,7 @@ fn sample_diag() -> Diag {
 
 /// Premultiplied B, G, R, A over black is the colour seen: R, G, B as they are, opaque.
 fn save(path: &Path, w: u32, h: u32, bgra: &[u8]) {
-    let rgba: Vec<u8> = bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
+    let rgba: Vec<u8> = bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], 255]).collect();
     let mut png = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(path).unwrap()), w, h);
     png.set_color(png::ColorType::Rgba);
     png.set_depth(png::BitDepth::Eight);
@@ -272,7 +272,7 @@ fn render_screens_to_png() {
                 ui.redraw();
                 let mut buf = vec![0u8; (w * h * 4) as usize];
                 assert!(ui.render_into(&mut buf), "volume-aa drew nothing");
-                for px in buf.chunks_exact_mut(4) {
+                for px in buf.as_chunks_mut::<4>().0 {
                     let a = 255 - u32::from(px[3]);
                     for (c, bg) in [(0, 0x4d), (1, 0x35), (2, 0x23)] {
                         px[c] = (u32::from(px[c]) + a * bg / 255) as u8;
@@ -364,7 +364,7 @@ fn render_screens_to_png() {
                 ui.redraw();
                 let mut buf = vec![0u8; (w * h * 4) as usize];
                 assert!(ui.render_into(&mut buf), "call-incoming-aa drew nothing");
-                for px in buf.chunks_exact_mut(4) {
+                for px in buf.as_chunks_mut::<4>().0 {
                     let a = 255 - u32::from(px[3]);
                     for (c, bg) in [(0, 0x4d), (1, 0x35), (2, 0x23)] {
                         px[c] = (u32::from(px[c]) + a * bg / 255) as u8;
@@ -633,6 +633,9 @@ fn render_screens_to_png() {
                 ("queue-end", Screen::Queue, &last, None),
                 ("browse-keys", Screen::Browse, &no_art, Some(&folder)),
                 ("video-subtitle", Screen::Video, &film, None),
+                ("video-subtitle-ass-top", Screen::Video, &film, None),
+                ("video-subtitle-ass-pos", Screen::Video, &film, None),
+                ("video-subtitle-ass-right", Screen::Video, &film, None),
                 ("video-controls", Screen::Video, &film, None),
                 ("video-drag", Screen::Video, &film, None),
             ] {
@@ -667,6 +670,21 @@ fn render_screens_to_png() {
                     ui.input(UiInput::Move { x: at(0.62), y });
                 }
                 ui.set_subtitle((name == "video-subtitle").then_some("I've come to take my dragon back.\nThey call me… Sintel."));
+                {
+                    // Styled cues (media/ass.rs): top centre in yellow bold italic; a red cue at a \pos; right-aligned, large, faded half way.
+                    use oneauto::media::ass::CueStyle;
+                    let st = |f: &dyn Fn(&mut CueStyle)| {
+                        let mut s = CueStyle::default();
+                        f(&mut s);
+                        s
+                    };
+                    match name {
+                        "video-subtitle-ass-top" => ui.set_subtitle_styled("Top centre, yellow, bold and italic", &st(&|s| (s.color, s.bold, s.italic, s.align) = (0xFFFF00, true, true, 8)), 1.0),
+                        "video-subtitle-ass-pos" => ui.set_subtitle_styled("At a position:\nthirty and sixty per cent", &st(&|s| (s.color, s.pos, s.align, s.font) = (0xFF4040, Some((0.3, 0.6)), 5, "DejaVu Serif".into())), 1.0),
+                        "video-subtitle-ass-right" => ui.set_subtitle_styled("Right aligned and large, half faded", &st(&|s| (s.align, s.size) = (9, 1.6)), 0.5),
+                        _ => {}
+                    }
+                }
                 if name == "browse-keys" {
                     // Back, Play all, Now Playing, then the rows (turned through in reading order): the keyboard focus on
                     // the eighth row, scrolled into view.
@@ -1067,6 +1085,7 @@ fn sample_meta() -> oneauto::metadata::MetadataView {
     m.snapshot()
 }
 
+#[allow(clippy::large_enum_variant)] // a test's list of steps, built once
 enum Step {
     View(MediaView),
     /// The projection beside the side (b2-split's Split), a phone connected.
@@ -1481,12 +1500,12 @@ fn render_showcase_to_png() {
             ui.redraw();
             let mut buf = vec![0u8; (w * h * 4) as usize];
             assert!(ui.render_into(&mut buf));
-            for (i, px) in buf.chunks_exact_mut(4).enumerate() {
+            for (i, px) in buf.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                 let (x, y) = ((i as u32 % w) as f32 / w as f32, (i as u32 / w) as f32 / h as f32);
                 let g = 40.0 + 50.0 * y + 10.0 * (1.0 - (2.0 * x - 1.0).abs());
                 let a = 255 - u32::from(px[3]);
-                for c in 0..3 {
-                    px[c] = (u32::from(px[c]) + a * g as u32 / 255) as u8;
+                for c in &mut px[..3] {
+                    *c = (u32::from(*c) + a * g as u32 / 255) as u8;
                 }
                 px[3] = 255;
             }
@@ -1564,7 +1583,7 @@ fn gallery(fresh: &dyn Fn(&Settings) -> Ui, settings: &Settings, draw: &mut dyn 
     let meta = sample_meta();
     let art = |a, b| {
         let rgb = cover(300, a, b);
-        Art { width: 300, height: 300, rgba: rgb.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect() }
+        Art { width: 300, height: 300, rgba: rgb.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect() }
     };
     let ds = oneauto::settings::DriveSettings { demo: true, tyres: vec!["Toyota-1c2d3e4f".into(); 4], ..Default::default() };
     let driving = Settings { drive: ds.clone(), ..settings.clone() };
@@ -1610,6 +1629,7 @@ fn gallery(fresh: &dyn Fn(&Settings) -> Ui, settings: &Settings, draw: &mut dyn 
     // Local music: an invented library on a USB stick, covers in the files; one album playing.
     let root = dir.join("showcase-stick");
     let _ = std::fs::remove_dir_all(&root);
+    #[allow(clippy::type_complexity)] // a test's table of cases
     let albums: [(&str, &str, [u8; 3], [u8; 3], &[&str]); 5] = [
         ("The Night Shift", "Northbound", [0x1b, 0x2a, 0x55], [0xe0, 0x70, 0x40], &["Long Way Home", "Headlights", "Mile Marker 9", "Northbound"]),
         ("Harbour Lights", "Low Tide", [0x0d, 0x3b, 0x4f], [0x5f, 0xc8, 0xc0], &["Low Tide", "Lighthouse", "Salt Air"]),
@@ -1774,6 +1794,24 @@ fn render_cores_to_png() {
                 ui.set_screen(screen);
                 shot(&mut ui, name);
             }
+            // The next turn beside Android Auto, in every core: the side column (Split) and the foot band (Strip).
+            ui.set_screen(Screen::Projection);
+            for (name, mode) in [("aa-split", LayoutMode::Split), ("aa-strip", LayoutMode::Strip)] {
+                let layout = ProjectionLayout::new(mode, (w, h));
+                ui.set_layout(Some(layout));
+                ui.redraw();
+                let mut buf = vec![0u8; (w * h * 4) as usize];
+                assert!(ui.render_into(&mut buf), "{core} {name} drew nothing");
+                let r = layout.region;
+                for i in (r.y as u32..r.y as u32 + r.h).flat_map(|y| (r.x as u32..r.x as u32 + r.w).map(move |x| ((y * w + x) * 4) as usize)) {
+                    let a = 255 - u32::from(buf[i + 3]);
+                    for (c, bg) in [(0, 0x4d), (1, 0x35), (2, 0x23)] {
+                        buf[i + c] = (u32::from(buf[i + c]) + a * bg / 255) as u8;
+                    }
+                }
+                save(&dir.join(format!("core-{core}-{scheme}-{name}-{w}x{h}.png")), w, h, &buf);
+            }
+            ui.set_layout(None);
         }
     }
 }
@@ -2022,7 +2060,7 @@ fn render_all_screens_to_png() {
         ui.set_screen(Screen::Camera);
         ui.set_camera("Front camera", "Opened from Apps", &[]);
         let mut buf = settled(&mut ui, w, h);
-        for (i, px) in buf.chunks_exact_mut(4).enumerate() {
+        for (i, px) in buf.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let g = 40 + (i as u32 / w) * 50 / h;
             let a = 255 - u32::from(px[3]);
             (0..3).for_each(|c| px[c] = (u32::from(px[c]) + a * g / 255) as u8);
@@ -2145,8 +2183,7 @@ fn render_vehicle_parts_to_png() {
     std::fs::create_dir_all(&dir).unwrap();
     let (w, h) = (800, 480);
     let status = |state: &str, text: &str| {
-        let mut i = Info::default();
-        i.values = vec![(Chan::ClimTemp, 21.5), (Chan::ClimFan, 3.0), (Chan::ClimMode, 1.0), (Chan::ClimAc, 1.0), (Chan::ClimRecirc, 0.0), (Chan::ClimDefrost, 0.0)];
+        let mut i = Info { values: vec![(Chan::ClimTemp, 21.5), (Chan::ClimFan, 3.0), (Chan::ClimMode, 1.0), (Chan::ClimAc, 1.0), (Chan::ClimRecirc, 0.0), (Chan::ClimDefrost, 0.0)], ..Default::default() };
         i.can.status = vec![("climate".into(), state.into(), text.into())];
         i
     };
@@ -2298,4 +2335,44 @@ fn render_hobby_to_png() {
     }
     let _ = std::fs::remove_dir_all(&media);
     let _ = std::fs::remove_dir_all(&empty);
+}
+
+/// Settings > Sound > Phone calls > Calibrate microphone: each state of the page in every layout (core) at 800x480 (and the
+/// big screen in Main), as PNGs in $ONEAUTO_RENDER_DIR/miccal for a look by eye; always checked to draw something.
+#[test]
+fn render_the_microphone_calibration_page() {
+    use oneauto::ui::miccal::{Cal, Page, Phase};
+    let dir = std::env::var_os("ONEAUTO_RENDER_DIR").map(|d| PathBuf::from(d).join("miccal"));
+    if let Some(d) = &dir {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let idle = Cal::default().page("");
+    let rec = Page { status: "Talk now".into(), hint: "Keep talking until the time bar is full. The level bar should move well past the first third but never reach the end.".into(), percent: 55, level: 62, action: "Cancel", current: "none (flat)".into(), ..Default::default() };
+    let mut done = Cal::default();
+    done.set_phase_for_render(Phase::Saved("0,2,0,-2,-4,-6,0".into()));
+    let saved = done.page("0,2,0,-2,-4,-6,0");
+    let mut quiet = Cal::default();
+    quiet.set_phase_for_render(Phase::Refused(oneauto_dsp::MicEqRefused::Quiet));
+    let refused = quiet.page("");
+    let mut nomic = Cal::default();
+    nomic.set_phase_for_render(Phase::NoMic);
+    let none = nomic.page("");
+    for (core, w, h) in [("main", 800u32, 480u32), ("race", 800, 480), ("cockpit", 800, 480), ("editorial", 800, 480), ("mosaic", 800, 480), ("main", 1920, 1080)] {
+        let settings = Settings { core: core.into(), scheme: if core == "race" { "race" } else { "amber" }.into(), ..Default::default() };
+        for (name, page) in [("idle", &idle), ("recording", &rec), ("saved", &saved), ("refused", &refused), ("nomic", &none)] {
+            let mut ui = Ui::new(w, h);
+            ui.load_shell(false);
+            ui.set_settings(&settings, false);
+            ui.tick(1_795_893_840);
+            ui.set_screen(Screen::MicCal);
+            ui.set_miccal(page);
+            ui.redraw();
+            let mut buf = vec![0u8; (w * h * 4) as usize];
+            assert!(ui.render_into(&mut buf), "{core} {name} drew nothing");
+            assert!(buf.chunks(4).any(|p| p[..3] != buf[..3]), "{core} {name}: one flat colour");
+            if let Some(d) = &dir {
+                save(&d.join(format!("{core}-{name}-{w}x{h}.png")), w, h, &buf);
+            }
+        }
+    }
 }

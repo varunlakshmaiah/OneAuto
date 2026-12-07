@@ -619,7 +619,7 @@ fn fuzz_wpp_state_machine() {
                         assert!(started && ap_known, "seed {seed}: an InfoResponse before the StartRequest");
                     }
                 }
-                done |= out.iter().any(|o| *o == WppOut::Done);
+                done |= out.contains(&WppOut::Done);
             }
         }
     });

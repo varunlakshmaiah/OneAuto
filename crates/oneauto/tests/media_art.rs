@@ -204,7 +204,7 @@ fn art_random_bytes_never_panic() {
     for _ in 0..3_000 {
         let len = (next(&mut seed) % 2048) as usize;
         let mut b: Vec<u8> = (0..len).map(|_| next(&mut seed) as u8).collect();
-        let magic: &[u8] = if next(&mut seed) % 2 == 0 { &[0xff, 0xd8, 0xff] } else { b"\x89PNG\r\n\x1a\n" };
+        let magic: &[u8] = if next(&mut seed).is_multiple_of(2) { &[0xff, 0xd8, 0xff] } else { b"\x89PNG\r\n\x1a\n" };
         b.splice(0..0, magic.iter().copied());
         let _ = decode(&b, ROW_PX);
     }

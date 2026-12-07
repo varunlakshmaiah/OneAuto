@@ -68,6 +68,7 @@ pub mod map;
 mod maps;
 // Apps › Dashcam.
 pub mod dashcam;
+pub mod miccal;
 // Offline navigation: search, route preview and guidance (tier 3).
 pub mod navigate;
 pub mod network;
@@ -214,6 +215,9 @@ pub enum UiAction {
     /// Apps › Dashcam, and its buttons (Save incident now, Protect, Delete) for the display thread's recorder.
     OpenDashcam,
     Dashcam(crate::dashcam::DashCmd),
+    /// Settings › Sound › Phone calls › Calibrate microphone, and its Start / Cancel (the display thread owns the capture).
+    OpenMicCal,
+    MicCalStart,
     /// Offline navigation: the search page (the Map page's Navigate key).
     OpenNavSearch,
     /// Offline navigation: the list of the route's stops.
@@ -729,10 +733,14 @@ const TYPED: usize = 256;
 /// Where the Climate profiles (`*.profile`) are, beside the DBC files; oneauto-canup copies them to root's directory.
 pub const CLIMATE_DIR: &str = "/var/lib/oneauto/dbc";
 
+/// One settings section: its title and its rows.
+pub type Section = (&'static str, &'static [ButtonId]);
+/// One settings group: its tile's button, its title and its sections.
+pub type Group = (ButtonId, &'static str, &'static [Section]);
 /// Settings' groups (the 2026-12 redesign): each a tile on Settings' home, its sections, and each section's rows top
 /// to bottom; every setting once. Phones also lists the paired phones (list rows, three a phone, after its own).
 /// At 800×480 a section's rows fit without scrolling: none takes more than the page's height under its Back.
-pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
+pub const GROUPS: [Group; 7] = [
     (ButtonId::CatDisplay, "Display & Home", &[
         ("Brightness & night", &[ButtonId::Night, ButtonId::BrightDay, ButtonId::BrightNight]),
         ("Theme", &[ButtonId::Theme, ButtonId::Scheme]),
@@ -746,7 +754,7 @@ pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
         ("Output and microphone", &[ButtonId::OutCard, ButtonId::MicCard, ButtonId::OutProfile]),
         ("Sound processing", &[ButtonId::Dsp, ButtonId::Equaliser, ButtonId::Speakers, ButtonId::Loudness]),
         ("Music sources", &[ButtonId::Sources]),
-        ("Phone calls", &[ButtonId::CallCleanup]),
+        ("Phone calls", &[ButtonId::CallCleanup, ButtonId::MicCalPage]),
         ("Spoken directions", &[ButtonId::SpeechVoice, ButtonId::SpeechVolume]),
     ]),
     (ButtonId::CatPhone, "Phone & Android Auto", &[
@@ -758,7 +766,7 @@ pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
         ("Wi-Fi internet", &[ButtonId::NetSwitch, ButtonId::Network, ButtonId::Country]),
         ("Hotspot", &[ButtonId::Hotspot]),
         ("Mesh radio", &[ButtonId::MeshShare, ButtonId::Messages]),
-        ("Offline maps", &[ButtonId::MapsPage, ButtonId::SpeedAlert]),
+        ("Offline maps", &[ButtonId::MapsPage, ButtonId::SpeedAlert, ButtonId::MapLabels, ButtonId::SpeechLanguage]),
         ("Bluetooth", &[ButtonId::BtObd, ButtonId::BleTpms]),
         ("Hobby radio", &[ButtonId::AprsRegion, ButtonId::SondeFreq, ButtonId::TleFile, ButtonId::DrmSwitch]),
     ]),
@@ -911,9 +919,10 @@ fn dash_cameras(v: &View) -> Vec<(String, String, String)> {
     list
 }
 
+type Choices = (Vec<(String, String)>, Option<usize>);
 /// A setting's choices as its control or its sheet lists them (name and note) and the one now, in the order `change`
 /// steps through them: a choice picked is `change` by the steps between.
-fn choices(v: &View, b: ButtonId) -> Option<(Vec<(String, String)>, Option<usize>)> {
+fn choices(v: &View, b: ButtonId) -> Option<Choices> {
     let s = &v.settings;
     let of = |list: &[&str], now: &str, name: &dyn Fn(&str) -> (String, String)| (list.iter().map(|x| name(x)).collect(), list.iter().position(|x| *x == now));
     let plain = |x: &str| (x.to_string(), String::new());
@@ -950,6 +959,8 @@ fn choices(v: &View, b: ButtonId) -> Option<(Vec<(String, String)>, Option<usize
             (pins.iter().map(|a| (a.name.to_string(), String::new())).collect(), pins.iter().position(|a| a.id == s.pinned))
         }
         ButtonId::Backlight => of(&crate::power::backlight::OUTPUTS, &s.backlight, &named(&[("software", "Software dim", "Black over the picture"), ("pwm", "PWM on GPIO 18", "Needs a backlight wired to GPIO 18")])),
+        ButtonId::MapLabels => of(&crate::settings::LABEL_LANGUAGE, &s.map.label_language, &named(&[("auto", "Automatic", "The local script where the map can draw it, else English"), ("local", "Local names", "Kannada, Hindi, Tamil, Telugu or Bengali where the map has them"), ("english", "English", "English names where the map has them")])),
+        ButtonId::SpeechLanguage => of(&crate::settings::SPEECH_LANGUAGE, &s.speech.language, &named(&[("en", "English", "Turn left, in 500 metres"), ("hi", "Hindi", "हिन्दी"), ("kn", "Kannada", "ಕನ್ನಡ"), ("ta", "Tamil", "தமிழ்"), ("te", "Telugu", "తెలుగు")])),
         ButtonId::PowerButton => {
             let pins = s.drive.button_choices();
             (pins.iter().map(|&p| if p == 0 { ("Off".to_string(), String::new()) } else { (button_pin(p), "momentary switch to GND".to_string()) }).collect(), pins.iter().position(|&p| p == s.drive.pin_button))
@@ -1061,6 +1072,8 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
         ButtonId::Shutdown => SettingChange::Shutdown(next(&SHUTDOWNS, &s.shutdown)),
         ButtonId::AfterUnplug => SettingChange::AfterUnplug(next(&crate::settings::AFTER_UNPLUG, &s.after_unplug)),
         ButtonId::Hotspot => SettingChange::HotspotPassword(next(&crate::settings::HOTSPOT_PASSWORD, &s.hotspot_password)),
+        ButtonId::MapLabels => SettingChange::MapLabelLanguage(next(&crate::settings::LABEL_LANGUAGE, &s.map.label_language)),
+        ButtonId::SpeechLanguage => SettingChange::SpeechLanguage(next(&crate::settings::SPEECH_LANGUAGE, &s.speech.language)),
         ButtonId::TimeZone => SettingChange::TimeZone(next(&crate::clock::ZONES.map(|z| z.0), &s.time_zone)),
         ButtonId::ConnectAtStart => SettingChange::VehicleConnectAtStart(!s.vehicle_connect_at_start),
         ButtonId::DriveDemo => SettingChange::Drive(DriveChange::Demo(!s.drive.demo)),
@@ -1085,11 +1098,31 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
     })
 }
 
+/// A drive alert's slider let go at `f` (0 to 1 along its range): the value there, on the step grid of the stored unit
+/// (1 C, 0.1 V, 5 kPa), as an absolute value (the view lags the hub, so a step from the view's value could be wrong). The
+/// tap steps are unchanged.
+pub fn alert_slide(b: ButtonId, f: f32) -> Option<DriveChange> {
+    use crate::settings::{BATTERY_LOW_DV, COOLANT_C, TYRE_LOW_KPA};
+    let at = |(lo, hi): (u32, u32), grid: u32| {
+        let raw = lo as f32 + f.clamp(0.0, 1.0) * (hi - lo) as f32;
+        ((raw / grid as f32).round() as u32 * grid).clamp(lo, hi)
+    };
+    Some(match b {
+        ButtonId::AlertCoolant => DriveChange::CoolantTo(at(COOLANT_C, 1)),
+        ButtonId::AlertBattery => DriveChange::BatteryTo(at(BATTERY_LOW_DV, 1)),
+        ButtonId::AlertTyre => DriveChange::TyreTo(at(TYRE_LOW_KPA, 5)),
+        _ => return None,
+    })
+}
+
 /// The change a Settings slider dragged to `f` (0 to 1 along its track, the value in percent) asks for, in steps of 5 %
 /// from the start of the range; brightness follows the finger, a volume applies when it is let go (`last`). `asked` is
 /// the value last asked for in this drag: the view lags the hub, so a drag's next step starts from it, not from the view.
 fn slide_change(v: &View, b: ButtonId, f: f32, last: bool, asked: &std::cell::Cell<Option<(ButtonId, u32)>>) -> Option<SettingChange> {
     let s = &v.settings;
+    if let Some(c) = alert_slide(b, f).filter(|_| last) {
+        return Some(SettingChange::Drive(c));
+    }
     let target = ((f.clamp(0.0, 1.0) * 20.0).round() * 5.0) as i32;
     let now = |shown: u32| asked.get().filter(|a| a.0 == b).map_or(shown, |a| a.1) as i32;
     let (c, from): (fn(i32) -> SettingChange, i32) = match b {
@@ -1199,6 +1232,9 @@ fn setting_row(v: &View, id: ButtonId) -> SettingRow {
             row(text, &note, false)
         }
         ButtonId::MapsPage => link("Maps", "installed map packs, check their files"),
+        ButtonId::MicCalPage => link("Calibrate microphone", "tap and talk for 8 seconds: evens out a dull or boomy microphone on calls"),
+        ButtonId::MapLabels => row(format!("Map label language: {}", match s.map.label_language.as_str() { "local" => "local", "english" => "English", _ => "automatic" }), "the names the map's labels show; applies to new tiles", false),
+        ButtonId::SpeechLanguage => row(format!("Spoken directions language: {}", match s.speech.language.as_str() { "hi" => "Hindi", "kn" => "Kannada", "ta" => "Tamil", "te" => "Telugu", _ => "English" }), "the language of the voice prompts; the screen stays in English", false),
         ButtonId::SoftwareUpdate => link("Software update", v.update_notice.as_deref().unwrap_or("check for and install a new version")),
         ButtonId::SupportBundle => link("Save a support bundle", "logs and versions to the card, for a bug report"),
         ButtonId::BrightDay => row(format!("Brightness by day: {} %", s.brightness_day), "", true),
@@ -1312,15 +1348,19 @@ fn control(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::OutProfile => ("External DSP profile".into(), s.audio_out.strip_prefix("card:").is_some_and(|id| s.external_dsp.iter().any(|c| c == id))),
         _ => (name, false),
     };
+    let along = |x: u32, (lo, hi): (u32, u32)| x.saturating_sub(lo) as f32 / (hi - lo).max(1) as f32;
     let level = match id {
-        ButtonId::Volume => s.volume,
-        ButtonId::VolStart => s.volume_start,
-        ButtonId::VolMax => s.volume_max,
-        ButtonId::SpeechVolume => s.speech.volume,
-        ButtonId::BrightDay => s.brightness_day,
-        ButtonId::BrightNight => s.brightness_night,
+        ButtonId::Volume => s.volume as f32 / 100.0,
+        ButtonId::VolStart => s.volume_start as f32 / 100.0,
+        ButtonId::VolMax => s.volume_max as f32 / 100.0,
+        ButtonId::SpeechVolume => s.speech.volume as f32 / 100.0,
+        ButtonId::BrightDay => s.brightness_day as f32 / 100.0,
+        ButtonId::BrightNight => s.brightness_night as f32 / 100.0,
+        ButtonId::AlertCoolant => along(s.drive.coolant_c, crate::settings::COOLANT_C),
+        ButtonId::AlertBattery => along(s.drive.battery_low_dv, crate::settings::BATTERY_LOW_DV),
+        ButtonId::AlertTyre => along(s.drive.tyre_low_kpa, crate::settings::TYRE_LOW_KPA),
         _ => return SettingRow { text: name.into(), value: sheet_value(v, id, value).into(), kind: k as i32, on, level: -1.0, ..r },
-    } as f32 / 100.0;
+    };
     SettingRow { text: name.into(), value: value.into(), kind: k as i32, on, level, ..r }
 }
 
@@ -2042,6 +2082,9 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
         ButtonId::Diagnostics => Some(UiAction::OpenDiagnostics),
         ButtonId::About => Some(UiAction::OpenAbout),
         ButtonId::MapsPage => Some(UiAction::OpenMaps),
+        ButtonId::MicCalPage => Some(UiAction::OpenMicCal),
+        ButtonId::MicCalStart => Some(UiAction::MicCalStart),
+        ButtonId::MicCalReset => Some(UiAction::SetSetting(SettingChange::CallMicEq(String::new()))),
         ButtonId::Equaliser => Some(UiAction::OpenEqualiser),
         ButtonId::Speakers => Some(UiAction::OpenSpeakers),
         ButtonId::DeletePreset => {
@@ -2215,7 +2258,7 @@ fn back(v: &View) -> UiAction {
         (Screen::ConnectWired | Screen::ConnectWireless, _) => UiAction::OpenConnect,
         (Screen::Drive | Screen::Climate, _) => UiAction::OpenVehicle,
         (Screen::Settings | Screen::Diagnostics | Screen::Messages, _) => UiAction::OpenApps,
-        (Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::About | Screen::Network | Screen::Maps, _) => UiAction::OpenSettings,
+        (Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::About | Screen::Network | Screen::Maps | Screen::MicCal, _) => UiAction::OpenSettings,
         (Screen::Dashcam, _) => UiAction::OpenApps,
         // N-2: About's Check for update opens the Software update page; Back goes there again.
         (Screen::SoftwareUpdate, _) => UiAction::OpenAbout,
@@ -2588,6 +2631,7 @@ fn controls(v: &View, phone: bool) -> Vec<ButtonId> {
         Screen::About => vec![ButtonId::Back, ButtonId::SupportBundle, ButtonId::SoftwareUpdate],
         Screen::Maps => vec![ButtonId::Back, ButtonId::CheckMaps],
         Screen::Dashcam => dash_controls(v),
+        Screen::MicCal => vec![ButtonId::Back, ButtonId::MicCalStart, ButtonId::MicCalReset],
         Screen::Messages => [Some(ButtonId::Back), v.msg_action.then_some(ButtonId::DevAction)].into_iter().flatten().collect(),
         Screen::Radio => v.radio.controls(),
         Screen::RadioTools => v.radio.tools_controls(),
@@ -2681,7 +2725,7 @@ fn media_key(v: &View, i: usize) -> Option<UiAction> {
 pub fn page_kind(s: Screen) -> PageKind {
     match s {
         // b2-split: the projection inside the shell takes the bottom bar's height too (800x480 is short).
-        Screen::Apps | Screen::Settings | Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::Messages | Screen::About | Screen::Maps | Screen::Dashcam | Screen::NavSearch | Screen::NavStops | Screen::Climate | Screen::Network | Screen::SoftwareUpdate | Screen::Projection => PageKind::Tall,
+        Screen::Apps | Screen::Settings | Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::Messages | Screen::About | Screen::Maps | Screen::MicCal | Screen::Dashcam | Screen::NavSearch | Screen::NavStops | Screen::Climate | Screen::Network | Screen::SoftwareUpdate | Screen::Projection => PageKind::Tall,
         Screen::Map => PageKind::Map,
         _ => PageKind::Normal,
     }
@@ -3524,6 +3568,19 @@ impl Ui {
         }
     }
 
+    /// The Calibrate microphone page's model (the display thread's capture, each frame while it shows).
+    pub fn set_miccal(&mut self, p: &miccal::Page) {
+        let app = &self.app;
+        app.set_miccal_status(p.status.as_str().into());
+        app.set_miccal_hint(p.hint.as_str().into());
+        app.set_miccal_current(p.current.as_str().into());
+        app.set_miccal_action(p.action.into());
+        app.set_miccal_percent(p.percent);
+        app.set_miccal_level(p.level);
+        app.set_miccal_failed(p.failed);
+        app.set_miccal_reset_on(p.reset_on);
+    }
+
     /// N-2: Home's line for an update's outcome or one found when online (none: the wireless line). Takes effect at
     /// the next `set_wireless`.
     pub fn set_update_notice(&mut self, line: Option<String>) {
@@ -4206,6 +4263,7 @@ impl Ui {
         self.map_events();
         let v = &mut *self.view.borrow_mut();
         v.map.night = v.settings.night;
+        v.map.labels = oneauto_maps::proto::LabelLang::parse(&v.settings.map.label_language).unwrap_or_default();
         v.map.sync(&self.app, v.settings.drive.demo); // the demo drive's simulated aircraft, vessels and nodes too
     }
 
@@ -5068,6 +5126,22 @@ impl Ui {
     /// The cue on screen (R155); none hides it. Draws nothing unless it changed.
     pub fn set_subtitle(&mut self, cue: Option<&str>) {
         let cue = cue.unwrap_or("");
+        self.set_subtitle_styled(cue, &crate::media::ass::CueStyle::default(), 1.0);
+    }
+
+    /// A styled cue (an ASS file's): its colour, weight, slant, size, font, alignment, position and fade opacity.
+    pub fn set_subtitle_styled(&mut self, cue: &str, st: &crate::media::ass::CueStyle, opacity: f32) {
+        let c = st.color;
+        self.app.set_video_cue_color(slint::Color::from_rgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8));
+        self.app.set_video_cue_bold(st.bold);
+        self.app.set_video_cue_italic(st.italic);
+        self.app.set_video_cue_align(i32::from(st.align));
+        let (x, y) = st.pos.unwrap_or((-1.0, -1.0));
+        self.app.set_video_cue_x(x);
+        self.app.set_video_cue_y(y);
+        self.app.set_video_cue_size(st.size);
+        self.app.set_video_cue_family(st.font.as_str().into());
+        self.app.set_video_cue_opacity(opacity);
         if self.app.get_video_cue() != cue {
             self.app.set_video_cue(cue.into());
         }
@@ -5945,7 +6019,7 @@ mod tests {
                     "Loudness: off | needs sound processing on | false".into(),
                 ],
                 vec!["Music sources | the card and USB drives | false | link".into()],
-                vec!["Call clean-up: on | echo and noise removed from your voice on calls | false".into()],
+                vec!["Call clean-up: on | echo and noise removed from your voice on calls | false".into(), "Calibrate microphone | tap and talk for 8 seconds: evens out a dull or boomy microphone on calls | false | link".into()],
                 vec!["Voice prompts: on | offline turn-by-turn directions, spoken over the music | false".into(), "Voice volume: 80 % |  | true".into()],
                 vec!["Pair phone | for wireless Android Auto | false | link".into()],
                 vec![format!("Wireless: on | {restart} | false"), "After unplugging: wait for Connect | the cable's phone, until you connect it | false".into()],
@@ -5953,7 +6027,7 @@ mod tests {
                 vec!["Wi-Fi internet: off |  | false".into(), "Network | Wi-Fi internet: off | false | link".into(), "Wi-Fi country: IN | the hotspot's after restart | false".into()],
                 vec!["Hotspot password: new after Forget | paired phones get the new one by themselves | false".into()],
                 vec!["Share my position: off | with the mesh radio's other units | false".into(), "Messages | the off-grid mesh messenger | false | link".into()],
-                vec!["Maps | installed map packs, check their files | false | link".into(), "Speed limit alert: off | says the limit once when you go over it | false".into()],
+                vec!["Maps | installed map packs, check their files | false | link".into(), "Speed limit alert: off | says the limit once when you go over it | false".into(), "Map label language: automatic | the names the map's labels show; applies to new tiles | false".into(), "Spoken directions language: English | the language of the voice prompts; the screen stays in English | false".into()],
                 vec!["Bluetooth OBD-II adapter | scan, pair and forget under Devices | false | link".into(), "Bluetooth tyre sensors: off | looks for sensors over Bluetooth; learn their wheels under Devices | false".into()],
                 vec![
                     "APRS region: ISS / India | 145.825 MHz | false".into(),
@@ -6006,9 +6080,9 @@ mod tests {
             shown,
             ["Night mode: night", "Brightness by day: 100 %", "Brightness by night: 50 %", "Layout: Race", "Colours: Race", "Pinned app: Settings", "Display: 1280x720", "Touch calibration",
              "Units: Metric", "Speed: km/h", "Distance: km", "Temperature: °C", "Pressure: bar", "Fuel economy: L/100 km", "Altitude: m", "Coordinates: Decimal degrees", "Backlight: PWM on GPIO 18", "Turn the screen off with the ignition: off",
-             "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources", "Call clean-up: on", "Voice prompts: on", "Voice volume: 80 %",
+             "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources", "Call clean-up: on", "Calibrate microphone", "Voice prompts: on", "Voice volume: 80 %",
              "Pair phone", "Wireless: off", "After unplugging: reconnect wirelessly", "Video: 1080p", "DPI: 200", "Android Auto layout: strip",
-             "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages", "Maps", "Speed limit alert: off", "Bluetooth OBD-II adapter", "Bluetooth tyre sensors: off", "APRS region: ISS / India", "Radiosonde frequency: 403.000 MHz", "Satellite passes: all files", "DRM: on",
+             "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages", "Maps", "Speed limit alert: off", "Map label language: automatic", "Spoken directions language: English", "Bluetooth OBD-II adapter", "Bluetooth tyre sensors: off", "APRS region: ISS / India", "Radiosonde frequency: 403.000 MHz", "Satellite passes: all files", "DRM: on",
              "Devices", "Sensors and tyres", "Climate profile: none", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera", "Dashcam", "Record with the ignition: off", "Dashcam camera: Automatic", "Clip length: 1 min", "Storage cap: 32 GB", "Incident sensitivity: 2.5 G", "Record sound: off", "Second knob: off", "Knob turn: Default", "LED ring: off", "Ring brightness: 25 %",
              "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Restart", "Power off", "Power button: off", "Fan: off", "Fan off below: 55 °C", "Fan full at: 75 °C", "Software update", "Time zone: UTC", "Clock: 24 hour", "Date: Day, month", "Performance: off", "Diagnostics", "About", "Save a support bundle"]
         );
@@ -6094,7 +6168,7 @@ mod tests {
         // The sizes of settings.slint's SetSize: every target 64 px each way (R40).
         let size = |b: ButtonId| match kind(b) {
             Ctl::Segmented | Ctl::Chips => 1.6,
-            Ctl::Slider if [ButtonId::Volume, ButtonId::VolStart, ButtonId::VolMax, ButtonId::BrightDay, ButtonId::BrightNight].contains(&b) => 1.6,
+            Ctl::Slider if b != ButtonId::Loudness => 1.6,
             Ctl::Cores => 118.0 / 64.0,
             Ctl::Schemes => 174.0 / 64.0,
             _ => 1.0,
@@ -6149,7 +6223,8 @@ mod tests {
         v.settings.video_tier = "720p".into();
         assert_eq!(control(&v, ButtonId::Tier).value, "720p");
         assert_eq!((control(&v, ButtonId::Volume).level, control(&v, ButtonId::Volume).text.as_str(), control(&v, ButtonId::Volume).value.as_str()), (0.8, "Volume", "80"));
-        assert_eq!(control(&v, ButtonId::AlertCoolant).level, -1.0, "minus and plus alone");
+        assert!((0.0..=1.0).contains(&control(&v, ButtonId::AlertCoolant).level), "a drive alert has a track now");
+        assert_eq!(control(&v, ButtonId::Loudness).level, -1.0, "minus and plus alone");
         assert!(control(&v, ButtonId::Wireless).on);
         assert_eq!(control(&v, ButtonId::Restart).kind, Ctl::Danger as i32);
     }
@@ -6305,6 +6380,36 @@ mod tests {
         assert_eq!(slide_change(&v, ButtonId::Volume, 0.9, true, &asked), Some(SettingChange::VolumeStep(70)));
         assert_eq!(slide_change(&v, ButtonId::VolMax, 1.7, true, &asked), Some(SettingChange::VolumeMaxStep(30)), "past the end is the end");
         assert_eq!(slide_change(&v, ButtonId::Dpi, 0.5, true, &asked), None);
+    }
+
+    /// Drive alert sliders: let go at a fraction of the range, they take the value there on the stored unit's grid;
+    /// while the finger is down nothing is asked; the other rows are none of this function's.
+    #[test]
+    fn drive_alert_sliders_drag_to_the_value_under_the_finger() {
+        use crate::settings::{BATTERY_LOW_DV, COOLANT_C, DriveSettings, TYRE_LOW_KPA};
+        use std::cell::Cell;
+        let d = DriveSettings { coolant_c: 100, battery_low_dv: 118, tyre_low_kpa: 200, ..DriveSettings::default() };
+        assert_eq!(alert_slide(ButtonId::AlertCoolant, 0.0), Some(DriveChange::CoolantTo(COOLANT_C.0)));
+        assert_eq!(alert_slide(ButtonId::AlertCoolant, 1.0), Some(DriveChange::CoolantTo(COOLANT_C.1)));
+        assert_eq!(alert_slide(ButtonId::AlertCoolant, 9.0), alert_slide(ButtonId::AlertCoolant, 1.0), "past the end is the end");
+        assert_eq!(alert_slide(ButtonId::AlertBattery, 1.0), Some(DriveChange::BatteryTo(BATTERY_LOW_DV.1)));
+        // 120 + 0.5 * 140 = 190 kPa, on the 5 kPa grid.
+        assert_eq!(alert_slide(ButtonId::AlertTyre, 0.5), Some(DriveChange::TyreTo(190)));
+        assert_eq!(alert_slide(ButtonId::AlertTyre, 0.013), Some(DriveChange::TyreTo(TYRE_LOW_KPA.0)), "snaps to the grid, never below the range");
+        assert_eq!(alert_slide(ButtonId::Volume, 0.5), None);
+        // The value is absolute: the same whatever the (lagging) view holds, and applying it twice is the same as once.
+        let mut s = d.clone();
+        s.apply(DriveChange::TyreTo(190));
+        s.apply(DriveChange::TyreTo(190));
+        assert_eq!(s.tyre_low_kpa, 190);
+        s.apply(DriveChange::CoolantTo(9999));
+        assert_eq!(s.coolant_c, COOLANT_C.1);
+        // Through the Settings handler: only on release.
+        let mut v = View::default();
+        v.settings.drive = d;
+        let asked = Cell::new(None);
+        assert_eq!(slide_change(&v, ButtonId::AlertCoolant, 1.0, false, &asked), None);
+        assert_eq!(slide_change(&v, ButtonId::AlertCoolant, 1.0, true, &asked), Some(SettingChange::Drive(DriveChange::CoolantTo(COOLANT_C.1))));
     }
 
     #[test]
@@ -7064,5 +7169,30 @@ mod nav_tests {
         let row = |b: &[u8]| b[(8 * w * 4) as usize..((8 + 40) * w * 4) as usize].to_vec();
         assert_ne!(row(&before), row(&after), "the strip is drawn over the status bar's row");
         assert!(ui.app.global::<Live>().get_nav_own());
+    }
+}
+
+#[cfg(test)]
+mod miccal_tests {
+    use super::*;
+
+    /// Calibrate microphone: a link under Phone calls, a tall page whose Start goes to the display thread, whose Reset clears
+    /// the setting itself, and whose Back returns to Settings; the page's model reaches the screen.
+    #[test]
+    fn the_calibration_page_opens_starts_resets_and_shows_its_model() {
+        assert!(GROUPS.iter().flat_map(|g| g.2.iter()).any(|s| s.0 == "Phone calls" && s.1.contains(&ButtonId::MicCalPage)));
+        assert_eq!(action(&mut View::default(), ButtonId::MicCalPage), Some(UiAction::OpenMicCal));
+        let mut ui = Ui::new(800, 480);
+        ui.load_shell(false);
+        ui.set_screen(Screen::MicCal);
+        assert_eq!(ui.app.get_page_kind(), PageKind::Tall);
+        assert_eq!(controls(&ui.view.borrow(), false), [ButtonId::Back, ButtonId::MicCalStart, ButtonId::MicCalReset]);
+        ui.press(ButtonId::MicCalStart);
+        ui.press(ButtonId::MicCalReset);
+        assert_eq!(ui.take_actions(), [UiAction::MicCalStart, UiAction::SetSetting(SettingChange::CallMicEq(String::new()))]);
+        ui.input(UiInput::Key(UiKey::Back));
+        assert_eq!(ui.take_actions(), [UiAction::OpenSettings]);
+        ui.set_miccal(&miccal::Cal::default().page("0,0,0,0,0,-3,0"));
+        assert_eq!((ui.app.get_miccal_action().to_string(), ui.app.get_miccal_current().to_string(), ui.app.get_miccal_reset_on()), ("Start".into(), "4 kHz -3 dB".into(), true));
     }
 }

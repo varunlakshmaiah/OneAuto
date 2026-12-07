@@ -24,6 +24,33 @@ pub enum Style {
     Night,
 }
 
+/// Which name a map label shows where a place has several (`[map] label_language`): `Auto`, the name in the local script
+/// where it can be drawn, else English; `Local`, the local names (`name`, then the regional ones) before English;
+/// `English`, `name:en` first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LabelLang {
+    #[default]
+    Auto,
+    Local,
+    English,
+}
+
+impl LabelLang {
+    pub const ALL: [LabelLang; 3] = [LabelLang::Auto, LabelLang::Local, LabelLang::English];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            LabelLang::Auto => "auto",
+            LabelLang::Local => "local",
+            LabelLang::English => "english",
+        }
+    }
+
+    pub fn parse(w: &str) -> Option<LabelLang> {
+        LabelLang::ALL.into_iter().find(|l| l.word() == w)
+    }
+}
+
 /// What OneAuto asks.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Req {
@@ -33,6 +60,8 @@ pub enum Req {
     Tile(Key),
     /// The same tile in an explicit style: the line `tile z x y night` (or `day`). `Tile` and its line are unchanged.
     Styled(Key, Style),
+    /// The same with the labels' language: `tile z x y night local`. The two lines above are unchanged (they say `auto`).
+    Labeled(Key, Style, LabelLang),
 }
 
 impl Req {
@@ -41,6 +70,7 @@ impl Req {
             Req::Open(p) => format!("open {p}\n"),
             Req::Tile((z, x, y)) => format!("tile {z} {x} {y}\n"),
             Req::Styled((z, x, y), s) => format!("tile {z} {x} {y} {}\n", if *s == Style::Day { "day" } else { "night" }),
+            Req::Labeled((z, x, y), s, l) => format!("tile {z} {x} {y} {} {}\n", if *s == Style::Day { "day" } else { "night" }, l.word()),
         }
     }
 
@@ -57,10 +87,21 @@ impl Req {
             Some("night") => Some(Style::Night),
             Some(_) => return None,
         };
+        let lang = match w.next() {
+            None => None,
+            Some(l) => Some(LabelLang::parse(l)?),
+        };
+        if lang.is_some() && style.is_none() {
+            return None;
+        }
         if w.next().is_some() || z > MAX_ZOOM || u64::from(x) >= 1 << z || u64::from(y) >= 1 << z {
             return None;
         }
-        Some(style.map_or(Req::Tile((z, x, y)), |s| Req::Styled((z, x, y), s)))
+        Some(match (style, lang) {
+            (Some(s), Some(l)) => Req::Labeled((z, x, y), s, l),
+            (Some(s), None) => Req::Styled((z, x, y), s),
+            _ => Req::Tile((z, x, y)),
+        })
     }
 }
 
@@ -204,10 +245,10 @@ mod tests {
 
     #[test]
     fn requests_round_trip_and_junk_is_not_one() {
-        for r in [Req::Open("/run/media/usb-1/maps/a b.pmtiles".into()), Req::Tile((12, 3423, 1763)), Req::Styled((3, 1, 2), Style::Night), Req::Styled((0, 0, 0), Style::Day)] {
+        for r in [Req::Open("/run/media/usb-1/maps/a b.pmtiles".into()), Req::Tile((12, 3423, 1763)), Req::Styled((3, 1, 2), Style::Night), Req::Styled((0, 0, 0), Style::Day), Req::Labeled((5, 1, 2), Style::Night, LabelLang::Local), Req::Labeled((5, 1, 2), Style::Day, LabelLang::English), Req::Labeled((5, 1, 2), Style::Day, LabelLang::Auto)] {
             assert_eq!(Req::parse(r.line().trim_end_matches('\n')), Some(r));
         }
-        for junk in ["tile 2 4 0", "tile 25 0 0", "tile 1 0", "tile 1 0 0 0", "open ", "close x", "tile -1 0 0", "tile 1 0 0 dusk", "tile 1 0 0 day x", "tile 1 2 0 night"] {
+        for junk in ["tile 2 4 0", "tile 25 0 0", "tile 1 0", "tile 1 0 0 0", "open ", "close x", "tile -1 0 0", "tile 1 0 0 dusk", "tile 1 0 0 day x", "tile 1 2 0 night", "tile 1 0 0 local", "tile 1 0 0 day klingon", "tile 1 0 0 day local x"] {
             assert_eq!(Req::parse(junk), None, "{junk}");
         }
     }
