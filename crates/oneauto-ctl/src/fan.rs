@@ -46,7 +46,7 @@ impl Curve {
     /// The speed for a temperature, percent; `None` (no reading) is full.
     pub fn percent(&self, temp_c: Option<f64>) -> u8 {
         let c = self.clamped();
-        let Some(t) = temp_c.filter(|t| t.is_finite() && (-30.0..=150.0).contains(t)) else { return 100 };
+        let Some(t) = temp_c.filter(|t| plausible(*t)) else { return 100 };
         let (off, full, min) = (f64::from(c.off_c), f64::from(c.full_c), f64::from(c.min_pct));
         if t < off {
             0
@@ -62,7 +62,12 @@ impl Curve {
 /// plausible CPU temperature (a stuck sensor reads 0 or a huge number).
 pub fn parse_temp(text: &str) -> Option<f64> {
     let t = text.trim().parse::<i64>().ok()? as f64 / 1000.0;
-    (-30.0..=150.0).contains(&t).then_some(t)
+    plausible(t).then_some(t)
+}
+
+/// A stuck sensor reads exactly 0 (or the bottom of the range): no CPU is at 0.000 C, so that is no reading (full speed).
+fn plausible(t: f64) -> bool {
+    t.is_finite() && t > -30.0 && t <= 150.0 && t != 0.0
 }
 
 pub fn read_temp(path: &Path) -> Option<f64> {
@@ -116,19 +121,6 @@ pub struct Status {
     pub temp_c: Option<f64>,
     /// The output failed: the fan's state is unknown.
     pub error: Option<String>,
-}
-
-impl Status {
-    pub fn words(&self) -> String {
-        if let Some(e) = &self.error {
-            return format!("Fan: cannot be driven ({e}); check the wiring and the pin set-up");
-        }
-        match self.temp_c {
-            None => "Fan: full speed, the CPU temperature cannot be read".into(),
-            Some(t) if self.percent == 0 => format!("Fan: off, CPU {t:.0} C"),
-            Some(t) => format!("Fan: {} %, CPU {t:.0} C", self.percent),
-        }
-    }
 }
 
 pub struct Fan<O: Output> {
@@ -200,6 +192,10 @@ mod tests {
         assert_eq!(parse_temp("hot"), None);
         assert_eq!(parse_temp("-9999999"), None);
         assert_eq!(parse_temp("9999999999999999999999"), None);
+        assert_eq!(parse_temp("0\n"), None, "a stuck sensor reads 0");
+        assert_eq!(parse_temp("-30000"), None);
+        assert_eq!(parse_temp("-29999"), Some(-29.999));
+        assert_eq!(c.percent(Some(0.0)), 100, "0.0 C is full speed, not off");
         assert_eq!(read_temp(Path::new("/nonexistent/thermal")), None);
     }
 
@@ -231,12 +227,11 @@ mod tests {
         let mut f = Fan::new(Curve::default(), rec.clone());
         let s = f.step(None);
         assert_eq!(s.percent, 100);
-        assert!(s.words().contains("full speed") && s.words().contains("cannot be read"), "{}", s.words());
+        assert!(s.temp_c.is_none() && s.error.is_none());
         let mut broken = Fan::new(Curve::default(), Rec(Arc::default(), true));
-        let s = broken.step(Some(80.0));
-        assert!(s.error.is_some() && s.words().contains("cannot be driven"), "{}", s.words());
-        assert_eq!(f.step(Some(40.0)).words(), "Fan: off, CPU 40 C");
-        assert_eq!(f.step(Some(65.0)).words(), "Fan: 68 %, CPU 65 C");
+        assert!(broken.step(Some(80.0)).error.is_some());
+        assert_eq!(f.step(Some(40.0)).percent, 0);
+        assert_eq!(f.step(Some(65.0)).percent, 68);
     }
 
     #[test]

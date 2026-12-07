@@ -225,7 +225,7 @@ pub fn context(s: crate::ui::Screen) -> Context {
     use crate::ui::Screen as S;
     match s {
         S::Media | S::NowPlaying | S::Projection => Context::Media,
-        S::Map | S::NavSearch | S::NavStops => Context::Map,
+        S::Map => Context::Map, // the lists on the way (NavSearch, NavStops) scroll: dial() zooms only the map itself
         S::Radio | S::Emergency => Context::Radio,
         S::Climate => Context::Climate,
         _ => Context::List,
@@ -320,6 +320,7 @@ impl FanView {
 /// One look every 2 s: the CPU's temperature, the curve, the output. Runs until `stop`; `curve` is read each time so a
 /// setting applies at once.
 pub fn fan_loop(output: PathBuf, thermal: PathBuf, curve: &dyn Fn() -> Curve, view: &FanView, stop: &AtomicBool) {
+    let _full = FullOnDrop(output.clone());
     let mut fan = Fan::new(curve(), Gpio(output));
     while !stop.load(Relaxed) {
         fan.curve = curve();
@@ -331,8 +332,17 @@ pub fn fan_loop(output: PathBuf, thermal: PathBuf, curve: &dyn Fn() -> Curve, vi
             std::thread::sleep(Duration::from_millis(100));
         }
     }
-    // Off the fan leaves it on if it can't be written, so a stopped thread drives full: the safe default.
     view.set(None);
+}
+
+/// A stopped fan thread (the setting off, a restart, a panic) leaves the fan on: the pin goes high as the thread ends. A
+/// killed process can't run this; root's fan_watch (oneauto-power) puts the pin high then.
+struct FullOnDrop(PathBuf);
+
+impl Drop for FullOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::write(&self.0, "1");
+    }
 }
 
 // --- The ring ---
@@ -453,6 +463,19 @@ impl<K: PartialEq> Worker<K> {
     }
 }
 
+/// Writes the parts line where root reads it and asks root (`i`) to; true when root was asked, or when the file already said
+/// it and `again` is not set (a boot that finds its own line there). A failed write or request is false: the caller retries.
+fn announce(line: &str, file: &Path, request: &Path, again: bool) -> bool {
+    if !again && crate::data::read_text(file, 64).ok().as_deref() == Some(line) {
+        return true;
+    }
+    if let Err(e) = crate::data::write_atomic(file, line.as_bytes()) {
+        log::warn!("parts: {}: {e}", file.display());
+        return false;
+    }
+    crate::power::request(request, crate::power::Request::Parts).is_ok()
+}
+
 /// The one thread: once a second it looks at the `[parts]` settings and at root's pins file, and starts, stops or restarts
 /// the knob, fan and ring threads to match; root is asked (`i`) when the settings' pins changed. Starts after the first
 /// frame (input::devices::run, which has the key route), and does nothing at all while no part is on.
@@ -465,6 +488,7 @@ pub fn supervise(hub: crate::settings::SettingsHub, router: crate::input::route:
     let mut fan_w: Option<Worker<u32>> = None;
     let mut ring_w: Option<Worker<()>> = None;
     let mut said = String::new();
+    let mut resend = false; // the file is written, root was not told: tell it again
     loop {
         std::thread::sleep(Duration::from_secs(1));
         let p = hub.get().parts;
@@ -475,16 +499,9 @@ pub fn supervise(hub: crate::settings::SettingsHub, router: crate::input::route:
         *curve.lock().unwrap_or_else(PoisonError::into_inner) = p.curve();
         *ring_cfg.lock().unwrap_or_else(PoisonError::into_inner) = (p.ring_leds, p.ring_brightness);
         let line = p.parts_line();
-        if said != line {
+        if said != line || resend {
+            resend = !announce(&line, Path::new(PARTS_REQUEST), &request, resend);
             said = line.clone();
-            if crate::data::read_text(Path::new(PARTS_REQUEST), 64).ok().as_deref() != Some(line.as_str()) {
-                match crate::data::write_atomic(Path::new(PARTS_REQUEST), line.as_bytes()) {
-                    Ok(()) => {
-                        let _ = crate::power::request(&request, crate::power::Request::Parts);
-                    }
-                    Err(e) => log::warn!("parts: {PARTS_REQUEST}: {e}"),
-                }
-            }
         }
         let pins = Pins::parse(&crate::data::read_text(Path::new(PARTS_FILE), 256).unwrap_or_default());
         // The knob.
@@ -555,20 +572,42 @@ fn knob_thread(files: [PathBuf; 3], map: Arc<Mutex<knobmap::Map>>, router: crate
 
 fn ring_thread(cfg: &Mutex<(u8, u8)>, stop: &AtomicBool) {
     let rt = runtime();
-    let mut spi = match Spidev::open(Path::new(SPIDEV)) {
-        Ok(s) => s,
-        Err(e) => return rt.say_ring(format!("Ring: cannot be driven ({e}): turn SPI on (config.txt's dtparam=spi=on), and not with a SPI CAN HAT")),
-    };
     let leds = || *cfg.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut last = None;
-    let r = ring_loop(&mut spi, &rt.ring, &leds, stop, |s| {
-        if last != Some(s) {
-            last = Some(s);
-            rt.say_ring(format!("Ring: {} LEDs, showing {s:?}", leds().0));
+    let open = || Spidev::open(Path::new(SPIDEV)).map(|s| Box::new(s) as Box<dyn RingOut>);
+    ring_retrying(&open, &rt.ring, &leds, stop, &|w| rt.say_ring(w), Duration::from_secs(2));
+}
+
+/// The ring for as long as `stop` is not set: a failed open or write (a loose lead, SPI not up yet, a HAT taking the bus) is
+/// said and tried again, the pause doubling from `pause` to 30 s, and back to `pause` after a good run.
+fn ring_retrying(open: &dyn Fn() -> io::Result<Box<dyn RingOut>>, inputs: &RingInputs, leds: &dyn Fn() -> (u8, u8), stop: &AtomicBool, say: &dyn Fn(String), pause: Duration) {
+    let mut wait = pause;
+    while !stop.load(Relaxed) {
+        let started = Instant::now();
+        let r = match open() {
+            Ok(mut spi) => {
+                let mut last = None;
+                ring_loop(&mut *spi, inputs, leds, stop, |s| {
+                    if last != Some(s) {
+                        last = Some(s);
+                        say(format!("Ring: {} LEDs, showing {s:?}", leds().0));
+                    }
+                })
+            }
+            Err(e) => {
+                say(format!("Ring: cannot be driven ({e}): turn SPI on (config.txt's dtparam=spi=on), and not with a SPI CAN HAT"));
+                Err(e)
+            }
+        };
+        let Err(e) = r else { break };
+        if started.elapsed() > Duration::from_secs(10) {
+            wait = pause;
         }
-    });
-    if let Err(e) = r {
-        rt.say_ring(format!("Ring: cannot be driven ({e})"));
+        say(format!("Ring: cannot be driven ({e}); trying again"));
+        let until = Instant::now() + wait;
+        while Instant::now() < until && !stop.load(Relaxed) {
+            std::thread::sleep(Duration::from_millis(20).min(wait));
+        }
+        wait = (wait * 2).min(Duration::from_secs(30));
     }
 }
 
@@ -644,6 +683,7 @@ mod tests {
         let none = knobmap::Map::parse("list=none");
         assert_eq!(act(&none, Context::List, Event::Turn(1)), None);
         use crate::ui::Screen as S;
+        assert_eq!((context(S::NavSearch), context(S::NavStops)), (Context::List, Context::List), "the dial zooms only on the map");
         assert_eq!((context(S::Map), context(S::Climate), context(S::Settings), context(S::Media), context(S::Radio)), (Context::Map, Context::Climate, Context::List, Context::Media, Context::Radio));
     }
 
@@ -717,6 +757,73 @@ mod tests {
         stop.store(true, Relaxed);
         h.join().unwrap();
         assert!(view.get().is_none());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_ring_comes_back_after_a_write_error() {
+        struct Flaky(usize, bool);
+        impl RingOut for Flaky {
+            fn send(&mut self, _: &[u8]) -> io::Result<()> {
+                self.0 += 1;
+                if self.1 && self.0 == 5 { Err(io::ErrorKind::BrokenPipe.into()) } else { Ok(()) }
+            }
+        }
+        let opens = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let o2 = opens.clone();
+        // The first two links fail on their fifth frame; the third is good for good.
+        let open = move || -> io::Result<Box<dyn RingOut>> { Ok(Box::new(Flaky(0, o2.fetch_add(1, Relaxed) < 2))) };
+        let stop = Arc::new(AtomicBool::new(false));
+        let said = Arc::new(Mutex::new(Vec::<String>::new()));
+        let (st, sd) = (stop.clone(), said.clone());
+        let inputs = RingInputs::default();
+        let h = std::thread::spawn(move || ring_retrying(&open, &inputs, &|| (12, 50), &st, &|w| sd.lock().unwrap().push(w), Duration::from_millis(10)));
+        let end = Instant::now() + Duration::from_secs(10);
+        while opens.load(Relaxed) < 3 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        stop.store(true, Relaxed);
+        h.join().unwrap();
+        assert_eq!(opens.load(Relaxed), 3, "it opened the link again after each error, and then stayed");
+        assert!(said.lock().unwrap().iter().any(|w| w.contains("trying again")), "{:?}", said.lock().unwrap());
+    }
+
+    #[test]
+    fn a_lost_parts_request_is_retried() {
+        let d = std::env::temp_dir().join(format!("oneauto-announce-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (file, fifo) = (d.join("parts"), d.join("request"));
+        assert!(!announce("1 2 3 0 0 0\n", &file, &fifo, false), "no root: not told");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "1 2 3 0 0 0\n");
+        assert!(!announce("1 2 3 0 0 0\n", &file, &fifo, true), "and again: still not told, so still false");
+        std::fs::write(&fifo, "").unwrap(); // root is there now
+        assert!(announce("1 2 3 0 0 0\n", &file, &fifo, true), "the retry reaches it");
+        assert_eq!(std::fs::read_to_string(&fifo).unwrap(), "i");
+        assert!(announce("1 2 3 0 0 0\n", &file, &fifo, false), "a boot that finds its own line asks for nothing");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_stopped_fan_loop_leaves_the_fan_on() {
+        let d = std::env::temp_dir().join(format!("oneauto-fan-stop-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (out, thermal) = (d.join("value"), d.join("temp"));
+        std::fs::write(&thermal, "40000\n").unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (st, o, t) = (stop.clone(), out.clone(), thermal.clone());
+        let h = std::thread::spawn(move || fan_loop(o, t, &|| Curve::default(), &FanView::default(), &st));
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "0", "cool CPU: off while it runs");
+        stop.store(true, Relaxed);
+        h.join().unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "1", "stopped: full");
+        // A panic in the loop ends it the same way.
+        std::fs::write(&out, "0").unwrap();
+        let (o, t) = (out.clone(), thermal);
+        let r = std::thread::spawn(move || fan_loop(o, t, &|| -> Curve { panic!("boom") }, &FanView::default(), &AtomicBool::new(false))).join();
+        assert!(r.is_err());
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "1", "a panic: full");
         let _ = std::fs::remove_dir_all(&d);
     }
 
