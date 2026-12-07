@@ -1445,6 +1445,8 @@ export component VehiclePage inherits Rectangle {
     in property <bool> codes-open;
     in property <string> codes-text;
     in property <bool> clear-armed;
+    // Vehicle parts: a Climate profile is loaded and its signals are seen: a fifth key opens the Climate page.
+    in property <bool> climate;
     in property <ButtonId> focused;
     callback clicked(ButtonId);
     property <length> g: Theme.gap;
@@ -1455,7 +1457,8 @@ export component VehiclePage inherits Rectangle {
     property <length> grid-h: root.height - root.grid-y - root.g - 2 * root.line-h - root.g - root.button-h;
     property <length> tw: (root.width - 3 * root.g) / 4;
     property <length> th: (root.grid-h - 2 * root.g) / 3;
-    property <length> bw: (root.width - 3 * root.g) / 4;
+    property <int> nb: root.climate ? 5 : 4;
+    property <length> bw: (root.width - (root.nb - 1) * root.g) / root.nb;
     if root.simulated: Badge {
         x: 0;
         y: (root.head-h - self.height) / 2;
@@ -1507,7 +1510,9 @@ export component VehiclePage inherits Rectangle {
         { id: ButtonId.codes, label: "Codes", icon: Icons.warn },
         { id: ButtonId.log, label: root.log-label, icon: Icons.queue },
         { id: ButtonId.reset-trip, label: "Reset trip", icon: Icons.repeat },
+        { id: ButtonId.open-climate, label: "Climate", icon: Icons.gauge },
     ]: Btn {
+        visible: i < root.nb;
         x: i * (root.bw + root.g);
         y: root.height - root.button-h;
         width: root.bw;

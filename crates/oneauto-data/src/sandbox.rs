@@ -232,3 +232,22 @@ pub const NO_EXEC_NO_FILES: &[c_long] = &[
     #[cfg(target_arch = "x86_64")]
     libc::SYS_creat,
 ];
+
+#[cfg(test)]
+mod zbus_tests {
+    use super::*;
+
+    /// The OBD broker's filter (AF_UNIX and AF_BLUETOOTH sockets, DENIED otherwise) against what zbus's blocking client makes
+    /// to reach the system bus: socket(AF_UNIX), connect, getsockopt, sendmsg and recvmsg with descriptors, eventfd and epoll
+    /// for its executor, clone for its thread, futex. None is denied; the filter's socket test names only its two families,
+    /// so the broker needs no change for D-Bus.
+    #[test]
+    fn the_brokers_filter_lets_zbus_reach_the_system_bus() {
+        for c in [libc::SYS_socket, libc::SYS_connect, libc::SYS_getsockopt, libc::SYS_setsockopt, libc::SYS_sendmsg, libc::SYS_recvmsg, libc::SYS_eventfd2, libc::SYS_epoll_create1, libc::SYS_epoll_ctl, libc::SYS_clone, libc::SYS_futex, libc::SYS_getuid, libc::SYS_fcntl, libc::SYS_read, libc::SYS_write] {
+            assert!(!DENIED.contains(&c), "{c} is denied");
+        }
+        let p = program(Some(&[libc::AF_UNIX as u32, libc::AF_BLUETOOTH as u32]));
+        assert!(p.iter().any(|i| i.k == libc::AF_UNIX as u32) && p.iter().any(|i| i.k == libc::AF_BLUETOOTH as u32));
+        assert!(!p.iter().any(|i| i.k == libc::AF_INET as u32 || i.k == libc::AF_INET6 as u32));
+    }
+}

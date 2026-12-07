@@ -52,6 +52,11 @@ echo "sleep \$*" >>$tmp/log
 [ -z "\${RTC_LATE:-}" ] || [ "\$(grep -c ^sleep $tmp/log)" -lt 3 ] || : >$tmp/dev/rtc0
 /bin/sleep 0.01
 EOF
+# pidof: oneauto is "running" while $tmp/oneauto-up exists (the fan's backstop); nothing else is.
+cat >"$tmp/bin/pidof" <<EOF
+#!/bin/sh
+[ "\$1" = oneauto ] && [ -e $tmp/oneauto-up ]
+EOF
 for c in chgrp chown ntpd poweroff reboot mount umount sync; do printf '#!/bin/sh\necho "%s $*" >>%s/log\n' "$c" "$tmp" >"$tmp/bin/$c"; done
 chmod +x "$tmp/bin/"*
 
@@ -556,6 +561,87 @@ ask d
 ! grep -q 'amplifier remote-on' "$tmp/kmsg" || fail "an amplifier without a pin"
 echo "ok $t"
 
+t=parts_file_brings_up_the_knob_and_the_fan # vehicle parts: three inputs, one output given to oneauto, a list for OneAuto
+card
+devices_sys
+echo '19 26 21 24 1 0' >"$tmp/data/parts"
+start
+await ready
+await 'the second knob on GPIO 19, 26 and 21'
+await 'fan on GPIO 24, high'
+/bin/sleep 0.3
+grep -qxF "setpriv --nnp chpst -u oneauto:oneauto head -c 64 $tmp/data/parts" "$tmp/log" || fail "the parts file was not read as oneauto, 64 bytes"
+[ "$(cat "$tmp/run/oneauto-power/parts")" = "$(printf 'knob 531 538 533\nfan 536')" ] || fail "parts list: $(cat "$tmp/run/oneauto-power/parts")"
+[ "$(cat "$tmp/sys/class/gpio/gpio531/direction")" = in ] && [ "$(cat "$tmp/sys/class/gpio/gpio536/direction")" = high ] || fail "directions"
+grep -qxF "chown oneauto:oneauto $tmp/sys/class/gpio/gpio536/value" "$tmp/log" || fail "the fan's value file was not given to oneauto"
+# Junk, a repeated pin and a pin that is not free are refused; nothing is set up twice.
+for bad in 'junk' '19 19 21 0 0 0' '19 26 21 3 0 0' '1 2 3'; do
+  echo "$bad" >"$tmp/data/parts"
+  ask i
+  /bin/sleep 0.3
+done
+grep -q "GPIO 3 is not a free pin" "$tmp/kmsg" || fail "a pin that is not free was not refused"
+echo "ok $t"
+
+t=parts_never_touch_a_pin_an_output_has # review 1/2: the keep-power latch, the amp remote; the fan only on a free pin
+# hw: ignition 17, keep-power latch 27, amplifier remote 22. Every parts line below wants one of those two outputs.
+parts_card() {
+  card
+  devices_sys
+  echo '0 0 17 27 22 16 20' >"$tmp/data/hw"
+  echo "$1" >"$tmp/data/parts"
+  start
+  await 'keep-power on GPIO 27, high'
+}
+parts_card '27 26 21 0 0 0' # a knob pin on the latch: the Pi would lose its power
+await 'GPIO 27 is an output this boot; the knob refused'
+[ "$(cat "$tmp/sys/class/gpio/gpio539/direction")" = high ] || fail "the latch was made an input"
+parts_card '19 22 21 0 0 0' # on the amplifier's remote
+await 'GPIO 22 is an output this boot; the knob refused'
+[ "$(cat "$tmp/sys/class/gpio/gpio534/direction")" = low ] || fail "the remote was made an input"
+for pin in 27 22; do
+  parts_card "0 0 0 $pin 0 0" # the fan on either: refused, and oneauto gets no write access to that value file
+  await "the fan's pin is not set up"
+  /bin/sleep 0.2
+  ! grep -q "^chown oneauto:oneauto .*/gpio$((512 + pin))/value" "$tmp/log" || fail "oneauto was given GPIO $pin's value"
+  ! grep -q '^fan' "$tmp/run/oneauto-power/parts" || fail "the fan was listed on GPIO $pin"
+  ! grep -q '^fan ' "$tmp/run/oneauto-power/outputs" || fail "a second role on GPIO $pin"
+done
+echo "ok $t"
+
+t=parts_numbers_with_a_leading_zero_are_junk # review 2: "08" is bad octal in $(( )) and aborts a root daemon (busybox ash, dash)
+parts_card '0 0 0 08 0 0'
+await 'the parts file has junk'
+await ready
+for bad in '08 0 0 0 0 0' '0 0 0 09 0 0' '0 0 0 024 0 0' '05 26 21 0 0 0' '0 0 0 00 0 0'; do
+  echo "$bad" >"$tmp/data/parts"
+  : >"$tmp/kmsg"
+  ask i
+  await 'the parts file has junk'
+done
+echo '0 0 0 24 0 0' >"$tmp/data/parts" # still alive: the next good line is served
+ask i
+await 'fan on GPIO 24, high'
+echo "ok $t"
+
+t=fan_starts_on_and_comes_back_when_oneauto_is_gone # review 5: root's pin is high; the watcher puts it back if OneAuto's gone
+card
+devices_sys
+echo '0 0 0 24 0 0' >"$tmp/data/parts"
+: >"$tmp/oneauto-up"
+start
+await 'fan on GPIO 24, high'
+/bin/sleep 0.3
+[ "$(cat "$tmp/sys/class/gpio/gpio536/direction")" = high ] || fail "the fan pin does not start high"
+echo 0 >"$tmp/sys/class/gpio/gpio536/value" # OneAuto lowers it
+/bin/sleep 0.3
+[ "$(cat "$tmp/sys/class/gpio/gpio536/value")" = 0 ] || fail "the watcher fought a running OneAuto"
+rm "$tmp/oneauto-up" # a crash
+/bin/sleep 0.3
+[ "$(cat "$tmp/sys/class/gpio/gpio536/value")" = 1 ] || fail "the fan stayed off with no OneAuto"
+rm -f "$tmp/oneauto-up"
+echo "ok $t"
+
 t=hw_file_junk_and_taken_pins_are_refused
 for bad in 'x' '1 1 17' '1 1 17 27 22 16 20 5 9' '1 1 17 27 22 16 $(reboot)' '1 1 1234 27 22 16 20'; do
   card
@@ -651,5 +737,49 @@ mkdir -p "$tmp/run/oneauto-power.p1" && : >"$tmp/dev/mmcblk0p1"
 start
 await 'ignition backstop: off (no oneauto-ignition.txt on the boot partition)'
 echo "ok $t"
+
+
+t=parts_under_busybox_ash # the image's /bin/sh is busybox ash: parts() and what it calls, run by it where it is installed
+# (ash fails "08" in $(( )) as bad octal, where dash and bash say 8 or too). The applets' stubs are functions: ash runs those first.
+if command -v busybox >/dev/null; then
+  busybox sh -n "$script" || fail "busybox sh -n"
+  bb=$tmp/bb && mkdir -p "$bb"
+  { sed -n '/^free_pin() /p' "$script"; for f in gpio_base gpio_export gpio_out fan_watch parts; do sed -n "/^$f() {/,/^}/p" "$script"; done; } >"$bb/fns"
+  cat >"$bb/run" <<EOF
+log() { echo "\$*" >>$bb/log; }
+chown() { echo "chown \$*" >>$bb/log; }
+timeout() { shift 3; "\$@"; }
+setpriv() { shift 4; "\$@"; }
+. $bb/fns
+fan_watch() { :; }
+sys=$bb/sys d=$bb/d data=$bb/data pins='5 16 17 19 20 21 22 24 26 27' ign=17 rev=16 lights=20
+parts
+echo done >>$bb/log
+EOF
+  bbrun() { # PARTS-LINE: a fresh fake sysfs with the latch (27) and the remote (22) already outputs
+    rm -rf "${bb:?}/sys" "${bb:?}/d" "${bb:?}/data" "$bb/log" && mkdir -p "$bb/sys/class/gpio/gpiochip512" "$bb/d" "$bb/data" && : >"$bb/sys/class/gpio/export"
+    echo pinctrl-bcm2711 >"$bb/sys/class/gpio/gpiochip512/label" && echo 512 >"$bb/sys/class/gpio/gpiochip512/base"
+    for p in 5 16 17 19 20 21 22 24 26 27; do mkdir -p "$bb/sys/class/gpio/gpio$((512 + p))" && echo in >"$bb/sys/class/gpio/gpio$((512 + p))/direction" && echo 0 >"$bb/sys/class/gpio/gpio$((512 + p))/value"; done
+    printf 'keep-power 27 539\nremote 22 534\n' >"$bb/d/outputs" && echo high >"$bb/sys/class/gpio/gpio539/direction" && echo low >"$bb/sys/class/gpio/gpio534/direction"
+    echo "$1" >"$bb/data/parts"
+    busybox sh "$bb/run" >"$bb/out" 2>&1 || true
+    : >>"$bb/log"
+  }
+  for bad in '0 0 0 08 0 0' '0 0 0 09 0 0' '08 0 0 0 0 0'; do
+    bbrun "$bad"
+    grep -q 'the parts file has junk' "$bb/log" && grep -qx "done" "$bb/log" || fail "ash, '$bad': $(cat "$bb/out" "$bb/log")"
+  done
+  bbrun '0 0 0 24 0 0'
+  grep -q 'fan on GPIO 24, high' "$bb/log" && [ "$(cat "$bb/d/parts")" = 'fan 536' ] || fail "ash: the fan on a free pin: $(cat "$bb/out" "$bb/log")"
+  bbrun '0 0 0 27 0 0'
+  ! grep -q '^chown' "$bb/log" && [ ! -s "$bb/d/parts" ] && [ "$(cat "$bb/sys/class/gpio/gpio539/direction")" = high ] || fail "ash: the fan on the latch: $(cat "$bb/log")"
+  bbrun '0 0 0 22 0 0'
+  ! grep -q '^chown' "$bb/log" || fail "ash: the fan on the remote: $(cat "$bb/log")"
+  bbrun '27 26 21 0 0 0'
+  grep -q 'GPIO 27 is an output this boot; the knob refused' "$bb/log" && [ "$(cat "$bb/sys/class/gpio/gpio539/direction")" = high ] || fail "ash: the knob on the latch: $(cat "$bb/log")"
+  echo "ok $t"
+else
+  echo "skip $t (no busybox)"
+fi
 
 stop

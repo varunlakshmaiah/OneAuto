@@ -18,13 +18,13 @@ t=setup
 fail() { echo "FAIL $t: $*" >&2; exit 1; }
 [ -x "$script" ] || fail "$script missing or not executable"
 grep -q '^#!/bin/sh' "$script" || fail "not a /bin/sh script"
-paths='kmsg=/dev/kmsg run=/run dev=/dev etc=/etc proc=/proc list=/etc/oneauto/modules sbin=/usr/sbin wait=0.1 backstop=90'
+paths='kmsg=/dev/kmsg run=/run dev=/dev etc=/etc proc=/proc data=/var/lib/oneauto list=/etc/oneauto/modules sbin=/usr/sbin wait=0.1 backstop=90'
 [ "$(grep -cxF "$paths" "$script")" = 1 ] || fail "the script's paths line is not '$paths'"
 # The poll is a read with a timeout on a FIFO; here it calls the sleep stand-in, which makes ui-up appear.
 pause='pause() { read -r -t "$1" _ <&3 2>/dev/null; r=$?; if [ $r != 1 ] || [ ! -p "$run/oneauto-modules.wait" ]; then sleep "$1"; fi; }'
 [ "$(grep -cxF "$pause" "$script")" = 1 ] || fail "the script's pause is not '$pause'"
 # The backstop's sleep never ends here (the sleep stand-in fails on "never"); backstop_locks_the_car makes it fire.
-sed -e "s|^$paths\$|kmsg=$tmp/kmsg run=$tmp/run dev=$tmp/dev etc=$tmp/etc proc=$tmp/proc list=$list sbin=$tmp/sbin wait=0 backstop=never|" \
+sed -e "s|^$paths\$|kmsg=$tmp/kmsg run=$tmp/run dev=$tmp/dev etc=$tmp/etc proc=$tmp/proc data=$tmp/data list=$list sbin=$tmp/sbin wait=0 backstop=never|" \
   -e 's|^pause() .*|pause() { sleep "$1"; }|' "$script" >"$tmp/script"
 
 mkdir "$tmp/bin" "$tmp/sbin"
@@ -123,6 +123,25 @@ logged ui-up
 # The backstop, the only other thing in the background besides the two helpers, starts after the wait too.
 b=$(grep -n 'sleep "$backstop"' "$script" | cut -d: -f1) w=$(grep -n 'pause "$wait"' "$script" | cut -d: -f1)
 [ -n "$b" ] && [ "$b" -gt "$w" ] || fail "the backstop starts before the wait for ui-up"
+echo "ok $t"
+
+t=spidev_only_for_a_ring_that_is_on # vehicle parts: the default image loads no module for it
+go 'wireless=off country=GB'
+case " $(mods)" in *" spidev "*) fail "spidev loaded with no parts file: $(mods)" ;; esac
+for parts in '0 0 0 0 0 0' '19 26 21 24 0 0' 'junk' '1 2 3 4 11 0'; do
+  boot 'wireless=off country=GB'
+  mkdir -p "$tmp/data" && echo "$parts" >"$tmp/data/parts"
+  run
+  case " $(mods)" in *" spidev "*) fail "spidev loaded for '$parts': $(mods)" ;; esac
+done
+boot 'wireless=off country=GB'
+mkdir -p "$tmp/data" && echo '0 0 0 0 1 0' >"$tmp/data/parts"
+run
+case " $(mods)" in *" spidev "*) ;; *) fail "spidev not loaded for a ring that is on: $(mods)" ;; esac
+logged 'ring module loaded'
+grep -qxF "setpriv --nnp chpst -u oneauto:oneauto head -c 64 $tmp/data/parts" "$tmp/log" || fail "the parts file was not read as oneauto, 64 bytes"
+locked || fail "module loading was left open"
+rm -rf "$tmp/data"
 echo "ok $t"
 
 t=storage_modules_load_with_wireless_off

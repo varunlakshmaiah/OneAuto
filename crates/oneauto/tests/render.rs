@@ -2131,3 +2131,41 @@ fn render_aa_nav_to_png() {
         }
     }
 }
+
+/// Vehicle parts: the Climate page (read-only, and with a sendable bus) and the Vehicle page with its Climate key, in three
+/// looks, from a synthetic CAN status and channels (no car).
+#[test]
+#[ignore = "writes PNGs to $ONEAUTO_RENDER_DIR, for a look by eye"]
+fn render_vehicle_parts_to_png() {
+    use oneauto::ui::devices::Info;
+    use oneauto_sensors::chan::Chan;
+    let Some(dir) = std::env::var_os("ONEAUTO_RENDER_DIR").map(PathBuf::from) else {
+        return eprintln!("ONEAUTO_RENDER_DIR is not set: nothing rendered");
+    };
+    std::fs::create_dir_all(&dir).unwrap();
+    let (w, h) = (800, 480);
+    let status = |state: &str, text: &str| {
+        let mut i = Info::default();
+        i.values = vec![(Chan::ClimTemp, 21.5), (Chan::ClimFan, 3.0), (Chan::ClimMode, 1.0), (Chan::ClimAc, 1.0), (Chan::ClimRecirc, 0.0), (Chan::ClimDefrost, 0.0)];
+        i.can.status = vec![("climate".into(), state.into(), text.into())];
+        i
+    };
+    let sends = "temp:16:30:0.5,fan:0:8:1,mode:0:4:1,ac:0:1:1,recirc:0:1:1,defrost:0:1:1";
+    for core in ["main", "race", "cockpit"] {
+        let settings = Settings { core: core.into(), scheme: "amber".into(), ..Default::default() };
+        let mut ui = Ui::new(w, h);
+        ui.load_shell(false);
+        ui.set_settings(&settings, false);
+        ui.tick(1_795_893_840);
+        for (name, info) in [("readonly", status("readonly", &format!("Example climate unit (example, not a real vehicle);1;{sends};-"))), ("sendable", status("ready", &format!("Example climate unit;1;{sends};can1")))] {
+            ui.set_screen(Screen::Vehicle);
+            ui.set_climate(&info);
+            let mut buf = settled(&mut ui, w, h);
+            save(&dir.join(format!("{core}-vehicle-{name}-{w}x{h}.png")), w, h, &buf);
+            ui.set_screen(Screen::Climate);
+            ui.set_climate(&info);
+            buf = settled(&mut ui, w, h);
+            save(&dir.join(format!("{core}-climate-{name}-{w}x{h}.png")), w, h, &buf);
+        }
+    }
+}

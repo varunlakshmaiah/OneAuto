@@ -103,6 +103,8 @@ pub enum Action {
     Detect,
     /// vehnet: a command for the CAN process.
     Can(oneauto_can::proto::Cmd),
+    /// Vehicle parts: a Bluetooth OBD scan, pair or forget.
+    Parts(crate::ui::parts::PartsCmd),
     /// f-radio: a command for the radio.
     Radio(crate::radio::RadioCmd),
     /// An Android key pressed and released on the phone (the rail's voice button), through the outbox.
@@ -414,6 +416,8 @@ impl Controller {
             UiAction::OpenMaps => self.open(Screen::Maps),
             UiAction::OpenNavSearch => self.open(Screen::NavSearch),
             UiAction::OpenNavStops => self.open(Screen::NavStops),
+            UiAction::OpenClimate => self.open(Screen::Climate),
+            UiAction::Parts(c) => vec![Action::Parts(c)],
             UiAction::OpenNetwork => self.open(Screen::Network),
             UiAction::Net(c) => vec![Action::Net(c)],
             UiAction::OpenUpdate => self.open(Screen::SoftwareUpdate),
@@ -897,6 +901,8 @@ struct Thread<D> {
     /// drive: the Drive model's last refresh, and its settings as the hub last had them.
     drive_shown: Option<Instant>,
     devices_shown: Option<Instant>,
+    /// Vehicle parts: when the Climate page's model was last gathered.
+    climate_shown: Option<Instant>,
     drive_cfg: crate::settings::DriveSettings,
     /// When the first frame was on screen, and whether the shell (tier 2) has been loaded since.
     first_flip: Option<Instant>,
@@ -940,7 +946,7 @@ struct Thread<D> {
 impl<D: VideoDecoder> Thread<D> {
     fn new(rx: VideoRx, first_commit: FirstCommit, cursor: CursorPos, link: UiLink) -> Self {
         let (ctl, pacer, decoder_retry) = (Controller::new(), Pacer::new(REFRESH), Instant::now());
-        Self { rx, ctl, pacer, decoder: None, decoder_retry, first_commit, cursor, link, settings_seen: None, mode: String::new(), reopen: false, diag_seen: None, update_seen: None, update_shown: false, update_notice_since: None, restarts: 0, off: None, off_read: None, net_scan: None, net_pause: None, media_seen: None, bt_vol: None, bt_hub_ver: None, bt_target: None, folders: std::sync::mpsc::channel(), power_seen: None, vehicle_shown: None, drive_shown: None, devices_shown: None, drive_cfg: Default::default(), first_flip: None, shell: false, local: None, layout: LayoutMode::default(), nav: Default::default(), delay: DecodeDelay::default(), cam: Default::default(), camera_cfg: Default::default(), batt_cut: false, battery: None, trial: None, reverting: false, screen_cfg: Default::default(), tz: String::new(), night_seen: None, fix: None, fix_read: false, fix_at: None, support_rx: None, radio_owned: false, batt_trusted: None, fast: false }
+        Self { rx, ctl, pacer, decoder: None, decoder_retry, first_commit, cursor, link, settings_seen: None, mode: String::new(), reopen: false, diag_seen: None, update_seen: None, update_shown: false, update_notice_since: None, restarts: 0, off: None, off_read: None, net_scan: None, net_pause: None, media_seen: None, bt_vol: None, bt_hub_ver: None, bt_target: None, folders: std::sync::mpsc::channel(), power_seen: None, vehicle_shown: None, drive_shown: None, devices_shown: None, climate_shown: None, drive_cfg: Default::default(), first_flip: None, shell: false, local: None, layout: LayoutMode::default(), nav: Default::default(), delay: DecodeDelay::default(), cam: Default::default(), camera_cfg: Default::default(), batt_cut: false, battery: None, trial: None, reverting: false, screen_cfg: Default::default(), tz: String::new(), night_seen: None, fix: None, fix_read: false, fix_at: None, support_rx: None, radio_owned: false, batt_trusted: None, fast: false }
     }
 
     /// b2-split: the layout the video is placed by: the setting's, or Full for now.
@@ -1313,7 +1319,23 @@ impl<D: VideoDecoder> Thread<D> {
             let radio = self.link.vehicle.radio();
             (info.radio_sim, info.radio_noise) = (radio.settings().sim, radio.view().noise);
             info.radio_link = radio.view().link;
+            info.parts = parts_info(&self.link.vehicle);
             u.set_devices(info);
+        }
+        // Vehicle parts: a Bluetooth adapter just paired is remembered; the Climate page's light gathering; the ring's inputs.
+        if let Some((addr, name)) = self.link.vehicle.bt().take_paired() {
+            self.link.hub.apply(crate::settings::SettingChange::Parts(crate::parts::PartsChange::RememberObd(addr, name)));
+        }
+        if u.climate_wanted() && self.climate_shown.is_none_or(|t| t.elapsed() >= Duration::from_millis(500)) {
+            self.climate_shown = Some(Instant::now());
+            let mut info = crate::ui::devices::Info::default();
+            if self.link.vehicle.drive_started() {
+                let d = self.link.vehicle.drive().lock().unwrap_or_else(PoisonError::into_inner);
+                let now = Instant::now();
+                info.values = oneauto_sensors::chan::CHANS.iter().filter(|c| matches!(c.0, oneauto_sensors::chan::Chan::ClimTemp | oneauto_sensors::chan::Chan::ClimFan | oneauto_sensors::chan::Chan::ClimMode | oneauto_sensors::chan::Chan::ClimAc | oneauto_sensors::chan::Chan::ClimRecirc | oneauto_sensors::chan::Chan::ClimDefrost)).filter_map(|c| d.store.state(c.0, now).fresh().map(|x| (c.0, x))).collect();
+            }
+            info.can = self.link.vehicle.can().snapshot();
+            u.set_climate(&info);
         }
         if u.cards_wanted() {
             u.set_cards(crate::audio::out::cards()); // pre2: Settings › Sound › Output and microphone, while it is open
@@ -1430,6 +1452,9 @@ impl<D: VideoDecoder> Thread<D> {
                 alerts.2 = Some(crate::vehicle::drive::Shown { alert: crate::vehicle::drive::Alert::Message, tier: 1, critical: false, title: title.clone(), text: text.clone(), note: "Messages".into() });
             }
             u.set_drive(&d, &alerts, now);
+            // Vehicle parts: the ring's inputs (it shows only if its setting is on).
+            let (night, call, speeding) = u.ring_state();
+            crate::parts::runtime().ring.set(oneauto_ctl::ring::Inputs { ignition: vehicle.ignition().load(std::sync::atomic::Ordering::Relaxed) != 1, night, speeding, call, alert: alerts.0.is_some() || alerts.1.is_some() });
             u.set_map_fix(crate::ui::map::Fix::read(&d.store, now));
             // devices: the lights input, for night brightness when the maintainer asked for it.
             u.lights(d.store.state(oneauto_sensors::chan::Chan::Lights, now).fresh().map(|v| (v > 0.5) == self.drive_cfg.inputs_high));
@@ -1696,6 +1721,7 @@ impl<D: VideoDecoder> Thread<D> {
         self.batt_cut = s.low_battery_dv > 0;
         self.link.vehicle.drive_settings(&s.drive);
         self.link.vehicle.can_settings(&s.can, &s.drive); // vehnet
+        self.link.vehicle.parts_settings(&s.parts); // vehicle parts
         if s.vehicle_connect_at_start {
             self.link.vehicle.open(); // devices: the OBD-II adapter added: its polling starts now (after ui-up), once
         }
@@ -1882,6 +1908,19 @@ impl<D: VideoDecoder> Thread<D> {
                     self.link.diag.power.hdmi_detect(); // the display helper looks at the monitor again
                 }
                 Action::Can(c) => self.link.vehicle.can().cmd(c),
+                Action::Parts(c) => {
+                    use crate::ui::parts::PartsCmd as P;
+                    let (bt, remembered) = (self.link.vehicle.bt(), self.link.hub.get().parts.obd_bt);
+                    match c {
+                        P::BtScan => bt.scan(None),
+                        P::BtPair(a) => bt.pair(&a, None),
+                        P::BtForget => {
+                            bt.forget(&remembered, None);
+                            self.link.hub.apply(crate::settings::SettingChange::Parts(crate::parts::PartsChange::ForgetObd));
+                        }
+                        P::Learn(_) | P::LearnCancel => {}
+                    }
+                }
                 Action::Radio(c) => {
                     let radio = self.link.vehicle.radio();
                     // The radio takes the music (media::arbiter's newest source): local music pauses where it was,
@@ -3236,6 +3275,15 @@ impl<D> Thread<D> {
 
 /// devices: what the Devices page shows, from the Drive model, the OBD-II telemetry and root's clock word (the sound
 /// cards and the knobs are the UI's own).
+/// Vehicle parts: what the Devices page says about them, from the runtime's shared state.
+fn parts_info(v: &crate::vehicle::Vehicle) -> crate::ui::parts::Info {
+    let rt = crate::parts::runtime();
+    let mut bt = v.bt().view();
+    let car_silent = v.running() && v.shared().read(|t| t.status == oneauto_obd::telemetry::Status::NoCar);
+    bt.status = crate::ui::parts::with_car(bt.status.take(), car_silent);
+    crate::ui::parts::Info { bt, ble: v.ble().view(), fan: rt.fan.get(), knob: rt.knob(), ring: rt.ring(), pins: crate::parts::Pins::parse(&crate::data::read_text(std::path::Path::new(crate::parts::PARTS_FILE), 256).unwrap_or_default()), learn: None }
+}
+
 fn devices_info(v: &crate::vehicle::Vehicle, s: &crate::settings::DriveSettings, now: Instant) -> crate::ui::devices::Info {
     use oneauto_sensors::chan::CHANS;
     let mut i = crate::ui::devices::Info::default();

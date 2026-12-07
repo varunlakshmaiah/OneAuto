@@ -88,8 +88,8 @@ pub struct Iface {
 
 pub const IFACE_STATES: [&str; 5] = ["up", "down", "warning", "passive", "busoff"];
 /// What a status line may name besides an interface.
-pub const STATUS_WHAT: [&str; 7] = ["can", "canbox", "bus", "detect", "capture", "sniff", "dbc"];
-pub const STATUS_STATES: [&str; 8] = ["absent", "data", "found", "none", "on", "off", "conflict", "error"];
+pub const STATUS_WHAT: [&str; 9] = ["can", "canbox", "bus", "detect", "capture", "sniff", "dbc", "climate", "climate-send"];
+pub const STATUS_STATES: [&str; 11] = ["absent", "data", "found", "none", "on", "off", "conflict", "error", "ready", "readonly", "sent"];
 pub const NODE_STATES: [&str; 3] = ["online", "offline", "conflict"];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -216,6 +216,15 @@ pub enum Cmd {
     Detect,
     /// Every sensor-bus node announces itself again.
     Announce,
+    /// The Climate profile to load (a `*.profile` file's stem in the DBC directory), or none: `climate off`.
+    Climate(Option<String>),
+    /// A Climate change: the role (`temp`, `fan`, ...) and the value to write. Sent only on an interface that is a `bus`.
+    ClimSet(crate::climate::Role, f64),
+}
+
+/// A profile's file stem: letters, digits, `_` and `-`, at most 32.
+pub fn stem_ok(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 32 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 pub const PROFILES: [&str; 3] = ["off", "raise", "hiworld"];
@@ -240,6 +249,8 @@ impl Cmd {
             Cmd::Capture(on) => format!("capture {}", if *on { "on" } else { "off" }),
             Cmd::Detect => "detect".into(),
             Cmd::Announce => "announce".into(),
+            Cmd::Climate(n) => format!("climate {}", n.as_deref().unwrap_or("off")),
+            Cmd::ClimSet(r, v) => format!("climset {} {v}", r.word()),
         }
     }
 
@@ -290,6 +301,16 @@ impl Cmd {
             }),
             ("detect", 0) => Cmd::Detect,
             ("announce", 0) => Cmd::Announce,
+            ("climate", 1) => match p.next()? {
+                "off" => Cmd::Climate(None),
+                n if stem_ok(n) => Cmd::Climate(Some(n.into())),
+                _ => return None,
+            },
+            ("climset", 2) => {
+                let role = crate::climate::Role::from_word(p.next()?)?;
+                let v: f64 = p.next()?.parse().ok().filter(|v: &f64| v.is_finite() && v.abs() < 1e6)?;
+                Cmd::ClimSet(role, v)
+            }
             _ => return None,
         })
     }
@@ -337,11 +358,15 @@ mod tests {
             Cmd::Capture(true),
             Cmd::Detect,
             Cmd::Announce,
+            Cmd::Climate(None),
+            Cmd::Climate(Some("my-car_2".into())),
+            Cmd::ClimSet(crate::climate::Role::Temp, 21.5),
+            Cmd::ClimSet(crate::climate::Role::Defrost, 1.0),
         ];
         for c in cmds {
             assert_eq!(Cmd::decode(&c.encode()), Some(c.clone()), "{}", c.encode());
         }
-        for bad in ["use can0=car:250000", "use can0=car", "use can0=both:500000", "use can0=car:500000 can0=bus:500000", "use ../x=car:500000", "canbox raise /dev/sda", "canbox evil ttyUSB0", "canbox raise ttyUSB0 loud", "sniff", "sniff ../../x", "capture maybe", "mark now", "reboot"] {
+        for bad in ["use can0=car:250000", "use can0=car", "use can0=both:500000", "use can0=car:500000 can0=bus:500000", "use ../x=car:500000", "canbox raise /dev/sda", "canbox evil ttyUSB0", "canbox raise ttyUSB0 loud", "sniff", "sniff ../../x", "capture maybe", "mark now", "reboot", "climate ../x", "climate", "climate a b", "climset temp", "climset volume 3", "climset temp NaN", "climset temp 1e9", "climset temp 21 22"] {
             assert_eq!(Cmd::decode(bad), None, "{bad:?}");
         }
     }

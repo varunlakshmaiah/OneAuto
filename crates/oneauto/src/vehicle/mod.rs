@@ -5,7 +5,9 @@
 //! S-H2: a real adapter is reached only through the OBD broker (oneauto-obd, its own uid, which root starts at the
 //! first start here), with its closed set of requests; the simulator stays here, as it touches no hardware.
 
+pub mod blescan;
 pub mod bluez;
+pub mod btobd;
 pub mod can;
 pub mod drag;
 pub mod drive;
@@ -90,6 +92,10 @@ struct Inner {
     can_file: PathBuf,
     /// f-radio: the radio process's link (the tyres' RTL-SDR is its), made at the first use.
     radio: OnceLock<crate::radio::Radio>,
+    /// Vehicle parts: the Bluetooth OBD adapter's page state, the BLE tyre scan, and the `[parts]` settings last given.
+    bt: btobd::State,
+    ble: blescan::Scan,
+    parts: Mutex<crate::parts::PartsSettings>,
 }
 
 /// devices: OneAuto's word to root about what needs root (oneauto-power reads it as oneauto, digits only, after the
@@ -159,6 +165,9 @@ impl Vehicle {
             can_settings: Mutex::new(None),
             can_file: PathBuf::from(can::CAN_PATH),
             radio: OnceLock::new(),
+            bt: Default::default(),
+            ble: Default::default(),
+            parts: Mutex::default(),
         }))
     }
 
@@ -207,6 +216,8 @@ impl Vehicle {
         self.start_can(false);
         self.radio().ui_up();
         self.radio().tyres(tyres(&s));
+        let parts = self.0.parts.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        self.parts_settings(&parts);
     }
 
     /// f-radio: the radio's link; the tyre lines and statuses it passes on go to the Drive model, as the sensor
@@ -227,6 +238,46 @@ impl Vehicle {
             };
             crate::radio::Radio::new(self.request(), Box::new(on)).with_position(Box::new(position))
         })
+    }
+
+    /// The Bluetooth OBD adapter's state for the Devices page and its commands.
+    pub fn bt(&self) -> &btobd::State {
+        &self.0.bt
+    }
+
+    /// The BLE tyre scan's state for the Devices page.
+    pub fn ble(&self) -> &blescan::Scan {
+        &self.0.ble
+    }
+
+    /// Vehicle parts: the `[parts]` settings, at ui-up and at each change. The remembered adapter is told to the Bluetooth
+    /// finder (its polling starts at once if there is one); the BLE tyre scan starts or stops, never before ui-up.
+    pub fn parts_settings(&self, p: &crate::parts::PartsSettings) {
+        let climate_was = std::mem::replace(&mut *self.0.parts.lock().unwrap_or_else(PoisonError::into_inner), p.clone()).climate;
+        self.0.bt.remember(&p.obd_bt);
+        if climate_was != p.climate {
+            // A new Climate profile (or none): the CAN process is told, and started if it is not up.
+            let now = self.0.can_settings.lock().unwrap_or_else(PoisonError::into_inner).clone().unwrap_or_default();
+            self.0.can.set(self.can_cmds(&now.0, now.1, now.2));
+            self.start_can(false);
+        }
+        if !p.obd_bt.is_empty() {
+            self.open();
+        }
+        if !self.0.ui_up.load(SeqCst) {
+            return;
+        }
+        if p.ble_tpms {
+            self.0.ble.set_paired(&self.0.drive_settings.lock().unwrap_or_else(PoisonError::into_inner).tyres);
+            let me = self.clone();
+            let sink = move |l: oneauto_sensors::chan::Line| {
+                let s = me.0.drive_settings.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                me.drive().lock().unwrap_or_else(PoisonError::into_inner).line(l, std::time::Instant::now(), &s);
+            };
+            self.0.ble.start(self.0.cfg.lock().unwrap_or_else(PoisonError::into_inner).as_ref().and_then(|c| c.bus.clone()), sink);
+        } else {
+            self.0.ble.stop();
+        }
     }
 
     /// The Vehicle screen is shown: the polling starts if it hasn't (after ui-up), and keeps going from then on.
@@ -343,9 +394,17 @@ impl Vehicle {
         *cur = Some(now.clone());
         drop(cur);
         self.0.can.model.lock().unwrap_or_else(PoisonError::into_inner).cfg = now.0.clone();
-        self.0.can.set(can::commands(&now.0, now.1, now.2));
+        self.0.can.set(self.can_cmds(&now.0, now.1, now.2));
         self.sync_can();
         self.start_can(false);
+    }
+
+    /// The CAN process's commands: the interfaces and canbox of the settings, and the Climate profile chosen.
+    fn can_cmds(&self, s: &can::CanSettings, can: bool, canbox: bool) -> Vec<oneauto_can::proto::Cmd> {
+        let mut c = can::commands(s, can, canbox);
+        let stem = self.0.parts.lock().unwrap_or_else(PoisonError::into_inner).climate.clone();
+        c.push(oneauto_can::proto::Cmd::Climate((!stem.is_empty()).then_some(stem)));
+        c
     }
 
     /// vehnet: root's can file, written (and root asked) only when it differs, after ui-up.
@@ -365,7 +424,7 @@ impl Vehicle {
 
     /// vehnet: the link to the CAN process, once, after ui-up, when anything is added (or Detect asks).
     fn start_can(&self, detect: bool) {
-        let wanted = self.0.can_settings.lock().unwrap_or_else(PoisonError::into_inner).as_ref().is_some_and(|(s, can, canbox)| *can || *canbox || s.sim);
+        let wanted = self.0.can_settings.lock().unwrap_or_else(PoisonError::into_inner).as_ref().is_some_and(|(s, can, canbox)| *can || *canbox || s.sim) || !self.0.parts.lock().unwrap_or_else(PoisonError::into_inner).climate.is_empty();
         if !self.0.ui_up.load(SeqCst) || !(wanted || detect) {
             return;
         }
@@ -440,7 +499,7 @@ impl Vehicle {
         let poll = move || {
             lower_priority();
             start_broker(&cfg.request, &cfg.socket);
-            let bt = bluez::Bluetooth::new(cfg.bus.clone(), cfg.socket.clone(), cfg.bluetooth_every);
+            let bt = bluez::Bluetooth::new(cfg.bus.clone(), cfg.socket.clone(), cfg.bluetooth_every).with_state(me.0.bt.clone());
             let dids = cfg.files.dids.iter().map(|d| d.id).collect();
             let mut adapters = System { dev: cfg.dev.clone(), socket: cfg.socket.clone(), bt, dids, v: me.clone() };
             run(&mut adapters, me.shared(), &rx, &cfg.files, &cfg.timing);
@@ -502,7 +561,11 @@ fn sensor_link(v: &Vehicle, request: &Path, socket: &Path) {
                     let s = v.0.drive_settings.lock().unwrap_or_else(PoisonError::into_inner).clone();
                     // devices: the wired ignition, with the maintainer's polarity, while the latch is added.
                     if let Line::Value(oneauto_sensors::chan::Chan::Ignition, x) = l {
-                        v.0.ignition.store(if !s.has("power") { 0 } else if (x > 0.5) == s.inputs_high { 2 } else { 1 }, SeqCst);
+                        let now = if !s.has("power") { 0 } else if (x > 0.5) == s.inputs_high { 2 } else { 1 };
+                        // Vehicle parts: the ignition came on: the remembered Bluetooth adapter is tried now.
+                        if v.0.ignition.swap(now, SeqCst) != 2 && now == 2 {
+                            v.0.bt.kick();
+                        }
                     }
                     if let Line::Value(oneauto_sensors::chan::Chan::Button, x) = l {
                         v.0.button.store(if s.pin_button == 0 { 0 } else if x > 0.5 { 1 } else { 2 }, SeqCst);

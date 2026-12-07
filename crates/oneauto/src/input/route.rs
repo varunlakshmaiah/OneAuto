@@ -34,6 +34,8 @@ struct Shared {
     to_phone: AtomicBool,
     region: Mutex<Option<Rect>>,
     knob: AtomicBool,
+    /// The screen's kind for the second knob's table (`parts::context`), an index into `knobmap::CONTEXTS`.
+    context: std::sync::atomic::AtomicU8,
     /// f-maps: the Map page shows: two fingers are a pinch (its zoom), not a pointer.
     pinch: AtomicBool,
     /// w1-calls: the UI's panel over the projection (a call ringing): pointers landing in it are the UI's.
@@ -50,7 +52,7 @@ impl Router {
     /// With the keys learnt in `controls` (tests: a file of their own).
     pub fn with_controls(controls: Controls) -> (Self, Receiver<UiInput>) {
         let (ui, rx) = sync_channel(UI_ROOM);
-        let shared = Shared { controls, to_phone: AtomicBool::new(false), region: Mutex::new(None), knob: AtomicBool::new(false), pinch: AtomicBool::new(false), panel: Mutex::new(None) };
+        let shared = Shared { controls, to_phone: AtomicBool::new(false), region: Mutex::new(None), knob: AtomicBool::new(false), context: Default::default(), pinch: AtomicBool::new(false), panel: Mutex::new(None) };
         (Self { shared: Arc::new(shared), ui }, rx)
     }
 
@@ -62,6 +64,13 @@ impl Router {
     pub fn set_screen(&self, s: Screen) {
         self.shared.to_phone.store(s == Screen::Projection, Relaxed);
         self.shared.pinch.store(s == Screen::Map, Relaxed);
+        let c = crate::parts::context(s);
+        self.shared.context.store(oneauto_ctl::knobmap::CONTEXTS.iter().position(|x| x.0 == c).unwrap_or(2) as u8, Relaxed);
+    }
+
+    /// The kind of page on screen, for the second knob's table.
+    pub fn context(&self) -> oneauto_ctl::knobmap::Context {
+        oneauto_ctl::knobmap::CONTEXTS[usize::from(self.shared.context.load(Relaxed)).min(4)].0
     }
 
     pub fn to_phone(&self) -> bool {

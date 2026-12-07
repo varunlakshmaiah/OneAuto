@@ -375,6 +375,11 @@ impl KeyRoute {
         self.act(action, true);
     }
 
+    /// The second knob's action, as the same key on any device would act (parts.rs).
+    pub fn knob(&mut self, a: Action) {
+        self.act(a, false);
+    }
+
     /// What `a` does, now. `repeat`: a held key acting again.
     fn act(&mut self, a: Action, repeat: bool) {
         match a {

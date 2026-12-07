@@ -1,0 +1,23 @@
+VERSION "OneAuto's example climate unit: example, not a real vehicle. Invented identifiers and scaling, for the tests, the simulator and as a template."
+
+NS_ :
+
+BS_:
+
+BU_: HVAC HU
+
+BO_ 1040 CLIMATE_STATE: 4 HVAC
+ SG_ SetTemp : 0|8@1+ (0.5,10) [16|32] "degC" Vector__XXX
+ SG_ FanSpeed : 8|4@1+ (1,0) [0|8] "" Vector__XXX
+ SG_ Mode : 12|3@1+ (1,0) [0|4] "" Vector__XXX
+ SG_ AcOn : 16|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ Recirc : 17|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ RearDefrost : 18|1@1+ (1,0) [0|1] "" Vector__XXX
+
+BO_ 1056 CLIMATE_CMD: 4 HU
+ SG_ SetTemp : 0|8@1+ (0.5,10) [16|32] "degC" Vector__XXX
+ SG_ FanSpeed : 8|4@1+ (1,0) [0|8] "" Vector__XXX
+ SG_ Mode : 12|3@1+ (1,0) [0|4] "" Vector__XXX
+ SG_ AcOn : 16|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ Recirc : 17|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ RearDefrost : 18|1@1+ (1,0) [0|1] "" Vector__XXX

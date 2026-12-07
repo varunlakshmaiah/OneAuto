@@ -17,6 +17,7 @@
 
 pub mod bus;
 pub mod canbox;
+pub mod climate;
 pub mod dbc;
 pub mod engine;
 pub mod frame;

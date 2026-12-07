@@ -73,6 +73,8 @@ pub mod screen;
 // f-radio: the Radio page.
 pub mod radio;
 pub mod vehicle;
+pub mod climate;
+pub mod parts;
 
 use app::{AppTile, ButtonId, DspChoice, DspCol, DspSlider, HomeCard, Icons, KeyCap, Live, MediaRow, MediaTile, RecentRow, SettingRow, StatusSlot, Theme};
 use keyboard::{Key, Keyboard, Layout};
@@ -106,6 +108,16 @@ pub enum UiInput {
     /// Security review 0.12.0: a key from a device whose process OneAuto doesn't trust (the canbox, through the CAN
     /// process): as `Key`, except that Enter never presses anything on a page that gates security (`gates_security`).
     Untrusted(UiKey),
+    /// Vehicle parts: a turn of the second knob that is not a scroll or a volume step: the page it is on decides (the map
+    /// zooms, the radio seeks, Climate sets the temperature); any other page ignores it.
+    Dial(Dial, i32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dial {
+    Zoom,
+    Tune,
+    Temperature,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -195,6 +207,9 @@ pub enum UiAction {
     OpenNavSearch,
     /// Offline navigation: the list of the route's stops.
     OpenNavStops,
+    /// Vehicle parts: the Climate page, and a Bluetooth OBD scan, pair or forget (the display thread runs it).
+    OpenClimate,
+    Parts(parts::PartsCmd),
     /// N-1: Settings › Phone and wireless › Network, and a command for the network helper (oneauto::net).
     OpenNetwork,
     Net(oneauto_net::proto::Cmd),
@@ -600,6 +615,10 @@ struct View {
     devices_mode: devices::Mode,
     devices_info: devices::Info,
     devices_go: Vec<devices::Go>,
+    /// Vehicle parts: the Climate page's model, a BLE tyre sensor's wheel being learnt, the Climate profiles found.
+    climate: climate::Model,
+    learn: Option<parts::Learn>,
+    profiles: Vec<String>,
     /// f-mesh: the Messages page's row count, whether it has its top button, the unread messages (the Apps tile).
     msg_rows: usize,
     msg_action: bool,
@@ -681,6 +700,9 @@ enum Typing {
 /// The longest text the keyboard takes.
 const TYPED: usize = 256;
 
+/// Where the Climate profiles (`*.profile`) are, beside the DBC files; oneauto-canup copies them to root's directory.
+pub const CLIMATE_DIR: &str = "/var/lib/oneauto/dbc";
+
 /// Settings' groups (the 2026-12 redesign): each a tile on Settings' home, its sections, and each section's rows top
 /// to bottom; every setting once. Phones also lists the paired phones (list rows, three a phone, after its own).
 /// At 800×480 a section's rows fit without scrolling: none takes more than the page's height under its Back.
@@ -711,17 +733,20 @@ pub const GROUPS: [(ButtonId, &str, &[(&str, &[ButtonId])]); 7] = [
         ("Hotspot", &[ButtonId::Hotspot]),
         ("Mesh radio", &[ButtonId::MeshShare, ButtonId::Messages]),
         ("Offline maps", &[ButtonId::MapsPage, ButtonId::SpeedAlert]),
+        ("Bluetooth", &[ButtonId::BtObd, ButtonId::BleTpms]),
     ]),
     (ButtonId::CatVehicle, "Vehicle", &[
-        ("Devices and sensors", &[ButtonId::Devices, ButtonId::DriveSensors]),
+        ("Devices and sensors", &[ButtonId::Devices, ButtonId::DriveSensors, ButtonId::ClimateProfile]),
         ("Controls", &[ButtonId::Controls]),
         ("Drive displays", &[ButtonId::DriveDemo, ButtonId::TestAlert]),
         ("Drive alerts", &[ButtonId::AlertCoolant, ButtonId::AlertBattery, ButtonId::AlertTyre]),
         ("Reverse camera", &[ButtonId::Camera]),
+        ("Knob and ring", &[ButtonId::Knob2, ButtonId::KnobMap, ButtonId::RingSwitch, ButtonId::RingBright]),
     ]),
     (ButtonId::CatPower, "Power", &[
         ("After the ignition", &[ButtonId::Grace, ButtonId::Shutdown, ButtonId::Bench]),
         ("Restart or power off", &[ButtonId::Restart, ButtonId::PowerOff, ButtonId::PowerButton]),
+        ("Cooling fan", &[ButtonId::FanSwitch, ButtonId::FanOff, ButtonId::FanFull]),
     ]),
     (ButtonId::CatSystem, "System", &[
         ("Software update", &[ButtonId::SoftwareUpdate]),
@@ -777,12 +802,12 @@ pub enum Ctl {
 /// for the grace period, a sheet for a longer list, the theme's pickers; else a link to its page or an action.
 pub fn kind(b: ButtonId) -> Ctl {
     match b {
-        ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile | ButtonId::HdmiOff | ButtonId::CallCleanup | ButtonId::SpeechVoice | ButtonId::SpeedAlert => Ctl::Switch,
+        ButtonId::Wireless | ButtonId::NetSwitch | ButtonId::Dsp | ButtonId::Bench | ButtonId::DriveDemo | ButtonId::OutProfile | ButtonId::HdmiOff | ButtonId::CallCleanup | ButtonId::SpeechVoice | ButtonId::SpeedAlert | ButtonId::BleTpms | ButtonId::FanSwitch | ButtonId::Knob2 | ButtonId::RingSwitch => Ctl::Switch,
         ButtonId::Night | ButtonId::AfterUnplug | ButtonId::Shutdown | ButtonId::MeshShare | ButtonId::UnitPreset | ButtonId::Performance => Ctl::Segmented,
         b if unit_field(b).is_some() => Ctl::Sheet,
-        ButtonId::Volume | ButtonId::VolStart | ButtonId::VolMax | ButtonId::BrightDay | ButtonId::BrightNight | ButtonId::Loudness | ButtonId::SpeechVolume | ButtonId::AlertCoolant | ButtonId::AlertBattery | ButtonId::AlertTyre => Ctl::Slider,
+        ButtonId::Volume | ButtonId::VolStart | ButtonId::VolMax | ButtonId::BrightDay | ButtonId::BrightNight | ButtonId::Loudness | ButtonId::SpeechVolume | ButtonId::AlertCoolant | ButtonId::AlertBattery | ButtonId::AlertTyre | ButtonId::FanOff | ButtonId::FanFull | ButtonId::RingBright => Ctl::Slider,
         ButtonId::Grace => Ctl::Chips,
-        ButtonId::DisplayMode | ButtonId::Tier | ButtonId::Dpi | ButtonId::AaLayout | ButtonId::TimeZone | ButtonId::OutCard | ButtonId::MicCard | ButtonId::Pinned | ButtonId::Backlight | ButtonId::PowerButton | ButtonId::Hotspot | ButtonId::Country => Ctl::Sheet,
+        ButtonId::DisplayMode | ButtonId::Tier | ButtonId::Dpi | ButtonId::AaLayout | ButtonId::TimeZone | ButtonId::OutCard | ButtonId::MicCard | ButtonId::Pinned | ButtonId::Backlight | ButtonId::PowerButton | ButtonId::Hotspot | ButtonId::Country | ButtonId::KnobMap | ButtonId::ClimateProfile => Ctl::Sheet,
         ButtonId::Theme => Ctl::Cores,
         ButtonId::Scheme => Ctl::Schemes,
         ButtonId::Restart | ButtonId::PowerOff => Ctl::Danger,
@@ -886,6 +911,14 @@ fn choices(v: &View, b: ButtonId) -> Option<(Vec<(String, String)>, Option<usize
         }
         ButtonId::Hotspot => of(&crate::settings::HOTSPOT_PASSWORD, &s.hotspot_password, &named(&[("forget", "New after Forget", "Paired phones get the new one by themselves"), ("start", "New at every start", "A forgotten phone can never join again")])),
         ButtonId::Country => of(&COUNTRIES, &s.wifi_country, &plain),
+        ButtonId::KnobMap => {
+            let names: Vec<&str> = crate::parts::KNOB_MAPS.iter().map(|m| m.0).collect();
+            (crate::parts::KNOB_MAPS.iter().map(|m| (m.1.to_string(), m.2.to_string())).collect(), names.iter().position(|n| *n == s.parts.knob_map))
+        }
+        ButtonId::ClimateProfile => {
+            let list: Vec<&str> = std::iter::once("").chain(v.profiles.iter().map(String::as_str)).collect();
+            of(&list, &s.parts.climate, &|x| if x.is_empty() { ("None".to_string(), "no Climate page".to_string()) } else { (x.to_string(), "a profile in dbc/ on the data partition".to_string()) })
+        }
         ButtonId::Night => of(&crate::settings::NIGHT_MODES, &s.night_mode, &named(&[("auto", "Auto", "follows the lights"), ("day", "Day", "always light"), ("night", "Night", "always dark")])),
         ButtonId::AfterUnplug => of(&crate::settings::AFTER_UNPLUG, &s.after_unplug, &named(&[("wait", "Wait for Connect", ""), ("reconnect", "Reconnect wirelessly", "")])),
         ButtonId::Shutdown => of(&SHUTDOWNS, &s.shutdown, &named(&[("poweroff", "Power off", ""), ("stay", "Stay on, dimmed", "")])),
@@ -944,6 +977,7 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
         ButtonId::CallCleanup => SettingChange::CallCleanup(!s.call_cleanup),
         ButtonId::SpeechVoice => SettingChange::SpeechVoice(!s.speech.voice),
         ButtonId::SpeedAlert => SettingChange::SpeedAlert(!s.navigation.speed_alert),
+        b @ (ButtonId::BleTpms | ButtonId::FanSwitch | ButtonId::FanOff | ButtonId::FanFull | ButtonId::Knob2 | ButtonId::KnobMap | ButtonId::RingSwitch | ButtonId::RingBright | ButtonId::ClimateProfile) => return parts::change(b, s, by, &v.profiles),
         ButtonId::SpeechVolume => SettingChange::SpeechVolumeStep(5 * by),
         ButtonId::Theme => SettingChange::Core(next(&crate::settings::CORES, &s.core)),
         ButtonId::Scheme => SettingChange::Scheme(next(&crate::settings::SCHEMES, &s.scheme)),
@@ -1070,6 +1104,14 @@ fn setting_row(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::CallCleanup => row(format!("Call clean-up: {}", on(s.call_cleanup)), "echo and noise removed from your voice on calls", false),
         ButtonId::SpeechVoice => row(format!("Voice prompts: {}", on(s.speech.voice)), "offline turn-by-turn directions, spoken over the music", false),
         ButtonId::SpeedAlert => row(format!("Speed limit alert: {}", on(s.navigation.speed_alert)), "says the limit once when you go over it", false),
+        b if let Some((text, note, linkish)) = parts::settings_text(b, s) => match b {
+            ButtonId::BtObd => link(&text, note),
+            ButtonId::FanOff | ButtonId::FanFull | ButtonId::RingBright => row(text, note, true),
+            _ => {
+                let _ = linkish;
+                row(text, note, false)
+            }
+        },
         ButtonId::SpeechVolume => row(format!("Voice volume: {} %", s.speech.volume), "", true),
         ButtonId::Theme => row(format!("Layout: {}", theme::CORES[theme::index(&crate::settings::CORES, &s.core)].0), "the shape of every screen", false),
         ButtonId::Scheme => row(format!("Colours: {}", theme::SCHEMES[theme::index(&crate::settings::SCHEMES, &s.scheme)].name), "any colour scheme works with any layout", false),
@@ -1177,6 +1219,10 @@ fn control(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::CallCleanup => ("Call clean-up".into(), s.call_cleanup),
         ButtonId::SpeechVoice => ("Voice prompts".into(), s.speech.voice),
         ButtonId::SpeedAlert => ("Speed limit alert".into(), s.navigation.speed_alert),
+        ButtonId::BleTpms => ("Bluetooth tyre sensors".into(), s.parts.ble_tpms),
+        ButtonId::FanSwitch => ("Fan".into(), s.parts.fan),
+        ButtonId::Knob2 => ("Second knob".into(), s.parts.knob2),
+        ButtonId::RingSwitch => ("LED ring".into(), s.parts.ring),
         ButtonId::Dsp => (name, s.dsp.on && dsp_off(v).is_none()),
         ButtonId::Bench => (name, v.bench),
         ButtonId::DriveDemo => (name, s.drive.demo),
@@ -1797,6 +1843,8 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
         // R114: the pinned slot opens its app's page, as its tile does.
         ButtonId::RailPinned => action(v, apps::pinned(&v.settings.pinned, v.phone, &v.wireless).open),
         ButtonId::Drive => Some(UiAction::OpenDrive),
+        ButtonId::OpenClimate => Some(UiAction::OpenClimate),
+        b if climate::key(b).is_some() => climate::press(&v.climate, b),
         ButtonId::Camera => Some(UiAction::OpenCamera),
         ButtonId::ModeKeep => Some(UiAction::KeepMode),
         ButtonId::SupportBundle => Some(UiAction::SupportBundle),
@@ -2072,7 +2120,7 @@ fn back(v: &View) -> UiAction {
         (Screen::NowPlaying | Screen::Video, None) => UiAction::OpenMedia,
         (Screen::Queue, _) => UiAction::OpenNowPlaying,
         (Screen::ConnectWired | Screen::ConnectWireless, _) => UiAction::OpenConnect,
-        (Screen::Drive, _) => UiAction::OpenVehicle,
+        (Screen::Drive | Screen::Climate, _) => UiAction::OpenVehicle,
         (Screen::Settings | Screen::Diagnostics | Screen::Messages, _) => UiAction::OpenApps,
         (Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::About | Screen::Network | Screen::Maps, _) => UiAction::OpenSettings,
         // N-2: About's Check for update opens the Software update page; Back goes there again.
@@ -2380,7 +2428,8 @@ fn controls(v: &View, phone: bool) -> Vec<ButtonId> {
         Screen::Apps => apps::listed(phone, &v.wireless).iter().map(|a| a.open).collect(),
         Screen::Settings => settings_controls(v),
         Screen::Vehicle if v.codes_open => vec![ButtonId::ReadCodes, ButtonId::ClearCodes, ButtonId::CodesBack],
-        Screen::Vehicle => vec![ButtonId::Drive, ButtonId::Codes, ButtonId::Log, ButtonId::ResetTrip],
+        Screen::Vehicle => [ButtonId::Drive, ButtonId::Codes, ButtonId::Log, ButtonId::ResetTrip].into_iter().chain(v.climate.available().then_some(ButtonId::OpenClimate)).collect(),
+        Screen::Climate => vec![ButtonId::Back, ButtonId::ClimTempDown, ButtonId::ClimTempUp, ButtonId::ClimFanDown, ButtonId::ClimFanUp, ButtonId::ClimMode, ButtonId::ClimAc, ButtonId::ClimRecirc, ButtonId::ClimDefrost],
         Screen::Drive => drive::controls(v.drive_view),
         Screen::Map => {
             let mode = match v.guide.phase() {
@@ -2509,7 +2558,7 @@ fn media_key(v: &View, i: usize) -> Option<UiAction> {
 pub fn page_kind(s: Screen) -> PageKind {
     match s {
         // b2-split: the projection inside the shell takes the bottom bar's height too (800x480 is short).
-        Screen::Apps | Screen::Settings | Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::Messages | Screen::About | Screen::Maps | Screen::NavSearch | Screen::NavStops | Screen::Network | Screen::SoftwareUpdate | Screen::Projection => PageKind::Tall,
+        Screen::Apps | Screen::Settings | Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::Messages | Screen::About | Screen::Maps | Screen::NavSearch | Screen::NavStops | Screen::Climate | Screen::Network | Screen::SoftwareUpdate | Screen::Projection => PageKind::Tall,
         Screen::Map => PageKind::Map,
         _ => PageKind::Normal,
     }
@@ -2808,6 +2857,7 @@ impl Ui {
         (v.settings, v.bench) = (s.clone(), bench);
         v.guide.apply(s); // the voice on or off, its level
         v.guide.set_speed_alert(s.navigation.speed_alert);
+        v.profiles = parts::profiles(std::path::Path::new(CLIMATE_DIR));
         crate::units::set(s.units());
         self.app.global::<app::DriveData>().set_speed_unit(s.units().speed_unit().into());
         drop(v);
@@ -3454,6 +3504,9 @@ impl Ui {
         if changed && s == Screen::NavStops {
             self.view.borrow_mut().nav_seen = None;
             self.nav_sync();
+        }
+        if changed && s == Screen::Climate {
+            self.show_climate();
         }
         if changed && s == Screen::NavSearch {
             let mut v = self.view.borrow_mut();
@@ -4621,6 +4674,7 @@ impl Ui {
             UiInput::Key(k) => return self.key(k, false),
             UiInput::Repeat(k) => return self.key(k, true),
             UiInput::Pinch(d) => return self.view.borrow_mut().map.pinch(d),
+            UiInput::Dial(d, by) => return self.dial(d, by),
             // Made a Key (or dropped) at the top of this function.
             UiInput::Untrusted(k) => return self.key(k, false),
         };
@@ -5051,6 +5105,17 @@ impl Ui {
         let lights = info.values.iter().find(|v| v.0 == oneauto_sensors::chan::Chan::Lights).map(|v| (v.1 > 0.5) == self.view.borrow().settings.drive.inputs_high);
         self.lights(lights);
         let mut v = self.view.borrow_mut();
+        // Vehicle parts: a BLE tyre sensor's wheel being learnt: the first sensor whose pressure moves.
+        info.parts.learn = v.learn.clone();
+        if let Some(l) = v.learn.clone() {
+            let heard: Vec<(String, f64)> = info.heard.iter().map(|h| (h.0.clone(), h.1)).collect();
+            let taken: Vec<String> = v.settings.drive.tyres.iter().enumerate().filter(|(c, t)| *c != l.corner && !t.is_empty()).map(|(_, t)| t.clone()).collect();
+            if let Some(id) = l.feed(&heard, &taken) {
+                v.learn = None;
+                info.parts.learn = None;
+                self.actions.borrow_mut().push(UiAction::SetSetting(parts::learnt(l.corner, &id)));
+            }
+        }
         if v.devices_info != info {
             v.devices_info = info;
             drop(v);
@@ -5162,6 +5227,66 @@ impl Ui {
         self.view.borrow().screen == Screen::Devices
     }
 
+    /// Vehicle parts: the Climate page's model, from a light gathering (the channels and the CAN process's statuses), twice a
+    /// second while the Vehicle or Climate page is shown. The page's key and the Climate page follow it.
+    pub fn climate_wanted(&self) -> bool {
+        matches!(self.view.borrow().screen, Screen::Vehicle | Screen::Climate)
+    }
+
+    pub fn set_climate(&mut self, info: &devices::Info) {
+        let mut m = climate::Model::from_info(info);
+        let mut v = self.view.borrow_mut();
+        m.pending = v.climate.pending.clone();
+        if v.climate != m {
+            v.climate = m;
+            let (now, screen) = (v.climate.available(), v.screen);
+            drop(v);
+            self.app.set_clim_available(now);
+            if screen == Screen::Climate {
+                self.show_climate();
+            }
+        }
+    }
+
+    /// Vehicle parts: what the ring shows of the UI's state: night, a call, a speed limit exceeded.
+    pub fn ring_state(&self) -> (bool, bool, bool) {
+        let v = self.view.borrow();
+        (v.settings.night, on_call(&v), self.app.global::<Live>().get_nav_speeding())
+    }
+
+    /// The Climate page's properties from its model.
+    fn show_climate(&mut self) {
+        let v = self.view.borrow();
+        let p = climate::page(&v.climate, crate::units::cur());
+        drop(v);
+        self.app.set_clim_title(p.title.into());
+        self.app.set_clim_note(p.note.into());
+        self.app.set_clim_temp(p.temp.into());
+        self.app.set_clim_fan(p.fan.into());
+        self.app.set_clim_mode(p.mode.into());
+        self.app.set_clim_ac(p.ac);
+        self.app.set_clim_recirc(p.recirc);
+        self.app.set_clim_defrost(p.defrost);
+        self.app.set_clim_sendable(p.sendable);
+    }
+
+    /// The second knob's turn that is not a scroll or a volume step: the page it is on decides.
+    fn dial(&mut self, d: Dial, by: i32) {
+        let (screen, a) = {
+            let v = self.view.borrow();
+            let a = match (d, v.screen) {
+                (Dial::Temperature, Screen::Climate) => climate::dial(&v.climate, by),
+                (Dial::Tune, Screen::Radio | Screen::Emergency) => Some(UiAction::Radio(crate::radio::RadioCmd::Seek(by > 0))),
+                _ => None,
+            };
+            (v.screen, a)
+        };
+        if d == Dial::Zoom && screen == Screen::Map {
+            self.view.borrow_mut().map.zoom(by.signum());
+        }
+        self.actions.borrow_mut().extend(a);
+    }
+
     /// devices: the page's rows, line and top button from the view, each set only when it changed.
     fn show_devices(&mut self) {
         let mut v = self.view.borrow_mut();
@@ -5200,6 +5325,24 @@ impl Ui {
             }
             devices::Go::Can(c) => Some(UiAction::Can(c)),
             devices::Go::Ui(a) => Some(*a),
+            devices::Go::Parts(parts::PartsCmd::Learn(c)) => {
+                let heard: Vec<(String, f64)> = self.view.borrow().devices_info.heard.iter().map(|h| (h.0.clone(), h.1)).collect();
+                let l = parts::Learn::new(c, &heard);
+                let mut v = self.view.borrow_mut();
+                v.devices_info.parts.learn = Some(l.clone());
+                v.learn = Some(l);
+                drop(v);
+                self.show_devices();
+                None
+            }
+            devices::Go::Parts(parts::PartsCmd::LearnCancel) => {
+                let mut v = self.view.borrow_mut();
+                (v.learn, v.devices_info.parts.learn) = (None, None);
+                drop(v);
+                self.show_devices();
+                None
+            }
+            devices::Go::Parts(c) => Some(UiAction::Parts(c)),
             devices::Go::OpenControls => Some(UiAction::OpenControls),
             devices::Go::Preview => Some(UiAction::OpenCamera),
             devices::Go::StayOn => Some(UiAction::StayOn),
@@ -5499,13 +5642,25 @@ mod tests {
                 vec!["Hotspot password: new after Forget | paired phones get the new one by themselves | false".into()],
                 vec!["Share my position: off | with the mesh radio's other units | false".into(), "Messages | the off-grid mesh messenger | false | link".into()],
                 vec!["Maps | installed map packs, check their files | false | link".into(), "Speed limit alert: off | says the limit once when you go over it | false".into()],
-                vec!["Devices | detect and add the OBD adapter, sensors, clock, inputs and knob | false | link".into(), "Sensors and tyres | IMU calibration, tyre sensors, each sensor's state | false | link".into()],
+                vec!["Bluetooth OBD-II adapter | scan, pair and forget under Devices | false | link".into(), "Bluetooth tyre sensors: off | looks for sensors over Bluetooth; learn their wheels under Devices | false".into()],
+                vec![
+                    "Devices | detect and add the OBD adapter, sensors, clock, inputs and knob | false | link".into(),
+                    "Sensors and tyres | IMU calibration, tyre sensors, each sensor's state | false | link".into(),
+                    "Climate profile: none | a file in dbc/ on the data partition | false".into(),
+                ],
                 vec!["Controls | keys, remotes, knobs and the steering wheel's buttons | false | link".into()],
                 vec!["Demo drive: off | a synthetic drive in place of the car and the sensors | false".into(), "Test alert | the strip, the block and the takeover, once | false | link".into()],
                 vec!["Coolant alert: 105 °C | the takeover from 7 °C more | true".into(), "Battery alert: below 11.8 V |  | true".into(), "Tyre alert: below 1.90 bar | a puncture below 70 % of it | true".into()],
                 vec!["Reverse camera | its picture now; set it up under Devices | false | link".into()],
+                vec![
+                    "Second knob: off | three GPIO pins; set under Devices | false".into(),
+                    "Knob turn: Default | what a turn does on each kind of page | false".into(),
+                    "LED ring: off | WS2812 on SPI0; needs dtparam=spi=on in config.txt | false".into(),
+                    "Ring brightness: 25 % |  | true".into(),
+                ],
                 vec!["Grace period: 5:00 | from ignition off to the end | true".into(), "At its end: power off | low voltage always powers off | false".into(), "Bench mode: off | resets at boot | false".into()],
                 vec!["Restart | the Pi starts again; Android Auto reconnects | false | link".into(), "Power off | a clean shutdown; the Pi waits for power again | false | link".into(), "Power button: off | tap: screen off or on; hold 2 s: power off; wiring in docs/user/power-button-wiring.md | false".into()],
+                vec!["Fan: off | a fan on GPIO 24 by the CPU's temperature | false".into(), "Fan off below: 55 °C |  | true".into(), "Fan full at: 75 °C |  | true".into()],
                 vec!["Software update | check for and install a new version | false | link".into()],
                 vec!["Time zone: Asia/Kolkata |  | false".into(), "Clock: 12 hour |  | false".into(), "Date: Day, month |  | false".into()],
                 vec!["Performance: off | video and audio on core 3, the rest on the others; takes effect at once | false".into()],
@@ -5524,9 +5679,9 @@ mod tests {
              "Units: Metric", "Speed: km/h", "Distance: km", "Temperature: °C", "Pressure: bar", "Fuel economy: L/100 km", "Altitude: m", "Coordinates: Decimal degrees", "Backlight: PWM on GPIO 18", "Turn the screen off with the ignition: off",
              "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources", "Call clean-up: on", "Voice prompts: on", "Voice volume: 80 %",
              "Pair phone", "Wireless: off", "After unplugging: reconnect wirelessly", "Video: 1080p", "DPI: 200", "Android Auto layout: strip",
-             "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages", "Maps", "Speed limit alert: off",
-             "Devices", "Sensors and tyres", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera",
-             "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Restart", "Power off", "Power button: off", "Software update", "Time zone: UTC", "Clock: 24 hour", "Date: Day, month", "Performance: off", "Diagnostics", "About", "Save a support bundle"]
+             "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages", "Maps", "Speed limit alert: off", "Bluetooth OBD-II adapter", "Bluetooth tyre sensors: off",
+             "Devices", "Sensors and tyres", "Climate profile: none", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera", "Second knob: off", "Knob turn: Default", "LED ring: off", "Ring brightness: 25 %",
+             "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Restart", "Power off", "Power button: off", "Fan: off", "Fan off below: 55 °C", "Fan full at: 75 °C", "Software update", "Time zone: UTC", "Clock: 24 hour", "Date: Day, month", "Performance: off", "Diagnostics", "About", "Save a support bundle"]
         );
     }
 
@@ -5688,7 +5843,7 @@ mod tests {
         assert_eq!(action(&mut v, ButtonId::Back), Some(UiAction::OpenApps), "then out of Settings");
         v.narrow = false;
         action(&mut v, ButtonId::CatPower);
-        assert_eq!(settings_controls(&v), [ButtonId::Back, ButtonId::Sect0, ButtonId::Sect1, ButtonId::Grace, ButtonId::Shutdown, ButtonId::Bench], "side by side");
+        assert_eq!(settings_controls(&v), [ButtonId::Back, ButtonId::Sect0, ButtonId::Sect1, ButtonId::Sect2, ButtonId::Grace, ButtonId::Shutdown, ButtonId::Bench], "side by side");
     }
 
     /// O-1: Settings › System's Restart and Power off ask first: the first press changes the row to the question, a

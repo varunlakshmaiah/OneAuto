@@ -24,6 +24,7 @@ oneauto-mesh = { path = "../oneauto-mesh" }
 oneauto-sensors = { path = "../oneauto-sensors" }
 # vehnet: the vehicle networks' line protocol and settings (the CAN process is its own binary).
 oneauto-can = { path = "../oneauto-can" }
+oneauto-ctl = { path = "../oneauto-ctl" }
 # f-radio: the radio's protocol, its arbiter's settings and, for the simulator, its engine (tier 3).
 oneauto-radio = { path = "../oneauto-radio" }
 # O-18 and N-2: About's slot line (slots::booted), the Software update page, its check and download, and the trial's

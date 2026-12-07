@@ -3574,6 +3574,7 @@ dependencies = [
  "oneauto-btmusic",
  "oneauto-camera",
  "oneauto-can",
+ "oneauto-ctl",
  "oneauto-data",
  "oneauto-dsp",
  "oneauto-guidance",
@@ -3640,6 +3641,10 @@ dependencies = [
  "oneauto-sensors",
  "rustix 1.1.6",
 ]
+
+[[package]]
+name = "oneauto-ctl"
+version = "0.19.0"
 
 [[package]]
 name = "oneauto-data"
@@ -3751,10 +3756,12 @@ dependencies = [
 name = "oneauto-obd"
 version = "0.19.0"
 dependencies = [
+ "futures-lite",
  "libc",
  "log",
  "oneauto-data",
  "rustix 1.1.6",
+ "zbus",
 ]
 
 [[package]]
