@@ -208,7 +208,7 @@ Planned work, roughly in order. Nothing here is built yet unless marked; contrib
 **Next**
 - [ ] Dashcam and CSI camera: recording, retention and incident protection are software complete and simulated, untested on hardware; the Dashcam page (Apps), Settings rows, status-bar dot and incident strip are built and rendered in all five cores (docs/user/dashcam.md)
 - [ ] Download updates to the large media partition instead of the 128 MB data partition (decided against for now: a read-write window on exFAT is unsafe, see [update-staging](docs/dev/update-staging.md); today's 52 MB bundle fits; revisit with a larger data partition at the next layout change)
-- [ ] ADS-B and AIS decoders in the image, so aircraft and ships appear on the map (the radio modes and map layers exist)
+- [ ] ADS-B and AIS decoders in the image, so aircraft and ships appear on the map (the radio modes and map layers exist) (0.19.0: DRM30, APRS, radiosondes and satellite passes are software complete and simulated; ADS-B and AIS are not)
 - [ ] Track Day: 0–100 km/h and quarter-mile timers, stored tracks and a results log (the lap timer exists)
 - [ ] Decode local AAC and opt-in mSBC calls in a restricted process, like Bluetooth music
 - [x] UI polish: draggable sliders (0.19.0: the drive alert sliders now drag, the others already did; Loudness stays a stepper) and the next turn beside Android Auto in Editorial and Mosaic (already worked; renders added for all five cores)
@@ -227,9 +227,9 @@ Planned work, roughly in order. Nothing here is built yet unless marked; contrib
 - [ ] Amateur transceiver support, for licensed operators
 
 **Car and controls**
-- [ ] Climate screen driven by CAN signals, for cars that expose them
-- [ ] Second knob, context-aware knob mapping and RGB rings
-- [ ] Pairing a Bluetooth OBD-II adapter (USB adapters work today)
+- [ ] Climate screen driven by CAN signals, for cars that expose them (0.19.0: software complete, simulated; untested on hardware)
+- [ ] Second knob, context-aware knob mapping and RGB rings (0.19.0: software complete, simulated; untested on hardware)
+- [ ] Pairing a Bluetooth OBD-II adapter (USB adapters work today) (0.19.0: software complete, simulated; untested on hardware)
 - [ ] A printable enclosure and mounting design
 
 **Media and calls**
@@ -243,11 +243,11 @@ Planned work, roughly in order. Nothing here is built yet unless marked; contrib
 
 **Using more of the Raspberry Pi 4** ([full table and plan](docs/dev/pi4-capabilities.md))
 - [ ] Monitor brightness and power over HDMI DDC/CI and CEC, so night mode dims HDMI screens
-- [ ] Bluetooth LE tyre sensors and BLE OBD-II adapters
-- [ ] Dashcam on the hardware H.264 encoder, with incident saves from the motion sensor
-- [ ] CSI camera (libcamera) for reverse and dash views
+- [ ] Bluetooth LE tyre sensors and BLE OBD-II adapters (0.19.0: software complete, simulated; untested on hardware)
+- [ ] Dashcam on the hardware H.264 encoder, with incident saves from the motion sensor (0.19.0: software complete, simulated; untested on hardware)
+- [ ] CSI camera (libcamera) for reverse and dash views (0.19.0: software complete, simulated; untested on hardware)
 - [ ] GPU-rendered UI and GPU vector maps (V3D), after measuring the boot-time cost (`[perf] renderer` setting and an opt-in Mesa image option exist; the renderer itself needs a Pi, see `docs/design/boot-6s.md`)
-- [ ] Core isolation for video and audio pacing; temperature-driven fan; power button
+- [ ] Core isolation for video and audio pacing; temperature-driven fan; power button (0.19.0: software complete, simulated; untested on hardware)
 - [ ] USB SSD boot; USB mass-storage mode for copying maps and music from a laptop (software complete, simulated with fakes; untested on hardware), hardware boot options page, I2S board output, second HDMI screen (software complete, headless renders; untested on hardware); main-screen rotation not offered
 - [ ] Second screen on HDMI 1; I2S DAC or amplifier HATs; DSI touchscreens
 
