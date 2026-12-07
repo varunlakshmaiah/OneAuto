@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Settings › Sound › Phone calls › Calibrate microphone: tap Start, say a sentence for 8 seconds, and the call microphone's
+// octave-band corrections are measured and saved (oneauto_dsp::mic_eq). Left, what is happening (or why the capture was
+// refused, in red), the live level meter, the 8 seconds' progress and what to do; right, the one action (Start, Cancel,
+// Try again), Reset and the corrections now set. A tall page: no bottom bar. Every target is 64 px tall or more.
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { ButtonId } from "types.slint";
+import { Panel, Label, Btn } from "parts.slint";
+
+export component MicCalPage inherits Rectangle {
+    in property <string> status;
+    in property <string> hint;
+    in property <string> current;
+    in property <string> action;
+    // 0 to 100 along the capture; below 0 no bar.
+    in property <int> percent: -1;
+    // The microphone's level now, 0 to 100.
+    in property <int> level;
+    in property <bool> failed;
+    in property <bool> reset-on;
+    in property <ButtonId> focused;
+    callback clicked(ButtonId);
+    property <length> g: Theme.gap;
+    property <length> top-h: Theme.tap;
+    property <length> back-w: max(Theme.tap * 1.5, root.width * 15%);
+    property <length> rw: max(Theme.tap * 3, root.width * 30%);
+    property <length> lw: root.width - root.rw - root.g;
+    property <length> pad: 16px * Theme.u;
+    property <length> btn-h: Theme.tap * 1.25;
+    Btn {
+        x: 0;
+        y: 0;
+        width: root.back-w;
+        height: root.top-h;
+        label: "Back";
+        icon: Icons.back;
+        focused: root.focused == ButtonId.back;
+        clicked => { root.clicked(ButtonId.back); }
+    }
+    Text {
+        x: root.back-w + root.g * 2;
+        y: 0;
+        width: root.lw - root.back-w - root.g * 2;
+        height: root.top-h;
+        text: Theme.race ? "CALIBRATE MICROPHONE" : "Calibrate microphone";
+        color: Theme.text;
+        font-family: Theme.head-font;
+        font-weight: Theme.head-weight;
+        font-size: Theme.t-m;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Panel {
+        x: 0;
+        y: root.top-h + root.g;
+        width: root.lw;
+        height: root.height - self.y;
+        clip: true;
+        VerticalLayout {
+            padding: root.pad;
+            spacing: 12px * Theme.u;
+            Text {
+                text: root.status;
+                color: root.failed ? Theme.bad : Theme.text;
+                font-family: Theme.head-font;
+                font-weight: Theme.head-weight;
+                font-size: Theme.t-l;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+            Label { text: "LEVEL"; }
+            // The live level: the bar fills with the voice.
+            Rectangle {
+                height: 28px * Theme.u;
+                border-radius: Theme.race ? 0px : self.height / 2;
+                background: Theme.raised;
+                Rectangle {
+                    x: 0;
+                    width: root.level <= 0 ? 0px : max(parent.height, parent.width * min(root.level, 100) / 100);
+                    border-radius: parent.border-radius;
+                    background: root.level > 92 ? Theme.bad : Theme.ok;
+                }
+            }
+            if root.percent >= 0: Label { text: "TIME"; }
+            if root.percent >= 0: Rectangle {
+                height: 14px * Theme.u;
+                border-radius: Theme.race ? 0px : self.height / 2;
+                background: Theme.raised;
+                Rectangle {
+                    x: 0;
+                    width: root.percent <= 0 ? 0px : max(parent.height, parent.width * min(root.percent, 100) / 100);
+                    border-radius: parent.border-radius;
+                    background: Theme.accent;
+                }
+            }
+            Text {
+                text: root.hint;
+                color: Theme.dim;
+                font-size: Theme.t-s;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-stretch: 1;
+            }
+        }
+    }
+    Btn {
+        x: root.width - root.rw;
+        y: root.top-h + root.g;
+        width: root.rw;
+        height: root.btn-h;
+        label: root.action;
+        primary: true;
+        focused: root.focused == ButtonId.mic-cal-start;
+        clicked => { root.clicked(ButtonId.mic-cal-start); }
+    }
+    Btn {
+        x: root.width - root.rw;
+        y: root.top-h + root.g + root.btn-h + root.g;
+        width: root.rw;
+        height: root.btn-h;
+        label: "Reset";
+        note: root.reset-on ? "back to no correction" : "nothing set";
+        focused: root.focused == ButtonId.mic-cal-reset;
+        clicked => { root.clicked(ButtonId.mic-cal-reset); }
+    }
+    Panel {
+        x: root.width - root.rw;
+        y: root.top-h + root.g + (root.btn-h + root.g) * 2;
+        width: root.rw;
+        height: root.height - self.y;
+        small: true;
+        clip: true;
+        VerticalLayout {
+            padding: 14px * Theme.u;
+            spacing: 6px * Theme.u;
+            Label { text: "CORRECTION NOW"; }
+            Text {
+                text: root.current;
+                color: Theme.text;
+                font-family: Theme.data-font;
+                font-size: Theme.t-s;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-stretch: 1;
+            }
+        }
+    }
+}

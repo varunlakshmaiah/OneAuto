@@ -18,6 +18,19 @@ octave-band shape toward the target without changing the overall level. A captur
 refused with a plain reason. Tested on synthetic pink noise through a dull, bumpy microphone (the spread between bands
 drops by more than 40 %).
 
-**Not built yet:** the guided "tap and talk" screen in Settings. The measuring and the design are done and tested, and the
-setting is applied during calls, but nothing yet records the capture or writes the setting, so for now it is edited by hand.
-The speech target is an approximate long-term speech shape, good to a few dB; judge it on a real microphone.
+### Calibrate microphone (tap and talk)
+
+Settings > Sound > Phone calls > **Calibrate microphone** opens the guided page. Press **Start**, then talk in your normal voice
+for 8 seconds, as on a call (read a few lines aloud; sit as you drive, music off). The level bar shows your voice (it should
+get past a third of the bar without reaching the end) and the time bar fills. At the end the corrections are measured and saved
+at once; the page lists them ("4 kHz -3 dB, ..."), or says "No correction needed". **Cancel** (or Back) throws the capture away.
+**Reset** puts the setting back to none. The page records the raw microphone, before any earlier correction or the call
+clean-up, so calibrating again starts from the real microphone.
+
+The page refuses, and changes nothing, when the capture is too short, too quiet ("speak up or move closer"), or clipped
+("speak softer or further away"); it says "No microphone" when no sound card can record (plug in a USB sound card or
+microphone), and "A call is on" while a call holds the microphone. The correction is applied to calls whether or not **Call
+clean-up** is on.
+
+Software complete, tested on synthetic captures and rendered in the simulator; not tried on a real microphone. The speech
+target is an approximate long-term speech shape, good to a few dB; judge it on a real microphone.

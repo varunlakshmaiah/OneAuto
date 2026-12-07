@@ -222,6 +222,8 @@ fn main() {
     // The mixer's queue is made here: the spoken directions' voice (tier 3: no thread, no helper before its first prompt) and
     // the audio thread below share it.
     let (audio, audio_rx) = AudioSink::new();
+    // Waits for the splash like audio; the mic setting or ONEAUTO_MIC names the device, else the first capture card.
+    let mic = Mic::spawn(outbox.clone(), std::env::var("ONEAUTO_MIC").ok(), first_commit.clone(), Some(hub.clone()));
     let link = UiLink {
         router: router.clone(),
         input: ui_input,
@@ -237,6 +239,7 @@ fn main() {
         net: net.clone(),
         update: update.clone(),
         speech: Some(std::sync::Arc::new(oneauto::speech::Voice::new(audio.clone(), &hub.get()))),
+        mic: Some(mic.clone()),
     };
     let screen = std::thread::Builder::new()
         .name("display".into())
@@ -292,8 +295,6 @@ fn main() {
     };
     let start_media = move || oneauto::media::run::run(gate, media_io, engine);
     std::thread::Builder::new().name("media".into()).spawn(start_media).expect("start the media thread");
-    // Waits for the splash like audio; the mic setting or ONEAUTO_MIC names the device, else the first capture card.
-    let mic = Mic::spawn(outbox.clone(), std::env::var("ONEAUTO_MIC").ok(), first_commit.clone(), Some(hub.clone()));
     let metadata = diag.metadata.clone();
     let phone_at = diag.boot.phone_connected.clone();
     let cert_state = diag.cert.clone();

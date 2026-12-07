@@ -232,7 +232,7 @@ Planned work, roughly in order. Nothing here is built yet unless marked; contrib
 
 **Media and calls**
 - [ ] Styled subtitles (0.19.0: ASS/SSA basic subset, tested with hostile files and renders) and more software video codecs (VP9, MPEG-2 and MPEG-4 are already in; AV1 via dav1d not added: needs a new package and plugin that could not be verified without a build)
-- [ ] Call audio: echo cancellation and noise suppression are in (0.16, synthetic signals only); microphone auto-EQ is partial in 0.19.0 (measurement, design and the `call_mic_eq` setting exist and are applied in calls; the guided tap-and-talk screen is not built), see [call audio](docs/user/call-audio.md)
+- [ ] Call audio: echo cancellation and noise suppression are in (0.16, synthetic signals only); microphone auto-EQ is software complete in 0.19.0, simulated and untested on a real microphone (measurement, design, the `call_mic_eq` setting applied in calls, and Settings > Sound > Phone calls > Calibrate microphone), see [call audio](docs/user/call-audio.md)
 
 **Boot and platform**
 - [ ] Reach 6 s from power-on (now about 7.8 s): smaller kernel, then bootloader settings (plan in `docs/design/boot-6s.md`; opt-in fast kernel and fast-boot profile coded, not built or timed on a Pi; software alone reaches about 7.0 to 7.5 s)

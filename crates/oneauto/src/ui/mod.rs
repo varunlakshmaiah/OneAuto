@@ -65,6 +65,7 @@ pub mod messages;
 // f-maps: the Map page.
 pub mod map;
 mod maps;
+pub mod miccal;
 // Offline navigation: search, route preview and guidance (tier 3).
 pub mod navigate;
 pub mod network;
@@ -191,6 +192,9 @@ pub enum UiAction {
     OpenAbout,
     /// Settings › Connections › Maps.
     OpenMaps,
+    /// Settings › Sound › Phone calls › Calibrate microphone, and its Start / Cancel (the display thread owns the capture).
+    OpenMicCal,
+    MicCalStart,
     /// Offline navigation: the search page (the Map page's Navigate key).
     OpenNavSearch,
     /// Offline navigation: the list of the route's stops.
@@ -702,7 +706,7 @@ pub const GROUPS: [Group; 7] = [
         ("Output and microphone", &[ButtonId::OutCard, ButtonId::MicCard, ButtonId::OutProfile]),
         ("Sound processing", &[ButtonId::Dsp, ButtonId::Equaliser, ButtonId::Speakers, ButtonId::Loudness]),
         ("Music sources", &[ButtonId::Sources]),
-        ("Phone calls", &[ButtonId::CallCleanup]),
+        ("Phone calls", &[ButtonId::CallCleanup, ButtonId::MicCalPage]),
         ("Spoken directions", &[ButtonId::SpeechVoice, ButtonId::SpeechVolume]),
     ]),
     (ButtonId::CatPhone, "Phone & Android Auto", &[
@@ -993,20 +997,20 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
 }
 
 /// A drive alert's slider let go at `f` (0 to 1 along its range): the value there, on the step grid of the stored unit
-/// (1 C, 0.1 V, 5 kPa), as the change from the value now; None when it would not move. The tap steps are unchanged.
-pub fn alert_slide(d: &crate::settings::DriveSettings, b: ButtonId, f: f32) -> Option<DriveChange> {
+/// (1 C, 0.1 V, 5 kPa), as an absolute value (the view lags the hub, so a step from the view's value could be wrong). The
+/// tap steps are unchanged.
+pub fn alert_slide(b: ButtonId, f: f32) -> Option<DriveChange> {
     use crate::settings::{BATTERY_LOW_DV, COOLANT_C, TYRE_LOW_KPA};
     let at = |(lo, hi): (u32, u32), grid: u32| {
         let raw = lo as f32 + f.clamp(0.0, 1.0) * (hi - lo) as f32;
-        ((raw / grid as f32).round() as u32 * grid).clamp(lo, hi) as i32
+        ((raw / grid as f32).round() as u32 * grid).clamp(lo, hi)
     };
-    let (target, now, c): (i32, i32, fn(i32) -> DriveChange) = match b {
-        ButtonId::AlertCoolant => (at(COOLANT_C, 1), d.coolant_c as i32, DriveChange::CoolantStep),
-        ButtonId::AlertBattery => (at(BATTERY_LOW_DV, 1), d.battery_low_dv as i32, DriveChange::BatteryStep),
-        ButtonId::AlertTyre => (at(TYRE_LOW_KPA, 5), d.tyre_low_kpa as i32, DriveChange::TyreStep),
+    Some(match b {
+        ButtonId::AlertCoolant => DriveChange::CoolantTo(at(COOLANT_C, 1)),
+        ButtonId::AlertBattery => DriveChange::BatteryTo(at(BATTERY_LOW_DV, 1)),
+        ButtonId::AlertTyre => DriveChange::TyreTo(at(TYRE_LOW_KPA, 5)),
         _ => return None,
-    };
-    (target != now).then(|| c(target - now))
+    })
 }
 
 /// The change a Settings slider dragged to `f` (0 to 1 along its track, the value in percent) asks for, in steps of 5 %
@@ -1014,7 +1018,7 @@ pub fn alert_slide(d: &crate::settings::DriveSettings, b: ButtonId, f: f32) -> O
 /// the value last asked for in this drag: the view lags the hub, so a drag's next step starts from it, not from the view.
 fn slide_change(v: &View, b: ButtonId, f: f32, last: bool, asked: &std::cell::Cell<Option<(ButtonId, u32)>>) -> Option<SettingChange> {
     let s = &v.settings;
-    if let Some(c) = alert_slide(&s.drive, b, f).filter(|_| last) {
+    if let Some(c) = alert_slide(b, f).filter(|_| last) {
         return Some(SettingChange::Drive(c));
     }
     let target = ((f.clamp(0.0, 1.0) * 20.0).round() * 5.0) as i32;
@@ -1107,6 +1111,7 @@ fn setting_row(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::MeshShare => row(format!("Share my position: {}", s.mesh_share), "with the mesh radio's other units", false),
         ButtonId::Messages => link("Messages", "the off-grid mesh messenger"),
         ButtonId::MapsPage => link("Maps", "installed map packs, check their files"),
+        ButtonId::MicCalPage => link("Calibrate microphone", "tap and talk for 8 seconds: evens out a dull or boomy microphone on calls"),
         ButtonId::MapLabels => row(format!("Map label language: {}", match s.map.label_language.as_str() { "local" => "local", "english" => "English", _ => "automatic" }), "the names the map's labels show; applies to new tiles", false),
         ButtonId::SpeechLanguage => row(format!("Spoken directions language: {}", match s.speech.language.as_str() { "hi" => "Hindi", "kn" => "Kannada", "ta" => "Tamil", "te" => "Telugu", _ => "English" }), "the language of the voice prompts; the screen stays in English", false),
         ButtonId::SoftwareUpdate => link("Software update", v.update_notice.as_deref().unwrap_or("check for and install a new version")),
@@ -1943,6 +1948,9 @@ fn action(v: &mut View, b: ButtonId) -> Option<UiAction> {
         ButtonId::Diagnostics => Some(UiAction::OpenDiagnostics),
         ButtonId::About => Some(UiAction::OpenAbout),
         ButtonId::MapsPage => Some(UiAction::OpenMaps),
+        ButtonId::MicCalPage => Some(UiAction::OpenMicCal),
+        ButtonId::MicCalStart => Some(UiAction::MicCalStart),
+        ButtonId::MicCalReset => Some(UiAction::SetSetting(SettingChange::CallMicEq(String::new()))),
         ButtonId::Equaliser => Some(UiAction::OpenEqualiser),
         ButtonId::Speakers => Some(UiAction::OpenSpeakers),
         ButtonId::DeletePreset => {
@@ -2109,7 +2117,7 @@ fn back(v: &View) -> UiAction {
         (Screen::ConnectWired | Screen::ConnectWireless, _) => UiAction::OpenConnect,
         (Screen::Drive, _) => UiAction::OpenVehicle,
         (Screen::Settings | Screen::Diagnostics | Screen::Messages, _) => UiAction::OpenApps,
-        (Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::About | Screen::Network | Screen::Maps, _) => UiAction::OpenSettings,
+        (Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::About | Screen::Network | Screen::Maps | Screen::MicCal, _) => UiAction::OpenSettings,
         // N-2: About's Check for update opens the Software update page; Back goes there again.
         (Screen::SoftwareUpdate, _) => UiAction::OpenAbout,
         (Screen::Camera, _) => UiAction::CloseCamera,
@@ -2452,6 +2460,7 @@ fn controls(v: &View, phone: bool) -> Vec<ButtonId> {
         Screen::Devices => [Some(ButtonId::Back), (!devices::page(v.devices_mode, &v.devices_info, &v.settings, Instant::now()).2.is_empty()).then_some(ButtonId::DevAction)].into_iter().flatten().collect(),
         Screen::About => vec![ButtonId::Back, ButtonId::SupportBundle, ButtonId::SoftwareUpdate],
         Screen::Maps => vec![ButtonId::Back, ButtonId::CheckMaps],
+        Screen::MicCal => vec![ButtonId::Back, ButtonId::MicCalStart, ButtonId::MicCalReset],
         Screen::Messages => [Some(ButtonId::Back), v.msg_action.then_some(ButtonId::DevAction)].into_iter().flatten().collect(),
         Screen::Radio => v.radio.controls(),
         Screen::RadioTools => v.radio.tools_controls(),
@@ -2544,7 +2553,7 @@ fn media_key(v: &View, i: usize) -> Option<UiAction> {
 pub fn page_kind(s: Screen) -> PageKind {
     match s {
         // b2-split: the projection inside the shell takes the bottom bar's height too (800x480 is short).
-        Screen::Apps | Screen::Settings | Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::Messages | Screen::About | Screen::Maps | Screen::NavSearch | Screen::NavStops | Screen::Network | Screen::SoftwareUpdate | Screen::Projection => PageKind::Tall,
+        Screen::Apps | Screen::Settings | Screen::Equaliser | Screen::Speakers | Screen::Controls | Screen::Devices | Screen::Messages | Screen::About | Screen::Maps | Screen::MicCal | Screen::NavSearch | Screen::NavStops | Screen::Network | Screen::SoftwareUpdate | Screen::Projection => PageKind::Tall,
         Screen::Map => PageKind::Map,
         _ => PageKind::Normal,
     }
@@ -3381,6 +3390,19 @@ impl Ui {
         if changed && button.is_none() && self.app.get_focused() == ButtonId::UpdateAction {
             self.app.set_focused(ButtonId::Back);
         }
+    }
+
+    /// The Calibrate microphone page's model (the display thread's capture, each frame while it shows).
+    pub fn set_miccal(&mut self, p: &miccal::Page) {
+        let app = &self.app;
+        app.set_miccal_status(p.status.as_str().into());
+        app.set_miccal_hint(p.hint.as_str().into());
+        app.set_miccal_current(p.current.as_str().into());
+        app.set_miccal_action(p.action.into());
+        app.set_miccal_percent(p.percent);
+        app.set_miccal_level(p.level);
+        app.set_miccal_failed(p.failed);
+        app.set_miccal_reset_on(p.reset_on);
     }
 
     /// N-2: Home's line for an update's outcome or one found when online (none: the wireless line). Takes effect at
@@ -5542,7 +5564,7 @@ mod tests {
                     "Loudness: off | needs sound processing on | false".into(),
                 ],
                 vec!["Music sources | the card and USB drives | false | link".into()],
-                vec!["Call clean-up: on | echo and noise removed from your voice on calls | false".into()],
+                vec!["Call clean-up: on | echo and noise removed from your voice on calls | false".into(), "Calibrate microphone | tap and talk for 8 seconds: evens out a dull or boomy microphone on calls | false | link".into()],
                 vec!["Voice prompts: on | offline turn-by-turn directions, spoken over the music | false".into(), "Voice volume: 80 % |  | true".into()],
                 vec!["Pair phone | for wireless Android Auto | false | link".into()],
                 vec![format!("Wireless: on | {restart} | false"), "After unplugging: wait for Connect | the cable's phone, until you connect it | false".into()],
@@ -5574,7 +5596,7 @@ mod tests {
             shown,
             ["Night mode: night", "Brightness by day: 100 %", "Brightness by night: 50 %", "Layout: Race", "Colours: Race", "Pinned app: Settings", "Display: 1280x720", "Touch calibration",
              "Units: Metric", "Speed: km/h", "Distance: km", "Temperature: °C", "Pressure: bar", "Fuel economy: L/100 km", "Altitude: m", "Coordinates: Decimal degrees", "Backlight: PWM on GPIO 18", "Turn the screen off with the ignition: off",
-             "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources", "Call clean-up: on", "Voice prompts: on", "Voice volume: 80 %",
+             "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources", "Call clean-up: on", "Calibrate microphone", "Voice prompts: on", "Voice volume: 80 %",
              "Pair phone", "Wireless: off", "After unplugging: reconnect wirelessly", "Video: 1080p", "DPI: 200", "Android Auto layout: strip",
              "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages", "Maps", "Speed limit alert: off", "Map label language: automatic", "Spoken directions language: English",
              "Devices", "Sensors and tyres", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera",
@@ -5883,21 +5905,27 @@ mod tests {
         use crate::settings::{BATTERY_LOW_DV, COOLANT_C, DriveSettings, TYRE_LOW_KPA};
         use std::cell::Cell;
         let d = DriveSettings { coolant_c: 100, battery_low_dv: 118, tyre_low_kpa: 200, ..DriveSettings::default() };
-        assert_eq!(alert_slide(&d, ButtonId::AlertCoolant, 0.0), Some(DriveChange::CoolantStep(COOLANT_C.0 as i32 - 100)));
-        assert_eq!(alert_slide(&d, ButtonId::AlertCoolant, 1.0), Some(DriveChange::CoolantStep(COOLANT_C.1 as i32 - 100)));
-        assert_eq!(alert_slide(&d, ButtonId::AlertCoolant, 0.25), None, "the value it has already: no change");
-        assert_eq!(alert_slide(&d, ButtonId::AlertCoolant, 9.0), alert_slide(&d, ButtonId::AlertCoolant, 1.0), "past the end is the end");
-        assert_eq!(alert_slide(&d, ButtonId::AlertBattery, 1.0), Some(DriveChange::BatteryStep(BATTERY_LOW_DV.1 as i32 - 118)));
+        assert_eq!(alert_slide(ButtonId::AlertCoolant, 0.0), Some(DriveChange::CoolantTo(COOLANT_C.0)));
+        assert_eq!(alert_slide(ButtonId::AlertCoolant, 1.0), Some(DriveChange::CoolantTo(COOLANT_C.1)));
+        assert_eq!(alert_slide(ButtonId::AlertCoolant, 9.0), alert_slide(ButtonId::AlertCoolant, 1.0), "past the end is the end");
+        assert_eq!(alert_slide(ButtonId::AlertBattery, 1.0), Some(DriveChange::BatteryTo(BATTERY_LOW_DV.1)));
         // 120 + 0.5 * 140 = 190 kPa, on the 5 kPa grid.
-        assert_eq!(alert_slide(&d, ButtonId::AlertTyre, 0.5), Some(DriveChange::TyreStep(190 - 200)));
-        assert_eq!(alert_slide(&d, ButtonId::AlertTyre, 0.013), Some(DriveChange::TyreStep(TYRE_LOW_KPA.0 as i32 - 200)), "snaps to the grid, never below the range");
-        assert_eq!(alert_slide(&d, ButtonId::Volume, 0.5), None);
+        assert_eq!(alert_slide(ButtonId::AlertTyre, 0.5), Some(DriveChange::TyreTo(190)));
+        assert_eq!(alert_slide(ButtonId::AlertTyre, 0.013), Some(DriveChange::TyreTo(TYRE_LOW_KPA.0)), "snaps to the grid, never below the range");
+        assert_eq!(alert_slide(ButtonId::Volume, 0.5), None);
+        // The value is absolute: the same whatever the (lagging) view holds, and applying it twice is the same as once.
+        let mut s = d.clone();
+        s.apply(DriveChange::TyreTo(190));
+        s.apply(DriveChange::TyreTo(190));
+        assert_eq!(s.tyre_low_kpa, 190);
+        s.apply(DriveChange::CoolantTo(9999));
+        assert_eq!(s.coolant_c, COOLANT_C.1);
         // Through the Settings handler: only on release.
         let mut v = View::default();
         v.settings.drive = d;
         let asked = Cell::new(None);
         assert_eq!(slide_change(&v, ButtonId::AlertCoolant, 1.0, false, &asked), None);
-        assert_eq!(slide_change(&v, ButtonId::AlertCoolant, 1.0, true, &asked), Some(SettingChange::Drive(DriveChange::CoolantStep(15))));
+        assert_eq!(slide_change(&v, ButtonId::AlertCoolant, 1.0, true, &asked), Some(SettingChange::Drive(DriveChange::CoolantTo(COOLANT_C.1))));
     }
 
     #[test]
@@ -6657,5 +6685,30 @@ mod nav_tests {
         let row = |b: &[u8]| b[(8 * w * 4) as usize..((8 + 40) * w * 4) as usize].to_vec();
         assert_ne!(row(&before), row(&after), "the strip is drawn over the status bar's row");
         assert!(ui.app.global::<Live>().get_nav_own());
+    }
+}
+
+#[cfg(test)]
+mod miccal_tests {
+    use super::*;
+
+    /// Calibrate microphone: a link under Phone calls, a tall page whose Start goes to the display thread, whose Reset clears
+    /// the setting itself, and whose Back returns to Settings; the page's model reaches the screen.
+    #[test]
+    fn the_calibration_page_opens_starts_resets_and_shows_its_model() {
+        assert!(GROUPS.iter().flat_map(|g| g.2.iter()).any(|s| s.0 == "Phone calls" && s.1.contains(&ButtonId::MicCalPage)));
+        assert_eq!(action(&mut View::default(), ButtonId::MicCalPage), Some(UiAction::OpenMicCal));
+        let mut ui = Ui::new(800, 480);
+        ui.load_shell(false);
+        ui.set_screen(Screen::MicCal);
+        assert_eq!(ui.app.get_page_kind(), PageKind::Tall);
+        assert_eq!(controls(&ui.view.borrow(), false), [ButtonId::Back, ButtonId::MicCalStart, ButtonId::MicCalReset]);
+        ui.press(ButtonId::MicCalStart);
+        ui.press(ButtonId::MicCalReset);
+        assert_eq!(ui.take_actions(), [UiAction::MicCalStart, UiAction::SetSetting(SettingChange::CallMicEq(String::new()))]);
+        ui.input(UiInput::Key(UiKey::Back));
+        assert_eq!(ui.take_actions(), [UiAction::OpenSettings]);
+        ui.set_miccal(&miccal::Cal::default().page("0,0,0,0,0,-3,0"));
+        assert_eq!((ui.app.get_miccal_action().to_string(), ui.app.get_miccal_current().to_string(), ui.app.get_miccal_reset_on()), ("Start".into(), "4 kHz -3 dB".into(), true));
     }
 }

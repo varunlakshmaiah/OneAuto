@@ -2169,3 +2169,43 @@ fn render_aa_nav_to_png() {
         }
     }
 }
+
+/// Settings > Sound > Phone calls > Calibrate microphone: each state of the page in every layout (core) at 800x480 (and the
+/// big screen in Main), as PNGs in $ONEAUTO_RENDER_DIR/miccal for a look by eye; always checked to draw something.
+#[test]
+fn render_the_microphone_calibration_page() {
+    use oneauto::ui::miccal::{Cal, Page, Phase};
+    let dir = std::env::var_os("ONEAUTO_RENDER_DIR").map(|d| PathBuf::from(d).join("miccal"));
+    if let Some(d) = &dir {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let idle = Cal::default().page("");
+    let rec = Page { status: "Talk now".into(), hint: "Keep talking until the time bar is full. The level bar should move well past the first third but never reach the end.".into(), percent: 55, level: 62, action: "Cancel", current: "none (flat)".into(), ..Default::default() };
+    let mut done = Cal::default();
+    done.set_phase_for_render(Phase::Saved("0,2,0,-2,-4,-6,0".into()));
+    let saved = done.page("0,2,0,-2,-4,-6,0");
+    let mut quiet = Cal::default();
+    quiet.set_phase_for_render(Phase::Refused(oneauto_dsp::MicEqRefused::Quiet));
+    let refused = quiet.page("");
+    let mut nomic = Cal::default();
+    nomic.set_phase_for_render(Phase::NoMic);
+    let none = nomic.page("");
+    for (core, w, h) in [("main", 800u32, 480u32), ("race", 800, 480), ("cockpit", 800, 480), ("editorial", 800, 480), ("mosaic", 800, 480), ("main", 1920, 1080)] {
+        let settings = Settings { core: core.into(), scheme: if core == "race" { "race" } else { "amber" }.into(), ..Default::default() };
+        for (name, page) in [("idle", &idle), ("recording", &rec), ("saved", &saved), ("refused", &refused), ("nomic", &none)] {
+            let mut ui = Ui::new(w, h);
+            ui.load_shell(false);
+            ui.set_settings(&settings, false);
+            ui.tick(1_795_893_840);
+            ui.set_screen(Screen::MicCal);
+            ui.set_miccal(page);
+            ui.redraw();
+            let mut buf = vec![0u8; (w * h * 4) as usize];
+            assert!(ui.render_into(&mut buf), "{core} {name} drew nothing");
+            assert!(buf.chunks(4).any(|p| p[..3] != buf[..3]), "{core} {name}: one flat colour");
+            if let Some(d) = &dir {
+                save(&d.join(format!("{core}-{name}-{w}x{h}.png")), w, h, &buf);
+            }
+        }
+    }
+}

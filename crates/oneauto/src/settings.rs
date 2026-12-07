@@ -394,6 +394,10 @@ pub enum DriveChange {
     CoolantStep(i32),
     BatteryStep(i32),
     TyreStep(i32),
+    /// A slider let go: the value itself, not a step from what the screen showed (the view lags the hub).
+    CoolantTo(u32),
+    BatteryTo(u32),
+    TyreTo(u32),
     Tpms(bool),
     /// A corner (0 to 3) to a heard sensor's id, or "" for none; an id already at another corner leaves it.
     Tyre(usize, String),
@@ -511,6 +515,9 @@ impl DriveSettings {
             DriveChange::CoolantStep(by) => self.coolant_c = step(self.coolant_c, by, COOLANT_C),
             DriveChange::BatteryStep(by) => self.battery_low_dv = step(self.battery_low_dv, by, BATTERY_LOW_DV),
             DriveChange::TyreStep(by) => self.tyre_low_kpa = step(self.tyre_low_kpa, by, TYRE_LOW_KPA),
+            DriveChange::CoolantTo(v) => self.coolant_c = step(v, 0, COOLANT_C),
+            DriveChange::BatteryTo(v) => self.battery_low_dv = step(v, 0, BATTERY_LOW_DV),
+            DriveChange::TyreTo(v) => self.tyre_low_kpa = step(v, 0, TYRE_LOW_KPA),
             DriveChange::Tpms(on) => self.tpms = on,
             DriveChange::Tyre(corner, id) if corner < 4 && tyre_id_ok(&id) => {
                 self.tyres.resize(4, String::new());
@@ -884,10 +891,10 @@ pub fn check_strict(path: &Path) -> Result<(), String> {
     let table: toml::Table = text.parse().map_err(|e: toml::de::Error| format!("{}: {}", path.display(), e.message()))?;
     let canon = toml::Table::try_from(load(path)).map_err(|e| e.to_string())?;
     // Unknown keys are ignored by `load`, so they pass here too.
-    // A table written with fewer keys than the settings have (a field added since) is compared by its own keys.
+    // A table written with fewer keys than the settings have (a field added since) passes; a key the canonical table lacks (a typo) does not.
     fn differs(canon: &toml::Value, file: &toml::Value) -> bool {
         match (canon, file) {
-            (toml::Value::Table(c), toml::Value::Table(f)) => f.iter().any(|(k, v)| c.get(k).is_some_and(|c| differs(c, v))),
+            (toml::Value::Table(c), toml::Value::Table(f)) => f.iter().any(|(k, v)| c.get(k).is_none_or(|c| differs(c, v))),
             _ => canon != file,
         }
     }
@@ -953,6 +960,8 @@ pub enum SettingChange {
     /// N-1: Wi-Fi internet on or off.
     WifiInternet(bool),
     CallCleanup(bool),
+    /// The call microphone's corrections (`oneauto_dsp::mic_eq`'s text; empty: none).
+    CallMicEq(String),
     /// Spoken directions on or off, and their level in steps of percent.
     SpeechVoice(bool),
     SpeedAlert(bool),
@@ -1128,6 +1137,11 @@ impl SettingsHub {
             SettingChange::Wireless(on) => self.set(|s| s.wireless = on),
             SettingChange::WifiInternet(on) => self.set(|s| s.wifi_internet = on),
             SettingChange::CallCleanup(on) => self.set(|s| s.call_cleanup = on),
+            SettingChange::CallMicEq(t) if oneauto_dsp::mic_eq_parse(&t).is_some() => self.set(|s| s.call_mic_eq = t),
+            SettingChange::CallMicEq(t) => {
+                log::warn!("settings: call_mic_eq {t:?} is not seven whole dB within 9; ignored");
+                false
+            }
             SettingChange::SpeechVoice(on) => self.set(|s| s.speech.voice = on),
             SettingChange::SpeechLanguage(l) if SPEECH_LANGUAGE.contains(&l.as_str()) => self.set(|s| s.speech.language = l),
             SettingChange::MapLabelLanguage(l) if LABEL_LANGUAGE.contains(&l.as_str()) => self.set(|s| s.map.label_language = l),

@@ -903,3 +903,18 @@ fn perf_renderer() {
     save(&p, &l).unwrap();
     assert!(std::fs::read_to_string(&p).unwrap().contains("[perf]\nrenderer = \"gpu\""));
 }
+
+/// `SettingChange::CallMicEq` (the calibration page's result and Reset): a valid seven-band text is kept and saved, an
+/// invalid one is ignored, the empty text resets.
+#[test]
+fn call_mic_eq_changes_are_validated() {
+    let p = dir("miceq-change").join("settings.toml");
+    let hub = SettingsHub::new(Settings::default(), p.clone());
+    hub.apply(SettingChange::CallMicEq("0,2,0,-2,-4,-6,0".into()));
+    hub.apply(SettingChange::CallMicEq("40,0,0,0,0,0,0".into()));
+    hub.apply(SettingChange::CallMicEq("loud".into()));
+    assert_eq!(hub.get().call_mic_eq, "0,2,0,-2,-4,-6,0");
+    assert_eq!(load(&p).call_mic_eq, "0,2,0,-2,-4,-6,0", "saved");
+    hub.apply(SettingChange::CallMicEq(String::new()));
+    assert_eq!(hub.get().call_mic_eq, "");
+}

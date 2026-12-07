@@ -119,6 +119,8 @@ pub enum Action {
     Power(crate::power::Request),
     /// N-1: a command for the network helper (Settings › Network).
     Net(oneauto_net::proto::Cmd),
+    /// Start (or Cancel) on the Calibrate microphone page.
+    MicCal,
     /// N-2: the Software update page's action, for the update worker.
     Update(oneauto_update::ui::Button),
     /// f-install: the camera by hand (the Camera tile, the Devices preview) on or off.
@@ -412,6 +414,8 @@ impl Controller {
             UiAction::OpenAudioPage => vec![Action::AudioPage],
             UiAction::OpenAbout => self.open(Screen::About),
             UiAction::OpenMaps => self.open(Screen::Maps),
+            UiAction::OpenMicCal => self.open(Screen::MicCal),
+            UiAction::MicCalStart => vec![Action::MicCal],
             UiAction::OpenNavSearch => self.open(Screen::NavSearch),
             UiAction::OpenNavStops => self.open(Screen::NavStops),
             UiAction::OpenNetwork => self.open(Screen::Network),
@@ -750,6 +754,8 @@ pub struct UiLink {
     pub update: crate::update::UpdateLink,
     /// Offline navigation's spoken directions (None: silent, tests).
     pub speech: Option<Arc<crate::speech::Voice>>,
+    /// The Calibrate microphone page's capture (None: no microphone thread, tests).
+    pub mic: Option<crate::audio::mic::Mic>,
 }
 
 /// The media thread's end of the UI (R163): the player's commands go to `cmds` (none until the media
@@ -871,6 +877,8 @@ struct Thread<D> {
     diag_seen: Option<u64>,
     /// N-2: the update model's version the UI shows, the page shown last pass, and when Home's update line first came.
     update_seen: Option<u64>,
+    /// The Calibrate microphone page's capture.
+    miccal: crate::ui::miccal::Cal,
     update_shown: bool,
     update_notice_since: Option<Instant>,
     /// Decoder restarts so far, for the one log line each gets (I2).
@@ -941,7 +949,7 @@ struct Thread<D> {
 impl<D: VideoDecoder> Thread<D> {
     fn new(rx: VideoRx, first_commit: FirstCommit, cursor: CursorPos, link: UiLink) -> Self {
         let (ctl, pacer, decoder_retry) = (Controller::new(), Pacer::new(REFRESH), Instant::now());
-        Self { rx, ctl, pacer, decoder: None, decoder_retry, first_commit, cursor, link, settings_seen: None, mode: String::new(), reopen: false, diag_seen: None, update_seen: None, update_shown: false, update_notice_since: None, restarts: 0, off: None, off_read: None, net_scan: None, net_pause: None, media_seen: None, bt_vol: None, bt_hub_ver: None, bt_target: None, folders: std::sync::mpsc::channel(), power_seen: None, vehicle_shown: None, drive_shown: None, devices_shown: None, drive_cfg: Default::default(), first_flip: None, shell: false, local: None, layout: LayoutMode::default(), nav: Default::default(), delay: DecodeDelay::default(), cam: Default::default(), camera_cfg: Default::default(), batt_cut: false, battery: None, trial: None, reverting: false, screen_cfg: Default::default(), tz: String::new(), night_seen: None, fix: None, fix_read: false, fix_at: None, support_rx: None, radio_owned: false, batt_trusted: None, fast: false }
+        Self { rx, ctl, pacer, decoder: None, decoder_retry, first_commit, cursor, link, settings_seen: None, mode: String::new(), reopen: false, diag_seen: None, update_seen: None, miccal: Default::default(), update_shown: false, update_notice_since: None, restarts: 0, off: None, off_read: None, net_scan: None, net_pause: None, media_seen: None, bt_vol: None, bt_hub_ver: None, bt_target: None, folders: std::sync::mpsc::channel(), power_seen: None, vehicle_shown: None, drive_shown: None, devices_shown: None, drive_cfg: Default::default(), first_flip: None, shell: false, local: None, layout: LayoutMode::default(), nav: Default::default(), delay: DecodeDelay::default(), cam: Default::default(), camera_cfg: Default::default(), batt_cut: false, battery: None, trial: None, reverting: false, screen_cfg: Default::default(), tz: String::new(), night_seen: None, fix: None, fix_read: false, fix_at: None, support_rx: None, radio_owned: false, batt_trusted: None, fast: false }
     }
 
     /// b2-split: the layout the video is placed by: the setting's, or Full for now.
@@ -1335,6 +1343,15 @@ impl<D: VideoDecoder> Thread<D> {
             diag.sensors = crate::vehicle::drive::sensor_lines(self.link.vehicle.drive_started().then(|| self.link.vehicle.drive()));
             u.set_diag(&diag);
         }
+        // The Calibrate microphone page: the capture's periods in, its model out, the result saved; leaving the page cancels.
+        if self.ctl.screen() == Screen::MicCal {
+            if let Some(text) = self.miccal.poll(Instant::now(), crate::audio::mic::missing()) {
+                self.link.hub.apply(SettingChange::CallMicEq(text));
+            }
+            u.set_miccal(&self.miccal.page(&self.link.hub.get().call_mic_eq));
+        } else if self.miccal.recording() {
+            self.miccal.cancel();
+        }
         // N-2: the Software update page's model, while it is shown (the worker reads root's status file twice a second);
         // Home's line for an update's outcome or one found, for two minutes after it is first seen.
         let on_update = self.ctl.screen() == Screen::SoftwareUpdate;
@@ -1653,9 +1670,15 @@ impl<D: VideoDecoder> Thread<D> {
     fn local_frame(&mut self, display: &mut Display, ui: &mut Option<Ui>) -> Option<DecodedFrame> {
         let l = self.local.as_mut()?;
         let clock = l.feed.clock.get();
-        let cue = clock.and_then(|us| l.feed.cues.styled_at(us / 1000).map(|(c, st)| (c.text.clone(), (st.opacity(c, us / 1000) * 16.0).round() as u8, st)));
-        let cue = cue.map(|(t, q, st)| (t, st, q));
-        if cue != l.cue {
+        let now = clock.and_then(|us| l.feed.cues.styled_at(us / 1000).map(|(c, st)| (c, st, (st.opacity(c, us / 1000) * 16.0).round() as u8)));
+        // Compared by reference every vblank; the text and the style are copied only when the cue changed.
+        let same = match (&now, &l.cue) {
+            (Some((c, st, q)), Some((t, s, p))) => c.text == *t && **st == *s && q == p,
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            let cue = now.map(|(c, st, q)| (c.text.clone(), st.clone(), q));
             ui.iter_mut().for_each(|u| match &cue {
                 Some((t, st, q)) => u.set_subtitle_styled(t, st, f32::from(*q) / 16.0),
                 None => u.set_subtitle(None),
@@ -1675,6 +1698,19 @@ impl<D: VideoDecoder> Thread<D> {
                 None
             }
         }
+    }
+
+    /// Start (or, while it records, Cancel) on the Calibrate microphone page.
+    fn mic_start(&mut self) {
+        if self.miccal.recording() {
+            self.miccal.cancel();
+            return;
+        }
+        let Some(mic) = self.link.mic.clone() else { return };
+        let back = mic.clone();
+        self.miccal.start(Instant::now(), move |tx| mic.raw(Some(tx)), move || {
+            back.raw(None);
+        });
     }
 
     /// f-install: the camera's newest frame, copied into the display's ring as a software-decoded video's is (committed
@@ -1900,6 +1936,7 @@ impl<D: VideoDecoder> Thread<D> {
                 }
                 Action::Net(c) => self.link.net.send(c),
                 Action::Update(b) => self.link.update.press(b),
+                Action::MicCal => self.mic_start(),
                 Action::Camera(on) => self.cam.manual(on),
                 Action::StayOn => self.link.diag.power.stay_on(),
                 Action::ConfirmClock => self.link.diag.power.confirm_clock(),
@@ -2053,7 +2090,7 @@ mod tests {
         let touch = Route::new(outbox.clone(), size, session.clone(), router.clone());
         let path = std::env::temp_dir().join(format!("oneauto-run-{}-{}.toml", std::process::id(), HUBS.fetch_add(1, SeqCst)));
         let hub = SettingsHub::new(Settings::default(), path);
-        Links { link: Some(UiLink { router: router.clone(), input, outbox, session, native_focus: true, hub, diag: DiagSources::new(Default::default(), Default::default(), std::env::temp_dir()), wireless: Default::default(), wireless_status: Default::default(), media: Default::default(), vehicle: crate::vehicle::Vehicle::new(Default::default()), net: Default::default(), update: Default::default(), speech: None }), router, phone, touch }
+        Links { link: Some(UiLink { router: router.clone(), input, outbox, session, native_focus: true, hub, diag: DiagSources::new(Default::default(), Default::default(), std::env::temp_dir()), wireless: Default::default(), wireless_status: Default::default(), media: Default::default(), vehicle: crate::vehicle::Vehicle::new(Default::default()), net: Default::default(), update: Default::default(), speech: None, mic: None }), router, phone, touch }
     }
 
     /// Each test's hub saves to its own file.

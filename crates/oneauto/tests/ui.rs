@@ -2982,7 +2982,7 @@ fn focus_moves_on_every_page() {
             (Screen::Settings, false), (Screen::Diagnostics, false), (Screen::Phone, true), (Screen::Vehicle, false), (Screen::Connect, false),
             (Screen::ConnectWired, false), (Screen::ConnectWireless, false), (Screen::Apps, false), (Screen::Apps, true), (Screen::Drive, true),
             (Screen::Video, true), (Screen::Equaliser, false), (Screen::Speakers, false), (Screen::Library, false),
-            (Screen::SoftwareUpdate, false),
+            (Screen::SoftwareUpdate, false), (Screen::MicCal, false),
             // f-install: the reverse camera's screen (Back alone).
             (Screen::Camera, false),
             // f-install: the touch calibration's page (Back alone).
