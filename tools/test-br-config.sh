@@ -481,6 +481,11 @@ has "$car" BR2_PACKAGE_EXFATPROGS=y
 grep -qx exfatprogs $board/car-packages.txt || fail "car-packages.txt lacks exfatprogs"
 echo "ok $t"
 
+t=car_has_fsck_fat_only # M16 (cameras review): fsck.fat before the dashcam's FAT drive is mounted read-write; nothing else of dosfstools
+has "$car" BR2_PACKAGE_DOSFSTOOLS=y BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT=y '# BR2_PACKAGE_DOSFSTOOLS_MKFS_FAT is not set' '# BR2_PACKAGE_DOSFSTOOLS_FATLABEL is not set'
+grep -qx dosfstools $board/car-packages.txt || fail "car-packages.txt lacks dosfstools"
+echo "ok $t"
+
 t=dev_defconfig_merge # R79(b): the awk br.sh config dev runs, on the real files
 before=$(cksum <"$car")
 awk -f $board/merge-fragment.awk "$car" "$dev" >"$tmp/dev_defconfig"

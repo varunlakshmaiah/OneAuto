@@ -207,7 +207,15 @@ pub fn state(i: &Info, s: &Settings, id: &str) -> (State, String) {
             (false, _) => (false, "no camera found".into()),
         },
         "camera" if s.camera.device == oneauto_camera::TEST => (true, "the test pattern (the simulator)".into()),
-        "camera" => (i.cameras.iter().any(|c| c.0 == s.camera.device), format!("{}: {}", s.camera.device, if i.cameras.iter().any(|c| c.0 == s.camera.device) { "plugged in" } else { "not plugged in" })),
+        // The CSI camera is no V4L2 capture node in `cameras` (that list is the USB ones): `csi` says it is fitted.
+        "camera" => {
+            let here = match s.camera.device.as_str() {
+                oneauto_camera::CSI => i.csi,
+                oneauto_camera::AUTO => i.csi || !i.cameras.is_empty(),
+                d => i.cameras.iter().any(|c| c.0 == d),
+            };
+            (here, format!("{}: {}", s.camera.device, if here { "plugged in" } else { "not plugged in" }))
+        }
         "can" | "sensorbus" | "canbox" => return super::vehnet::state(i, s, id),
         "power" => (fresh(Chan::Ignition), i.sensor("gpio").map(|x| x.1.to_string()).unwrap_or_default()),
         "body" => (fresh(Chan::Reverse) || fresh(Chan::Lights), i.sensor("gpio").map(|x| x.1.to_string()).unwrap_or_default()),

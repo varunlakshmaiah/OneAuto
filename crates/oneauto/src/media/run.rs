@@ -722,7 +722,8 @@ impl Media {
     }
 
     fn open(&mut self, item: &QItem, start_ms: u64, offset_us: u64, subtitle: Option<usize>) -> Result<Playing, MediaError> {
-        let root = self.sources.iter().find(|s| s.id == item.source).map(|s| s.root.clone());
+        // The dashcam's clips are played from the Dashcam page only: its drive is no source (media::sources).
+        let root = if item.source == super::sources::DASHCAM { Some(super::sources::dashcam_root()) } else { self.sources.iter().find(|s| s.id == item.source).map(|s| s.root.clone()) };
         let root = root.ok_or_else(|| MediaError(format!("{} isn't mounted", item.source)))?;
         // resume.toml is on the data partition, but read as untrusted: a path is inside its source.
         if item.rel.components().any(|c| !matches!(c, Component::Normal(_))) {

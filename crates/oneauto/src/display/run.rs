@@ -1493,7 +1493,7 @@ impl<D: VideoDecoder> Thread<D> {
         }
         // f-install: what holds the power past the grace period (a call, the OBD-II log), and the battery.
         let recording = self.link.vehicle.running() && self.link.vehicle.shared().read(|t| matches!(t.logging, oneauto_obd::telemetry::Logging::On(_)));
-        self.link.diag.power.set_busy(call, recording, self.battery);
+        self.link.diag.power.set_busy(call, recording || self.dash.closing(), self.battery); // the dashcam finishing its file holds the power too
         // f-radio: the radio's state for its page, the media tiles and the bar; a call is a gap for it (§5).
         let radio = self.link.vehicle.radio();
         // One owner of the music (media::arbiter): another source took it from the radio: the radio stops, its
@@ -1553,7 +1553,7 @@ impl<D: VideoDecoder> Thread<D> {
         // f-install: the reverse camera, at every pass (reverse to picture within 200 ms): it takes the screen first.
         let now = Instant::now();
         if self.shell && self.camera_cfg.added() {
-            self.cam.warm_up(&self.camera_cfg); // once, after the first frame: the first reverse only starts the stream
+            self.cam.warm_up(&self.camera_cfg, self.dash_wants_camera()); // once, after the first frame: the first reverse only starts the stream
         }
         self.dashcam_pass(now);
         let why = self.cam.tick(self.link.vehicle.reverse(), self.fast, &self.camera_cfg, now);
@@ -1683,32 +1683,44 @@ impl<D: VideoDecoder> Thread<D> {
         }
     }
 
-    /// A Dashcam page button: the recorder does it and the page says how it went.
-    fn dashcam_cmd(&mut self, c: &crate::dashcam::DashCmd, ui: Option<&mut Ui>) {
-        let r = self.dash.apply(c);
-        let Some(u) = ui else { return };
-        match r {
-            Ok(t) => u.say(&t, false),
-            Err(e) => u.say(&e, true),
-        }
+    /// A Dashcam page button: the dashcam's worker does it; the answer comes with a later pass (`dashcam_ui`).
+    fn dashcam_cmd(&mut self, c: &crate::dashcam::DashCmd) {
+        self.dash.apply(c.clone(), &self.dash_cfg);
         self.dash_view_at = None; // the page reads the drive again at once
     }
 
-    /// The Dashcam's share of each UI pass: the status bar's dot and the incident strip, and the page's model (the
-    /// drive's folder is read once a second, and only while the page shows).
+    /// The Dashcam's share of each UI pass: the status bar's dot and the incident strip, the buttons' answers, and the
+    /// page's model (the drive's folder is read once a second by the worker, and only while the page shows).
     fn dashcam_ui(&mut self, u: &mut Ui) {
         let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let (rec, incident) = self.dash.flags(unix);
         u.set_dashcam_flags(rec, incident);
+        for r in self.dash.replies() {
+            match r {
+                Ok(t) => u.say(&t, false),
+                Err(e) => u.say(&e, true),
+            }
+        }
         if u.dashcam_wanted() && self.dash_view_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
             self.dash_view_at = Some(Instant::now());
-            u.set_dashcam(self.dash.view(&self.dash_cfg, unix));
+            if let Some(v) = self.dash.view(&self.dash_cfg, unix) {
+                u.set_dashcam(v);
+            }
         }
+    }
+
+    /// Whether the dashcam is (to be) recording from the reverse camera's own camera: then the reverse view reads the
+    /// recording's frames, and the reverse capture must not hold the device.
+    fn dash_wants_camera(&self) -> bool {
+        let sys = std::path::Path::new("/sys");
+        let (a, b) = (oneauto_camera::resolve(&self.dash_cfg.camera, sys), oneauto_camera::resolve(&self.camera_cfg.device, sys));
+        self.dash_cfg.enabled && !a.is_empty() && a == b
     }
 
     /// The dashcam, at every pass: wanted while it is enabled, the shell is up (after the first frame) and the power
     /// machine has not dimmed the screen (ignition on); at the ignition's end recording is finished within a deadline,
-    /// well before the power goes. The reverse view reads the recording's frames when it is the same camera.
+    /// well before the power goes (the power machine holds the power while the file is being finished). The reverse view
+    /// reads the recording's frames when it is the same camera.
     fn dashcam_pass(&mut self, now: Instant) {
         let want = self.dash_cfg.enabled && self.shell && self.link.diag.power.get().dim == 0;
         if !want && !self.dash.recording() && !self.dash_cfg.enabled {
@@ -1731,12 +1743,12 @@ impl<D: VideoDecoder> Thread<D> {
         self.dash.tick(&self.dash_cfg, want, now, unix, &t, &accel);
         if self.dash_shared_at.is_none_or(|a| now.saturating_duration_since(a) >= Duration::from_secs(1)) {
             self.dash_shared_at = Some(now);
-            let sys = std::path::Path::new("/sys");
-            let same = |a: &str, b: &str| {
-                let (a, b) = (oneauto_camera::resolve(a, sys), oneauto_camera::resolve(b, sys));
-                !a.is_empty() && a == b
-            };
-            self.cam.shared = self.dash.recording() && same(&self.dash_cfg.camera, &self.camera_cfg.device);
+            let same = self.dash_wants_camera();
+            self.cam.shared = self.dash.recording() && same;
+            // The dashcam opens this camera: a reverse capture kept warm (READY holds the device) lets go of it.
+            if want && same && self.cam.release_for_dashcam() {
+                log::info!("camera: the warm reverse capture is released: the dashcam records from the same camera");
+            }
         }
     }
 
@@ -1760,6 +1772,7 @@ impl<D: VideoDecoder> Thread<D> {
         self.camera_cfg = s.camera.clone();
         self.dash_cfg = s.dashcam.clone();
         self.dash.set_mic(&s.mic);
+        self.dash.set_flip(s.camera.mirror, s.camera.flip);
         // f-install: the touch calibration into the input layer; night by the clock's settings.
         crate::input::touch::set_calibration(oneauto_screen::Cal::from_vec(&s.screen.touch_cal));
         (self.screen_cfg, self.tz) = (s.screen.clone(), s.time_zone.clone());
@@ -1964,7 +1977,7 @@ impl<D: VideoDecoder> Thread<D> {
                     radio.command(c);
                 }
                 Action::Net(c) => self.link.net.send(c),
-                Action::Dashcam(c) => self.dashcam_cmd(&c, ui.as_mut()),
+                Action::Dashcam(c) => self.dashcam_cmd(&c),
                 Action::Update(b) => self.link.update.press(b),
                 Action::Camera(on) => self.cam.manual(on),
                 Action::StayOn => self.link.diag.power.stay_on(),

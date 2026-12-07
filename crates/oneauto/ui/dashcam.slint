@@ -24,6 +24,8 @@ export global DashData {
     in property <string> title;
     in property <string> body;
     in property <string> space;
+    // The drive button under the words: "Use this drive" for a labelled drive not yet paired, "Forget drive" for the paired one; empty: none.
+    in property <string> action;
     in property <[ClipRow]> rows;
     in property <string> empty;
     // Save incident now is offered (recording); a clip is tapped (Play, Protect and Delete work on it) and whether it is protected.
@@ -201,13 +203,23 @@ export component DashcamPage inherits Rectangle {
             x: root.p;
             y: root.p + 44px * Theme.u;
             width: parent.width - root.p * 2;
-            height: parent.height - self.y - root.p - 52px * Theme.u;
+            height: parent.height - self.y - root.p - 52px * Theme.u - (DashData.action != "" ? root.h + 6px * Theme.u : 0px);
             text: DashData.body;
             color: Theme.dim;
             font-size: Theme.t-s;
             wrap: word-wrap;
             overflow: elide;
             vertical-alignment: top;
+        }
+        if DashData.action != "": Btn {
+            x: root.p;
+            y: parent.height - root.p - 48px * Theme.u - root.h - 6px * Theme.u;
+            width: parent.width - root.p * 2;
+            height: root.h;
+            label: DashData.action;
+            primary: DashData.tone == 2;
+            focused: root.focused == ButtonId.dash-drive;
+            clicked => { root.clicked(ButtonId.dash-drive); }
         }
         Text {
             x: root.p;

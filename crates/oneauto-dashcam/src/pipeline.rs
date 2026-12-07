@@ -20,16 +20,21 @@ pub fn valid_audio(d: &str) -> bool {
 }
 
 /// The description for `device` (already resolved: not "auto"), with `audio` the microphone's ALSA name if sound is on.
-pub fn dash_pipeline(device: &str, s: &Settings, audio: Option<&str>) -> Result<String, String> {
+/// `flip` is the reverse camera's (mirror, flip): the clips stay as the camera gives them, the shared appsink branch (the
+/// reverse view's picture while recording) is turned as the `[camera]` settings say, as the reverse pipeline would.
+/// The shared picture is 640x360, not the reverse view's own 720p: the price of opening the camera once for both.
+pub fn dash_pipeline(device: &str, s: &Settings, audio: Option<&str>, (mirror, flip): (bool, bool)) -> Result<String, String> {
     if !oneauto_camera::valid_device(device) {
         return Err(if device.is_empty() { "no camera found".into() } else { format!("{device:?} is not a camera device") });
     }
-    let src = oneauto_camera::source_desc(device, true).ok_or("the camera is not chosen yet (automatic is resolved first)")?;
     let (w, h) = if s.hd { (1920, 1080) } else { (1280, 720) };
+    let src = oneauto_camera::source_desc(device, true, (w, h)).ok_or("the camera is not chosen yet (automatic is resolved first)")?;
+    let dir = oneauto_camera::flip_dir(mirror, flip);
+    let turn = if dir == "identity" { String::new() } else { format!("videoflip video-direction={dir} ! ") };
     let mut d = format!(
         "{src} ! videoconvert ! videoscale ! video/x-raw,format=NV12,width={w},height={h},framerate=30/1 ! tee name=t \
          t. ! queue max-size-buffers=8 leaky=downstream ! v4l2h264enc extra-controls=\"controls,video_bitrate={},h264_i_frame_period=30,h264_profile=4,h264_level=11\" ! h264parse config-interval=-1 ! mux.video \
-         t. ! queue max-size-buffers=1 leaky=downstream ! videoscale ! video/x-raw,width=640,height=360 ! videoconvert ! video/x-raw,format=I420 ! appsink name={} max-buffers=2 drop=true sync=false \
+         t. ! queue max-size-buffers=1 leaky=downstream ! videoscale ! video/x-raw,width=640,height=360 ! {turn}videoconvert ! video/x-raw,format=I420 ! appsink name={} max-buffers=2 drop=true sync=false \
          splitmuxsink name=mux muxer-factory=mpegtsmux max-size-time={} async-finalize=false",
         bitrate(s),
         oneauto_camera::SINK,
@@ -51,13 +56,13 @@ mod tests {
     #[test]
     fn the_pipeline_records_ts_segments_and_feeds_the_reverse_view() {
         let s = Settings::default();
-        let p = dash_pipeline("csi", &s, None).unwrap();
+        let p = dash_pipeline("csi", &s, None, (false, false)).unwrap();
         assert!(p.starts_with("libcamerasrc ! video/x-raw,width=1280,height=720,framerate=30/1 ! videoconvert"), "{p}");
         for part in ["v4l2h264enc", "h264_i_frame_period=30", "video_bitrate=6000000", "muxer-factory=mpegtsmux", "max-size-time=60000000000", "appsink name=cam", "splitmuxsink name=mux"] {
             assert!(p.contains(part), "{part} in {p}");
         }
-        assert!(!p.contains("alsasrc") && !p.contains("decodebin"), "no sound unless asked, no auto-plugging");
-        let usb = dash_pipeline("/dev/video0", &Settings { hd: true, segment_s: 120, ..s.clone() }, None).unwrap();
+        assert!(!p.contains("alsasrc") && !p.contains("decodebin") && !p.contains("videoflip"), "no sound unless asked, no auto-plugging, no turn");
+        let usb = dash_pipeline("/dev/video0", &Settings { hd: true, segment_s: 120, ..s.clone() }, None, (false, false)).unwrap();
         assert!(usb.starts_with("v4l2src device=/dev/video0 ! image/jpeg ! v4l2jpegdec ! videoconvert") && usb.contains("width=1920,height=1080") && usb.contains("video_bitrate=12000000") && usb.contains("max-size-time=120000000000"));
         assert_eq!(s.segment_bytes(), 6_000_000 / 8 * 60);
     }
@@ -65,13 +70,28 @@ mod tests {
     #[test]
     fn sound_and_devices_are_checked_before_they_reach_the_parser() {
         let s = Settings::default();
-        assert!(dash_pipeline("csi", &s, Some("plughw:1,0")).unwrap().contains("alsasrc device=plughw:1,0 ! audio/x-raw,rate=48000,channels=1 ! audioconvert ! audioresample ! voaacenc"));
-        assert!(dash_pipeline("csi", &s, Some("plughw:CARD=Device,DEV=0")).is_ok(), "the Sound setting's card name");
+        assert!(dash_pipeline("csi", &s, Some("plughw:1,0"), (false, false)).unwrap().contains("alsasrc device=plughw:1,0 ! audio/x-raw,rate=48000,channels=1 ! audioconvert ! audioresample ! voaacenc"));
+        assert!(dash_pipeline("csi", &s, Some("plughw:CARD=Device,DEV=0"), (false, false)).is_ok(), "the Sound setting's card name");
         for bad in ["", "hw:1 ! filesink location=/x", "a b", "x\"y", &"a".repeat(40)] {
-            assert!(dash_pipeline("csi", &s, Some(bad)).is_err(), "{bad:?}");
+            assert!(dash_pipeline("csi", &s, Some(bad), (false, false)).is_err(), "{bad:?}");
         }
         for bad in ["", "auto", "/dev/video0 ! fakesink", "../x"] {
-            assert!(dash_pipeline(bad, &s, None).is_err(), "{bad:?}");
+            assert!(dash_pipeline(bad, &s, None, (false, false)).is_err(), "{bad:?}");
         }
+    }
+
+    /// The reverse view reads the recording's appsink while recording, so that branch (and only that one: the clips are as
+    /// the camera gives them) is mirrored and flipped as the reverse camera's settings say.
+    #[test]
+    fn the_shared_branch_is_mirrored_and_flipped_but_the_recording_is_not() {
+        let s = Settings::default();
+        for ((m, f), dir) in [((true, false), "horiz"), ((false, true), "vert"), ((true, true), "180")] {
+            let p = dash_pipeline("/dev/video0", &s, None, (m, f)).unwrap();
+            let (rec, shared) = p.split_once("t. ! queue max-size-buffers=1").unwrap();
+            assert!(shared.contains(&format!("videoscale ! video/x-raw,width=640,height=360 ! videoflip video-direction={dir} ! videoconvert")), "{dir}: {p}");
+            assert!(!rec.contains("videoflip"), "the clip is not turned: {p}");
+        }
+        let hd = dash_pipeline("csi", &Settings { hd: true, ..s }, None, (false, false)).unwrap();
+        assert!(hd.starts_with("libcamerasrc ! video/x-raw,width=1920,height=1080,framerate=30/1 !"), "the CSI camera gives 1080p itself: {hd}");
     }
 }

@@ -84,6 +84,12 @@ BR2_PACKAGE_WPA_SUPPLICANT_CTRL_IFACE=y
 BR2_PACKAGE_CA_CERTIFICATES=y
 # M6 (R145, R146): mkfs.exfat, for the card's media partition p4 on the first boot; post-build.sh drops the other tools.
 BR2_PACKAGE_EXFATPROGS=y
+# Cameras review (M16): fsck.fat alone (-a: the safe repairs), run by oneauto-storage before it mounts the dashcam's FAT drive
+# read-write, which a power cut in a car leaves dirty. No mkfs.fat, no fatlabel. GPL-3.0-or-later, a separate program.
+BR2_PACKAGE_DOSFSTOOLS=y
+# BR2_PACKAGE_DOSFSTOOLS_FATLABEL is not set
+BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT=y
+# BR2_PACKAGE_DOSFSTOOLS_MKFS_FAT is not set
 # devices, f-radio: the radio (oneauto-radio runs rtl_433 and rtl_sdr under its own uid, its filter allowing no network
 # socket, only while the tyres are added or the radio is used): rtl_433 and librtlsdr (the rtl-sdr-blog fork, pins.mk)
 # with libusb.

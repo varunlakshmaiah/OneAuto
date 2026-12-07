@@ -2433,12 +2433,12 @@ fn dash_controls(v: &View) -> Vec<ButtonId> {
     }
     let rec = v.dash.as_ref().is_some_and(|d| d.state == oneauto_dashcam::recorder::State::Recording);
     let sel = dash_selected(v).is_some();
-    [Some(ButtonId::Back), rec.then_some(ButtonId::DashIncident), sel.then_some(ButtonId::DashPlay), sel.then_some(ButtonId::DashProtect), sel.then_some(ButtonId::DashDelete)].into_iter().flatten().collect()
+    [Some(ButtonId::Back), rec.then_some(ButtonId::DashIncident), v.dash.as_ref().is_some_and(|d| dashcam::drive_action(d).is_some()).then_some(ButtonId::DashDrive), sel.then_some(ButtonId::DashPlay), sel.then_some(ButtonId::DashProtect), sel.then_some(ButtonId::DashDelete)].into_iter().flatten().collect()
 }
 
 /// The media source id of the dashcam's drive (oneauto-storage mounts it at /run/media/dashcam: the folder's name), so a
 /// clip plays through the player as any file of a source does.
-const DASH_SOURCE: &str = "dashcam";
+const DASH_SOURCE: &str = crate::media::sources::DASHCAM;
 
 /// The clip tapped, if it is still on the drive.
 fn dash_selected(v: &View) -> Option<&oneauto_dashcam::store::Clip> {
@@ -4009,10 +4009,12 @@ impl Ui {
                 v.dash_ask = true;
                 None
             }
-            (ButtonId::DashDelYes, Some((stem, _))) => {
+            // Only as the answer to the question: a stray press of this id (a stale knob target) deletes nothing.
+            (ButtonId::DashDelYes, Some((stem, _))) if v.dash_ask => {
                 (v.dash_ask, v.dash_sel) = (false, None);
                 Some(UiAction::Dashcam(crate::dashcam::DashCmd::Delete(stem)))
             }
+            (ButtonId::DashDrive, _) => v.dash.as_ref().and_then(dashcam::drive_action).map(|(_, c)| UiAction::Dashcam(c)),
             (ButtonId::DashDelNo, _) => {
                 v.dash_ask = false;
                 None
@@ -4543,7 +4545,7 @@ impl Ui {
                 }
             }
             // Apps › Dashcam: its buttons, and Back from the delete question.
-            ButtonId::DashIncident | ButtonId::DashPlay | ButtonId::DashProtect | ButtonId::DashDelete | ButtonId::DashDelYes | ButtonId::DashDelNo => self.dash_button(b),
+            ButtonId::DashIncident | ButtonId::DashPlay | ButtonId::DashProtect | ButtonId::DashDelete | ButtonId::DashDelYes | ButtonId::DashDelNo | ButtonId::DashDrive => self.dash_button(b),
             ButtonId::Back if self.view.borrow().screen == Screen::Dashcam && self.view.borrow().dash_ask => self.dash_button(ButtonId::DashDelNo),
             ButtonId::DevAction if self.view.borrow().screen == Screen::Messages => {
                 if let Some(p) = self.msgs.as_mut() {

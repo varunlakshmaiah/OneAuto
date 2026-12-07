@@ -15,7 +15,13 @@ use crate::dashcam::View;
 use crate::units::Units;
 
 /// What a missing drive needs, in words (nothing here erases or formats anything).
-pub const DRIVE_HELP: &str = "Plug in a USB drive or SSD named OneAutoCam, formatted ext4 or FAT32. OneAuto never formats or erases a drive; a drive with another name is only read.";
+pub const DRIVE_HELP: &str = "Plug in a USB drive or SSD named OneAutoCam, formatted ext4 (best) or FAT32, then tap Use this drive. OneAuto never formats or erases a drive; a drive with another name, or one you have not chosen, is only read.";
+
+/// A drive labelled OneAutoCam is plugged in and not chosen yet: said with its size and filesystem, so a stranger's stick
+/// is not recorded to by label alone.
+fn candidate_help(c: &oneauto_dashcam::store::Candidate) -> String {
+    format!("A drive labelled OneAutoCam is plugged in ({}, {}). It is only read until you tap Use this drive, which records the dashcam's clips on it from then on. Do not use a drive that is not yours.", size(c.size), c.fs)
+}
 
 /// The page as it is drawn.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -23,6 +29,8 @@ pub struct Model {
     pub title: String,
     pub body: String,
     pub space: String,
+    /// The drive button's words ("Use this drive", "Forget drive"); empty: no button.
+    pub action: String,
     /// 0 calm, 1 recording, 2 a problem.
     pub tone: i32,
     /// Newest first, and each row's clip.
@@ -48,8 +56,7 @@ pub fn span(s: u32) -> String {
 /// How much footage the drive keeps at the recording's bitrate: the newest `cap_gb`, or what the drive has room for.
 fn keeps(v: &View) -> Option<f64> {
     let free = v.free?;
-    let used: u64 = v.clips.iter().map(|c| c.bytes).sum();
-    let kept = (u64::from(v.settings.cap_gb) << 30).min(used + free.saturating_sub(RESERVE));
+    let kept = (u64::from(v.settings.cap_gb) << 30).min(v.used + free.saturating_sub(RESERVE));
     Some(kept as f64 / (bitrate(&v.settings) / 8) as f64 / 3600.0)
 }
 
@@ -75,6 +82,16 @@ fn length(c: &Clip, v: &View) -> String {
     format!("about {}:{:02}", secs / 60, secs % 60)
 }
 
+/// The page's drive button: "Use this drive" for a labelled drive that is plugged in and not paired, "Forget drive" for
+/// the paired one in use (the pairing, once removed, leaves it read-only like any stick).
+pub fn drive_action(v: &View) -> Option<(&'static str, crate::dashcam::DashCmd)> {
+    if v.drive {
+        Some(("Forget drive", crate::dashcam::DashCmd::Forget))
+    } else {
+        v.candidate.as_ref().map(|_| ("Use this drive", crate::dashcam::DashCmd::Pair))
+    }
+}
+
 pub fn model(v: Option<&View>, sel: Option<&str>, ask: bool, off: &dyn Fn(u64) -> i32, u: Units) -> Model {
     let Some(v) = v else {
         return Model { title: "Looking at the drive".into(), empty: "One moment".into(), ..Default::default() };
@@ -82,23 +99,37 @@ pub fn model(v: Option<&View>, sel: Option<&str>, ask: bool, off: &dyn Fn(u64) -
     let s = &v.settings;
     let n = v.clips.len();
     let prot = v.clips.iter().filter(|c| c.protected).count();
+    // No drive in use, but a labelled one is plugged in: it is offered, with its size, never recorded to by label alone.
+    let (storage_title, storage_help) = match &v.candidate {
+        Some(c) if !v.drive => ("Drive found: not yet in use", candidate_help(c)),
+        _ => ("Storage needed", DRIVE_HELP.to_string()),
+    };
     let (title, body, tone) = match &v.state {
+        State::Recording if v.incident_failed => ("Recording · incident NOT saved".to_string(), "The drive refused to protect the clips of the incident. Check the drive: it may be failing or full.".to_string(), 2),
         State::Recording => (
             if v.incident { "Recording · incident saved" } else { "Recording" }.to_string(),
             format!("Clips of {} each. {n} on the drive, {prot} protected. A hit over {:.1} G protects the clip and the one before it.", span(s.segment_s), s.incident_g()),
             1,
         ),
-        State::NoDrive if s.enabled => ("Storage needed".into(), DRIVE_HELP.into(), 2),
+        State::NoDrive if s.enabled => (storage_title.into(), storage_help, 2),
         State::Full => ("The drive is full".into(), "It holds only protected clips. Delete some, or use a bigger drive: nothing protected is ever overwritten.".into(), 2),
         State::Failed(e) => ("Not recording".into(), format!("{e}. Trying again every 10 seconds."), 2),
         _ if !s.enabled => ("The dashcam is off".into(), "Turn on Record when the ignition is on under Settings > Vehicle > Cameras. Until then the clips below can still be played.".into(), 0),
-        _ if !v.drive => ("Storage needed".into(), DRIVE_HELP.into(), 2),
+        _ if !v.drive => (storage_title.into(), storage_help, 2),
         _ => ("Ready".into(), "It records while the ignition is on.".into(), 0),
     };
+    // What the encoder says about its start (no sound and why) goes with the words.
+    let body = match &v.note {
+        Some(note) => format!("{body} {note}."),
+        None => body,
+    };
+    let older = if v.older > 0 { format!(" {} older clips are not listed.", v.older) } else { String::new() };
     let space = match (v.drive, v.free) {
-        (true, Some(f)) => format!("Drive: {} free{}. Storage cap {} GB.", size(f), keeps(v).map(|h| format!(", room for about {} of footage", hours(h))).unwrap_or_default(), s.cap_gb),
+        (true, Some(f)) => format!("Drive: {} free{}. Storage cap {} GB.{older}", size(f), keeps(v).map(|h| format!(", room for about {} of footage", hours(h))).unwrap_or_default(), s.cap_gb),
+        _ if v.candidate.is_some() => "A drive labelled OneAutoCam is plugged in, not yet in use.".into(),
         _ => "No dashcam drive is plugged in.".into(),
     };
+    let action = drive_action(v).map_or(String::new(), |a| a.0.to_string());
     let stems: Vec<String> = v.clips.iter().rev().map(|c| c.stem.clone()).collect();
     let rows = v
         .clips
@@ -118,6 +149,7 @@ pub fn model(v: Option<&View>, sel: Option<&str>, ask: bool, off: &dyn Fn(u64) -
         title,
         body,
         space,
+        action,
         tone,
         rows,
         stems,
@@ -132,10 +164,11 @@ pub fn model(v: Option<&View>, sel: Option<&str>, ask: bool, off: &dyn Fn(u64) -
 /// The model on screen, each property set only when it changed.
 pub fn sync(app: &App, m: &Model) {
     let d = app.global::<DashData>();
-    if d.get_title() != m.title.as_str() || d.get_body() != m.body.as_str() || d.get_space() != m.space.as_str() || d.get_empty() != m.empty.as_str() {
+    if d.get_title() != m.title.as_str() || d.get_body() != m.body.as_str() || d.get_space() != m.space.as_str() || d.get_empty() != m.empty.as_str() || d.get_action() != m.action.as_str() {
         d.set_title(m.title.as_str().into());
         d.set_body(m.body.as_str().into());
         d.set_space(m.space.as_str().into());
+        d.set_action(m.action.as_str().into());
         d.set_empty(m.empty.as_str().into());
     }
     d.set_tone(m.tone);
@@ -163,7 +196,7 @@ mod tests {
     }
 
     fn view(state: State) -> View {
-        View { settings: Settings { enabled: true, ..Default::default() }, state, current: None, drive: true, free: Some(100_000_000_000), clips: vec![clip("20261203-100500", 45_000_000, true), clip("20261203-100600", 20_000_000, false)], incident: false }
+        View { settings: Settings { enabled: true, ..Default::default() }, state, current: None, drive: true, free: Some(100_000_000_000), clips: vec![clip("20261203-100500", 45_000_000, true), clip("20261203-100600", 20_000_000, false)], older: 0, used: 65_000_000, incident: false, incident_failed: false, note: None, candidate: None }
     }
 
     /// 24 hours, day before month (the metric defaults).
@@ -194,6 +227,43 @@ mod tests {
         assert_eq!(model(Some(&off), None, false, &|_| 0, u24()).title, "The dashcam is off");
         assert_eq!(model(Some(&view(State::Idle)), None, false, &|_| 0, u24()).title, "Ready");
         assert_eq!(model(None, None, false, &|_| 0, u24()).title, "Looking at the drive");
+    }
+
+    /// M5: a drive labelled OneAutoCam is recorded to only once the owner chose it: until then the page says it is there,
+    /// with its size and filesystem, and offers Use this drive; the paired drive in use offers Forget drive.
+    #[test]
+    fn a_labelled_drive_is_offered_not_used() {
+        use oneauto_dashcam::store::Candidate;
+        let none = View { drive: false, free: None, clips: vec![], used: 0, candidate: Some(Candidate { fs: "FAT".into(), size: 31_914_983_424 }), ..view(State::NoDrive) };
+        let m = model(Some(&none), None, false, &|_| 0, u24());
+        assert_eq!((m.title.as_str(), m.tone, m.action.as_str()), ("Drive found: not yet in use", 2, "Use this drive"));
+        assert!(m.body.contains("labelled OneAutoCam") && m.body.contains("31.9 GB") && m.body.contains("FAT") && m.body.contains("only read until you tap Use this drive"), "{}", m.body);
+        assert_eq!(m.space, "A drive labelled OneAutoCam is plugged in, not yet in use.");
+        assert_eq!(drive_action(&none).unwrap().1, crate::dashcam::DashCmd::Pair);
+        // Dashcam off, the drive offered all the same.
+        let off = View { settings: Settings::default(), ..none.clone() };
+        assert_eq!(model(Some(&off), None, false, &|_| 0, u24()).title, "The dashcam is off");
+        assert_eq!(model(Some(&off), None, false, &|_| 0, u24()).action, "Use this drive");
+        // No labelled drive: no button, the plain help (which now says to tap Use this drive).
+        let bare = View { candidate: None, ..none };
+        let m = model(Some(&bare), None, false, &|_| 0, u24());
+        assert_eq!((m.title.as_str(), m.action.as_str()), ("Storage needed", ""));
+        // The paired drive in use: Forget.
+        let m = model(Some(&view(State::Recording)), None, false, &|_| 0, u24());
+        assert_eq!(m.action, "Forget drive");
+        assert_eq!(drive_action(&view(State::Recording)).unwrap().1, crate::dashcam::DashCmd::Forget);
+    }
+
+    /// M10, M14, M7: a refused protection, the encoder's note (no sound) and clips not listed are all said.
+    #[test]
+    fn refusals_notes_and_unlisted_clips_are_said() {
+        let failed = View { incident_failed: true, ..view(State::Recording) };
+        let m = model(Some(&failed), None, false, &|_| 0, u24());
+        assert_eq!((m.title.as_str(), m.tone), ("Recording · incident NOT saved", 2));
+        let noisy = View { note: Some("The microphone chosen under Sound is not plugged in: recording without sound".into()), older: 340, ..view(State::Recording) };
+        let m = model(Some(&noisy), None, false, &|_| 0, u24());
+        assert!(m.body.ends_with("recording without sound."), "{}", m.body);
+        assert!(m.space.ends_with("340 older clips are not listed."), "{}", m.space);
     }
 
     /// Clips newest first, in the unit's zone; the file names stay UTC; the one being written says so.

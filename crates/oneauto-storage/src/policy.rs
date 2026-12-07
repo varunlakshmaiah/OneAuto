@@ -27,11 +27,20 @@ pub fn mount_options(fs: Fs) -> Option<(&'static str, String)> {
     }
 }
 
-/// The dashcam's drive: the one USB drive mounted read-write, only when its label is this (FAT or ext4; the dashcam
-/// writes its clips there, docs/design/cameras.md). Mounted at a fixed place, not under usb-*, so the media scan and the
-/// map packs never see it.
+/// The dashcam's drive: the one USB drive mounted read-write, only when its label is this AND its volume id is the one the
+/// owner paired on the Dashcam page ("Use this drive": a stranger's stick labelled the same is only read; FAT or ext4; the dashcam
+/// writes its clips there, docs/design/cameras.md). Mounted at a fixed place, not under usb-*: OneAuto's own readers
+/// (the media sources, the update scan, the map packs) skip the name "dashcam" explicitly (media::sources, update::drives),
+/// and only the Dashcam page plays its clips.
 pub const DASHCAM_LABEL: &str = "OneAutoCam";
 pub const DASHCAM_MOUNT: &str = "/run/media/dashcam";
+/// Root's state: the volume id (FAT serial `xxxx-xxxx`, ext4 UUID; hex and '-') of the one paired drive, one line. In the
+/// data partition's root-only wireless state directory (oneauto-dirs binds it here): only root writes it, oneauto
+/// cannot rename or replace it. A tmpfs directory when the data partition is unusable: pairing then lasts until power-off.
+pub const DASHCAM_PAIRED: &str = "/run/oneauto-wireless/state/dashcam-drive";
+/// Root's note of the labelled drive that is plugged in and not paired, one line `<dev> <FAT|ext4> <id> <bytes>`, which the
+/// Dashcam page reads (oneauto_dashcam::store::CANDIDATE is the same path) to offer "Use this drive".
+pub const DASHCAM_CANDIDATE: &str = "/run/oneauto-late/dashcam-candidate";
 /// The folder on it that holds the clips, made owned by oneauto.
 pub const DASHCAM_DIR: &str = "OneAutoCam";
 /// oneauto's fixed uid (users.table; its gid is `ONEAUTO_GID`).

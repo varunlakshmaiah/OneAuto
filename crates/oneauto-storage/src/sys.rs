@@ -28,6 +28,40 @@ pub const MOUNT_FLAGS: MountFlags = MountFlags::RDONLY
     // S-H1: no link on a drive (ext4 and NTFS have them) is ever followed, whatever reads it.
     .union(MountFlags::NOSYMFOLLOW);
 
+const FSCK_FAT: &str = "/usr/sbin/fsck.fat";
+const FSCK_SECS: u64 = 40;
+
+/// `bin args dev`, killed after `secs`: its exit code, none if it could not run or was killed.
+fn run_bounded(bin: &Path, args: &[&str], dev: &Path, secs: u64) -> Option<i32> {
+    let mut c = Command::new(bin).args(args).arg(dev).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok()?;
+    let end = Instant::now() + Duration::from_secs(secs);
+    loop {
+        match c.try_wait() {
+            Ok(Some(st)) => return st.code(),
+            Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(100)),
+            _ => {
+                let _ = c.kill();
+                let _ = c.wait();
+                return None;
+            }
+        }
+    }
+}
+
+/// Root's file at `p` (a state directory of root's), whole or removed: written beside it and renamed, so a reader never
+/// sees half of it, and what was at `p` (a link, say) is replaced and never followed.
+fn write_root_file(p: &Path, text: Option<&str>, mode: u32) -> io::Result<()> {
+    let Some(text) = text else {
+        return fs::remove_file(p).or_else(|e| if e.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(e) });
+    };
+    let tmp = p.with_extension("tmp");
+    let _ = fs::remove_file(&tmp);
+    let mut f = OpenOptions::new().write(true).create_new(true).mode(mode).open(&tmp)?;
+    f.write_all(text.as_bytes())?;
+    f.sync_all()?;
+    fs::rename(&tmp, p)
+}
+
 /// The whole card, opened O_DSYNC.
 pub struct BlockDisk(pub File);
 
@@ -201,6 +235,59 @@ impl Sys for RealSys {
         }
         std::os::unix::fs::lchown(&dir, Some(crate::policy::ONEAUTO_UID), Some(crate::policy::ONEAUTO_GID))?;
         fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o770))
+    }
+
+    fn fsck_fat(&self, dev: &Path) -> bool {
+        let bin = Path::new(FSCK_FAT);
+        if !bin.exists() {
+            self.log("no fsck.fat in this image: the FAT drive is mounted as it is (ext4 is the better format for a dashcam)");
+            return true;
+        }
+        // -a repairs what is safe (a dirty flag, a lost cluster chain) and exits 1 if it found anything; a second, read-only
+        // pass (-n) must then find the volume clean. Each pass has FSCK_SECS: a big, slow drive is not waited for for good.
+        match run_bounded(bin, &["-a"], dev, FSCK_SECS) {
+            Some(0) => true,
+            Some(1) => {
+                self.log("fsck.fat repaired the dashcam's drive");
+                run_bounded(bin, &["-n"], dev, FSCK_SECS) == Some(0)
+            }
+            r => {
+                self.log(&format!("fsck.fat -a on the dashcam's drive: {r:?}"));
+                false
+            }
+        }
+    }
+
+    fn paired(&self) -> String {
+        use std::io::Read;
+        let p = Path::new(crate::DASHCAM_PAIRED);
+        // Root's own file in root's directory, a regular one: anything else is not a pairing.
+        match fs::symlink_metadata(p) {
+            Ok(m) if m.is_file() && m.uid() == 0 => {}
+            _ => return String::new(),
+        }
+        let mut s = String::new();
+        let _ = File::open(p).and_then(|f| f.take(64).read_to_string(&mut s));
+        s.trim().to_ascii_lowercase()
+    }
+
+    fn set_paired(&self, id: Option<&str>) -> io::Result<()> {
+        write_root_file(Path::new(crate::DASHCAM_PAIRED), id.map(|i| format!("{i}\n")).as_deref(), 0o600)
+    }
+
+    fn set_candidate(&self, text: Option<&str>) {
+        let p = Path::new(crate::DASHCAM_CANDIDATE);
+        let r = make_dir(Path::new(LATE)).and_then(|()| write_root_file(p, text.map(|t| format!("{t}\n")).as_deref(), 0o644));
+        if let Err(e) = r {
+            self.log(&format!("note of the dashcam drive: {e}"));
+        }
+    }
+
+    fn candidate(&self) -> String {
+        use std::io::Read;
+        let mut s = String::new();
+        let _ = File::open(crate::DASHCAM_CANDIDATE).and_then(|f| f.take(256).read_to_string(&mut s));
+        s
     }
 
     fn umount_detach(&self, at: &Path) -> io::Result<()> {

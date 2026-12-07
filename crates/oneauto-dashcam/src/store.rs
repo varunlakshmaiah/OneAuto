@@ -12,8 +12,38 @@ use std::path::{Path, PathBuf};
 pub const MOUNT: &str = "/run/media/dashcam";
 /// The folder on it the clips are in (the helper makes it, owned by oneauto).
 pub const DIR: &str = "OneAutoCam";
+/// The most directory entries a scan looks at: the drive is the owner's but its contents are not trusted (millions of
+/// names must not hold the thread or fill a list); 20,000 is about 200 hours of 30 s clips with their sidecars.
+pub const SCAN_MAX: usize = 20_000;
+/// The most a clip's video can hold (a 300 s segment at 12 Mbit/s with sound is under 0.5 GB). A file reporting more (a
+/// sparse file, a damaged drive) counts as this, so no listing can make retention delete the clips around it.
+pub const CLIP_MAX: u64 = 1 << 30;
+/// The same for a sidecar (a line a second).
+const SRT_MAX: u64 = 1 << 20;
 /// Retention keeps this much of the drive free beyond the next segment, whatever the budget says.
 pub const RESERVE: u64 = 256 << 20;
+
+/// Where the storage helper (root) notes a drive labelled OneAutoCam that is plugged in and not paired: a line
+/// `<dev> <FAT|ext4> <volume id> <bytes>`, in root's /run/oneauto-late.
+pub const CANDIDATE: &str = "/run/oneauto-late/dashcam-candidate";
+
+/// A drive labelled OneAutoCam that is plugged in but not paired: it is mounted read-only like any stick, and the page
+/// offers "Use this drive".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Candidate {
+    pub fs: String,
+    pub size: u64,
+}
+
+/// The helper's note at `path`, if it is one (a file of root's: read bounded, and only the filesystem and size are used).
+pub fn candidate(path: &Path) -> Option<Candidate> {
+    use std::io::Read;
+    let mut s = String::new();
+    fs::File::open(path).ok()?.take(256).read_to_string(&mut s).ok()?;
+    let mut f = s.split_whitespace();
+    let (_dev, fs, _id, size) = (f.next()?, f.next()?, f.next()?, f.next()?);
+    (matches!(fs, "FAT" | "ext4") && f.next().is_none()).then(|| Candidate { fs: fs.into(), size: size.parse().ok()? })
+}
 
 /// The drive, as the recorder sees it.
 pub trait Drive {
@@ -101,12 +131,18 @@ fn keep(root: &Path, stem: &str) -> PathBuf {
     root.join(format!("{stem}.keep"))
 }
 
-/// The clips in `root`, oldest first (by the time of the last write, then name). Anything that is not a clip's file is
-/// left alone and uncounted.
+/// Whether the clip has its marker. An answer the drive cannot give (an I/O error) is "yes": a clip is never deleted
+/// on the strength of a read that failed.
+fn is_kept(root: &Path, stem: &str) -> bool {
+    keep(root, stem).try_exists().unwrap_or(true)
+}
+
+/// The clips in `root`, oldest first (by the time of the last write, then name), from at most [`SCAN_MAX`] directory
+/// entries, each counted at most [`CLIP_MAX`] bytes. Anything that is not a clip's file is left alone and uncounted.
 pub fn list(root: &Path) -> Vec<Clip> {
     let Ok(dir) = fs::read_dir(root) else { return Vec::new() };
     let mut out: Vec<Clip> = Vec::new();
-    for e in dir.flatten() {
+    for e in dir.flatten().take(SCAN_MAX) {
         let Some(name) = e.file_name().to_str().map(String::from) else { continue };
         let Some(stem) = name.strip_suffix(".ts") else { continue };
         let Some(start) = stem_time(stem) else { continue };
@@ -114,9 +150,9 @@ pub fn list(root: &Path) -> Vec<Clip> {
         if !m.is_file() {
             continue;
         }
-        let len = |p: PathBuf| fs::symlink_metadata(p).map_or(0, |m| m.len());
+        let len = |p: PathBuf| fs::symlink_metadata(p).map_or(0, |m| m.len().min(SRT_MAX));
         let modified = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
-        out.push(Clip { stem: stem.into(), bytes: m.len() + len(srt(root, stem)), protected: keep(root, stem).exists(), start, modified });
+        out.push(Clip { stem: stem.into(), bytes: m.len().min(CLIP_MAX) + len(srt(root, stem)), protected: is_kept(root, stem), start, modified });
     }
     out.sort_by(|a, b| (a.modified, &a.stem).cmp(&(b.modified, &b.stem)));
     out
@@ -143,7 +179,7 @@ pub fn delete(root: &Path, stem: &str, force: bool) -> io::Result<()> {
     if !valid_stem(stem) {
         return Err(io::Error::new(io::ErrorKind::NotFound, "no such clip"));
     }
-    if !force && keep(root, stem).exists() {
+    if !force && is_kept(root, stem) {
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, "protected"));
     }
     // The video last: a clip is listed by it, so a half-deleted one is not a clip with no sidecar.
@@ -248,6 +284,38 @@ pub(crate) mod tests {
         let l = list(&d);
         assert_eq!(l.iter().map(|c| (c.stem.as_str(), c.bytes, c.protected)).collect::<Vec<_>>(), [("20261203-100000", 1050, false), ("20261203-100100", 2000, true)]);
         assert!(list(&d.join("missing")).is_empty());
+        let _ = fs::remove_dir_all(d);
+    }
+
+    /// M7 of the cameras review: a drive is not trusted. A sparse file reporting terabytes counts as one clip's most, so
+    /// retention cannot be tricked into deleting the clips around it; a folder of millions of names is read only so far.
+    #[test]
+    fn a_hostile_drive_cannot_make_retention_delete_everything() {
+        let d = tmp("hostile");
+        clip(&d, "20261203-100000", 1 << 41, 1, false); // 2 TiB, sparse
+        clip(&d, "20261203-100100", 1000, 2, false);
+        clip(&d, "20261203-100200", 1000, 3, false);
+        assert_eq!(list(&d)[0].bytes, CLIP_MAX);
+        // A 32 GB budget holds all three: nothing is deleted.
+        assert!(make_room(&d, 32 << 30, None, 1000, Some("20261203-100200")).deleted.is_empty());
+        let _ = fs::remove_dir_all(&d);
+        let d = tmp("many");
+        for i in 0..SCAN_MAX as u64 + 50 {
+            fs::File::create(d.join(format!("{}.ts", stem_for(1_796_292_300 + i)))).unwrap();
+        }
+        assert_eq!(list(&d).len(), SCAN_MAX, "bounded by the entries looked at, not by what is there");
+        let _ = fs::remove_dir_all(d);
+    }
+
+    /// M9: a marker that cannot be looked for (the drive's I/O error: here a path under a file) counts as there.
+    #[test]
+    fn an_unreadable_marker_protects_the_clip() {
+        let d = tmp("eio");
+        let file = d.join("not-a-folder");
+        fs::write(&file, "x").unwrap();
+        assert!(is_kept(&file, "20261203-100000"), "ENOTDIR is not 'no marker'");
+        assert_eq!(delete(&file, "20261203-100000", false).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert!(!is_kept(&d, "20261203-100000"), "a clean 'not found' is still unprotected");
         let _ = fs::remove_dir_all(d);
     }
 

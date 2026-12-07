@@ -297,16 +297,26 @@ pub fn pipeline(s: &Settings) -> Result<String, String> {
 
 /// The source half of a pipeline for a resolved `device` (never [`AUTO`]): the picture as raw frames. The dashcam's
 /// pipeline begins with the same text, so one camera is described once.
-pub fn source_desc(device: &str, mjpeg: bool) -> Option<String> {
+pub fn source_desc(device: &str, mjpeg: bool, (w, h): (u32, u32)) -> Option<String> {
     Some(match device {
         // The simulator: a moving pattern at a camera's size and rate.
         TEST => "videotestsrc is-live=true pattern=ball ! video/x-raw,width=640,height=480,framerate=30/1".to_string(),
-        // libcamera's ISP gives a finished picture (debayered, white balanced, autofocus on a Module 3); 720p30 is the
-        // reverse view's size and the dashcam's default.
-        CSI => "libcamerasrc ! video/x-raw,width=1280,height=720,framerate=30/1".to_string(),
+        // libcamera's ISP gives a finished picture (debayered, white balanced, autofocus on a Module 3), at the size asked
+        // for (the reverse view's 720p, the dashcam's own choice): not scaled up from 720p.
+        CSI => format!("libcamerasrc ! video/x-raw,width={w},height={h},framerate=30/1"),
         AUTO => return None,
         d => format!("v4l2src device={d} ! {}", if mjpeg { "image/jpeg ! v4l2jpegdec" } else { "video/x-raw" }),
     })
+}
+
+/// videoflip's `video-direction` for the mirror and flip settings.
+pub fn flip_dir(mirror: bool, flip: bool) -> &'static str {
+    match (mirror, flip) {
+        (false, false) => "identity",
+        (true, false) => "horiz",
+        (false, true) => "vert",
+        (true, true) => "180",
+    }
 }
 
 /// `pipeline`, or with `mjpeg` a UVC camera's MJPEG through the Pi's hardware JPEG decoder (`v4l2jpegdec`). M5
@@ -316,13 +326,8 @@ pub fn pipeline_for(s: &Settings, mjpeg: bool) -> Result<String, String> {
     if !valid_device(&s.device) {
         return Err(if s.device.is_empty() { "no camera added".into() } else { format!("{:?} is not a camera device", s.device) });
     }
-    let src = source_desc(&s.device, mjpeg).ok_or("the camera is not chosen yet (automatic is resolved first)")?;
-    let dir = match (s.mirror, s.flip) {
-        (false, false) => "identity",
-        (true, false) => "horiz",
-        (false, true) => "vert",
-        (true, true) => "180",
-    };
+    let src = source_desc(&s.device, mjpeg, (1280, 720)).ok_or("the camera is not chosen yet (automatic is resolved first)")?;
+    let dir = flip_dir(s.mirror, s.flip);
     Ok(format!("{src} ! videoconvert ! videoflip video-direction={dir} ! video/x-raw,format=I420 ! appsink name={SINK} max-buffers=2 drop=true sync=false"))
 }
 
@@ -512,6 +517,8 @@ mod tests {
         assert!(p.ends_with("appsink name=cam max-buffers=2 drop=true sync=false"));
         s.device = AUTO.into();
         assert!(pipeline(&s).is_err());
-        assert_eq!(source_desc(AUTO, false), None);
+        assert_eq!(source_desc(AUTO, false, (1280, 720)), None);
+        assert_eq!(source_desc(CSI, false, (1920, 1080)).unwrap(), "libcamerasrc ! video/x-raw,width=1920,height=1080,framerate=30/1");
+        assert_eq!((flip_dir(false, false), flip_dir(true, false), flip_dir(false, true), flip_dir(true, true)), ("identity", "horiz", "vert", "180"));
     }
 }

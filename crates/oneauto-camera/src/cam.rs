@@ -30,6 +30,25 @@ pub struct Frame {
     pub sample: gst::Sample,
 }
 
+/// A camera's frame source (its appsink), for another thread.
+#[derive(Clone)]
+pub struct Reader(gst_app::AppSink);
+
+impl Reader {
+    /// The newest frame waiting, if any (older ones are dropped); never blocks.
+    pub fn latest(&self) -> Option<Frame> {
+        let mut last = None;
+        while let Some(s) = self.0.try_pull_sample(gst::ClockTime::ZERO) {
+            last = Some(s);
+        }
+        let sample = last?;
+        let s = sample.caps()?.structure(0)?;
+        let (w, h) = (s.get::<i32>("width").ok()? as u32, s.get::<i32>("height").ok()? as u32);
+        let pts_us = sample.buffer().and_then(|b| b.pts()).map_or(0, |t| t.useconds());
+        Some(Frame { w, h, pts_us, sample })
+    }
+}
+
 impl Camera {
     /// Makes the pipeline, in NULL. `gst::init` is the caller's (OneAuto's runs its registry guard first).
     pub fn make(desc: &str) -> Result<Camera, String> {
@@ -76,15 +95,13 @@ impl Camera {
 
     /// The newest frame waiting, if any (older ones are dropped); never blocks.
     pub fn latest(&self) -> Option<Frame> {
-        let mut last = None;
-        while let Some(s) = self.sink.try_pull_sample(gst::ClockTime::ZERO) {
-            last = Some(s);
-        }
-        let sample = last?;
-        let s = sample.caps()?.structure(0)?;
-        let (w, h) = (s.get::<i32>("width").ok()? as u32, s.get::<i32>("height").ok()? as u32);
-        let pts_us = sample.buffer().and_then(|b| b.pts()).map_or(0, |t| t.useconds());
-        Some(Frame { w, h, pts_us, sample })
+        self.reader().latest()
+    }
+
+    /// A handle that reads this camera's frames from another thread (the dashcam's pipeline lives on its worker, the
+    /// reverse view on the display thread).
+    pub fn reader(&self) -> Reader {
+        Reader(self.sink.clone())
     }
 
     /// The pipeline's first error, if it has one (a camera unplugged, a format it cannot give).

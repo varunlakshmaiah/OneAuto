@@ -6,6 +6,7 @@
 # CYW43455's firmware (brcmfmac_sdio-firmware-rpi) and wireless-regdb; BlueZ's libglib2 and dbus's expat were already
 # here.
 # M6 (R146): exfatprogs, for mkfs.exfat only (oneauto-storage formats the card's p4 with it).
+# Cameras review (M16): dosfstools, for fsck.fat only (oneauto-storage checks the dashcam's FAT drive before mounting it read-write).
 # M6 (R140, R162, Task 9): the audio formats: gst1-plugins-ugly (ASF), gst1-libav on an LGPL decoder-only ffmpeg, and
 # libogg and libvorbis for Ogg Vorbis.
 # M6 (R153): gst1-v4l2codecs, the HEVC block's v4l2slh265dec.
@@ -21,6 +22,7 @@ busybox
 ca-certificates
 dbus
 dejavu
+dosfstools
 espeak-ng
 exfatprogs
 expat

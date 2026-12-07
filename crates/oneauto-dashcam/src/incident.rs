@@ -12,29 +12,44 @@ const SAMPLES: u32 = 2;
 /// Seconds before another trigger counts (one incident is one lock).
 pub const HOLD_S: f64 = 20.0;
 
+/// Seconds of samples all louder than half the threshold after which the estimate is taken to be wrong (a bad first
+/// sample, the chip turned after its calibration), not the car: gravity is seeded again from the sample in hand. No
+/// impact lasts this long, and a drive that fires every [`HOLD_S`] forever would fill the drive with protected clips.
+const RESEED_S: f64 = 3.0;
+
 pub struct Detector {
     threshold_g: f64,
     gravity: Option<[f64; 3]>,
     over: u32,
     quiet_until: f64,
+    /// When the present run of loud samples began.
+    loud_since: Option<f64>,
 }
 
 impl Detector {
     pub fn new(threshold_g: f64) -> Detector {
-        Detector { threshold_g, gravity: None, over: 0, quiet_until: f64::MIN }
+        Detector { threshold_g, gravity: None, over: 0, quiet_until: f64::MIN, loud_since: None }
     }
 
     pub fn set_threshold(&mut self, g: f64) {
         self.threshold_g = g;
     }
 
-    /// One sample at time `t` (seconds, any steady clock); true when it is an incident.
+    /// One sample at time `t` (seconds, any steady clock); true when it is an incident. A sample that is not a number
+    /// (a sensor glitch) is ignored: it must not become the gravity estimate.
     pub fn feed(&mut self, a: [f64; 3], t: f64) -> bool {
+        if !a.iter().all(|x| x.is_finite()) || !t.is_finite() {
+            return false;
+        }
         let g = self.gravity.get_or_insert(a);
         let dyn_g = ((a[0] - g[0]).powi(2) + (a[1] - g[1]).powi(2) + (a[2] - g[2]).powi(2)).sqrt() / G;
         // A hit does not move the estimate (it would take the hit's own acceleration for gravity); quiet samples do.
         if dyn_g < self.threshold_g * 0.5 {
             (0..3).for_each(|i| g[i] += (a[i] - g[i]) * ALPHA);
+            self.loud_since = None;
+        } else if t - *self.loud_since.get_or_insert(t) > RESEED_S {
+            (*g, self.loud_since, self.over) = (a, None, 0);
+            return false;
         }
         self.over = if dyn_g >= self.threshold_g { self.over + 1 } else { 0 };
         if self.over >= SAMPLES && t >= self.quiet_until {
@@ -96,6 +111,22 @@ mod tests {
             assert_eq!(hits.len(), 2, "up {up}: {hits:?}");
             assert!((hits[0] - 8.01).abs() < 0.03 && (hits[1] - 40.01).abs() < 0.03, "{hits:?}");
         }
+    }
+
+    /// M8: a first sample far from gravity (or a chip turned after its calibration) used to fire every 20 s for good and
+    /// fill the drive with protected clips; a NaN first sample used to end detection. Now one false alarm at most, then it
+    /// follows the car again (and a real impact after it is still found).
+    #[test]
+    fn a_bad_first_sample_or_nan_does_not_break_detection() {
+        let mut tr = trace(2, 90.0, &[(70.0, 3, [-4.0, 0.0, 0.0])]);
+        tr[0].1 = [40.0, -30.0, 25.0];
+        let hits = triggers(&mut Detector::new(2.5), &tr);
+        assert!(hits.iter().filter(|&&t| t < 60.0).count() <= 1 && hits.last().is_some_and(|&t| (t - 70.01).abs() < 0.05), "{hits:?}");
+        assert!(!hits.iter().any(|&t| (5.0..60.0).contains(&t)), "no trigger every 20 s: {hits:?}");
+        let mut tr = trace(2, 30.0, &[(10.0, 3, [-4.0, 0.0, 0.0])]);
+        tr[0].1 = [f64::NAN, 0.0, 0.0];
+        tr[5].1 = [0.0, f64::INFINITY, 0.0];
+        assert_eq!(triggers(&mut Detector::new(2.5), &tr).len(), 1, "NaN is skipped, the impact is found");
     }
 
     #[test]

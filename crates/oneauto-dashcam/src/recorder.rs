@@ -35,6 +35,21 @@ pub trait Encoder {
     fn stop(&mut self, limit: Duration) -> bool;
     /// Drops the stream at once (the drive is gone): nothing more is written.
     fn abort(&mut self);
+    /// Waits, at most `limit`, for a `stop`'s file to be finished (the shutdown's wait: the power stays until it is).
+    fn wait_closed(&mut self, _limit: Duration) -> bool {
+        true
+    }
+    /// A thing the owner should know about the stream as started (sound left out and why), for the page.
+    fn note(&self) -> Option<String> {
+        None
+    }
+    /// The Sound setting's microphone, for the next start.
+    fn set_mic(&mut self, _: &str) {}
+    /// The reverse camera's (mirror, flip), which the stream's shared picture follows. True if it changed, so a stream
+    /// started without it should be restarted.
+    fn set_flip(&mut self, _: (bool, bool)) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,8 +83,12 @@ pub struct Status {
     pub protected: usize,
     /// An incident was saved in the last seconds: the screen flags it.
     pub incident: bool,
+    /// An incident was asked for (an impact, the button) in the last seconds and the drive refused to protect the clips.
+    pub incident_failed: bool,
     /// How many since this run began.
     pub incidents: u32,
+    /// What the encoder says about how it started (no sound, and why).
+    pub note: Option<String>,
 }
 
 impl Status {
@@ -77,6 +96,7 @@ impl Status {
     pub fn message(&self) -> String {
         match &self.state {
             State::Idle => "Not recording".into(),
+            State::Recording if self.incident_failed => "Recording: incident NOT saved (the drive refused)".into(),
             State::Recording if self.incident => "Recording: incident saved".into(),
             State::Recording => "Recording".into(),
             State::NoDrive => "Storage needed: plug in a USB drive named OneAutoCam".into(),
@@ -102,6 +122,11 @@ const TAIL_S: u64 = 10;
 const FLAG_S: u64 = 15;
 /// Consecutive sidecar writes that failed before the drive is taken as gone.
 const IO_ERRORS: u32 = 3;
+/// Retention also runs this often while a segment is being written (a drive another program fills, a cap cut), not only
+/// as segments close.
+const ROOM_EVERY_S: u64 = 30;
+/// The page lists at most this many clips (the newest); the rest are counted.
+pub const SHOW_MAX: usize = 200;
 
 pub struct Recorder<E: Encoder, D: Drive> {
     pub settings: Settings,
@@ -115,6 +140,9 @@ pub struct Recorder<E: Encoder, D: Drive> {
     protect_next: bool,
     pending: bool,
     flag_until: u64,
+    /// Until when "the drive refused to protect" shows.
+    failed_until: u64,
+    room_at: u64,
     incidents: u32,
     det: Detector,
     retry_at: u64,
@@ -124,7 +152,12 @@ pub struct Recorder<E: Encoder, D: Drive> {
 impl<E: Encoder, D: Drive> Recorder<E, D> {
     pub fn new(settings: Settings, enc: E, drive: D) -> Self {
         let det = Detector::new(settings.incident_g());
-        Recorder { settings, enc, drive, clock: Arc::new(AtomicU64::new(0)), running: false, state: State::Idle, cur: None, prev: None, protect_next: false, pending: false, flag_until: 0, incidents: 0, det, retry_at: 0, io_errors: 0 }
+        Recorder { settings, enc, drive, clock: Arc::new(AtomicU64::new(0)), running: false, state: State::Idle, cur: None, prev: None, protect_next: false, pending: false, flag_until: 0, failed_until: 0, room_at: 0, incidents: 0, det, retry_at: 0, io_errors: 0 }
+    }
+
+    /// Until when the incident flag shows (Unix seconds), for a snapshot the display thread reads.
+    pub fn incident_until(&self) -> u64 {
+        self.flag_until
     }
 
     /// New settings: the threshold at once; a change to what the encoder was started with ends the run (the next tick
@@ -244,16 +277,19 @@ impl<E: Encoder, D: Drive> Recorder<E, D> {
                         continue;
                     };
                     self.prev = self.cur.take().map(|c| c.stem);
-                    if std::mem::take(&mut self.protect_next) {
-                        let _ = store::protect(root, &stem);
+                    if std::mem::take(&mut self.protect_next) && store::protect(root, &stem).is_err() {
+                        log::warn!("dashcam: the drive refused to protect {stem}");
+                        self.failed_until = now + FLAG_S;
                     }
                     self.cur = Some(Seg { stem, started: now, lines: 0 });
+                    // A segment is opening: its room is made now, not only when the last one closes.
+                    if !self.room(now, root) {
+                        return;
+                    }
                 }
                 Event::Closed(_) => {
-                    let cur = self.cur.as_ref().map(|c| c.stem.as_str());
-                    if store::make_room(root, self.cap(), self.drive.free(), self.settings.segment_bytes(), cur).full {
-                        self.enc.stop(STOP_LIMIT);
-                        return self.end(State::Full, now);
+                    if !self.room(now, root) {
+                        return;
                     }
                 }
                 Event::Failed(e) => {
@@ -264,9 +300,25 @@ impl<E: Encoder, D: Drive> Recorder<E, D> {
         }
     }
 
+    /// Retention for the segment being written; false when only protected clips (and it) are left and the recording
+    /// ended as Full.
+    fn room(&mut self, now: u64, root: &std::path::Path) -> bool {
+        self.room_at = now;
+        let cur = self.cur.as_ref().map(|c| c.stem.as_str());
+        if store::make_room(root, self.cap(), self.drive.free(), self.settings.segment_bytes(), cur).full {
+            self.enc.stop(STOP_LIMIT);
+            self.end(State::Full, now);
+            return false;
+        }
+        true
+    }
+
     fn second(&mut self, now: u64, root: &std::path::Path, t: &Telemetry) {
         if std::mem::take(&mut self.pending) {
             self.incident(now, root);
+        }
+        if now.saturating_sub(self.room_at) >= ROOM_EVERY_S && !self.room(now, root) {
+            return;
         }
         let Some(seg) = self.cur.as_mut() else { return };
         let (n, s) = (seg.lines + 1, seg.lines);
@@ -283,9 +335,16 @@ impl<E: Encoder, D: Drive> Recorder<E, D> {
 
     fn incident(&mut self, now: u64, root: &std::path::Path) {
         self.incidents += 1;
-        self.flag_until = now + FLAG_S;
+        let mut saved = true;
         for stem in self.cur.iter().map(|c| &c.stem).chain(self.prev.iter()) {
-            let _ = store::protect(root, stem);
+            saved &= store::protect(root, stem).is_ok();
+        }
+        // "Incident saved" only when the markers are on the drive.
+        if saved {
+            (self.flag_until, self.failed_until) = (now + FLAG_S, 0);
+        } else {
+            log::warn!("dashcam: the drive refused to protect the incident's clips");
+            self.failed_until = now + FLAG_S;
         }
         // Near a segment's end the aftermath is in the next one.
         self.protect_next = self.cur.as_ref().is_some_and(|c| now.saturating_sub(c.started) + TAIL_S >= u64::from(self.settings.segment_s));
@@ -302,12 +361,23 @@ impl<E: Encoder, D: Drive> Recorder<E, D> {
             clips: clips.len(),
             protected: clips.iter().filter(|c| c.protected).count(),
             incident: self.incident_active(now),
+            incident_failed: self.running && now < self.failed_until,
             incidents: self.incidents,
+            note: self.enc.note(),
         }
     }
 
-    pub fn clips(&self) -> Vec<store::Clip> {
-        self.drive.root().map(|r| store::list(&r)).unwrap_or_default()
+    /// The clips the page lists, oldest first: the newest [`SHOW_MAX`], and how many older ones there are.
+    pub fn clips(&self) -> (Vec<store::Clip>, usize) {
+        let mut all = self.drive.root().map(|r| store::list(&r)).unwrap_or_default();
+        let older = all.len().saturating_sub(SHOW_MAX);
+        (all.split_off(older), older)
+    }
+
+    /// Recording stops cleanly and the file is finished within `limit` (the shutdown's wait).
+    pub fn finish(&mut self, limit: Duration) -> bool {
+        let ok = self.stop(limit);
+        self.enc.wait_closed(limit) && ok
     }
 
     pub fn protect(&self, stem: &str, on: bool) -> std::io::Result<()> {
@@ -635,6 +705,64 @@ mod tests {
         assert!(!r.recording());
         r.tick(T0 + 1, true, &fix());
         assert_eq!((r.enc.started, r.enc.stopped_clean), (2, 1));
+        let _ = fs::remove_dir_all(d);
+    }
+
+    /// M10: "Incident saved" is said only when the markers reached the drive; a drive that refuses them says so.
+    #[test]
+    fn an_incident_the_drive_could_not_protect_is_not_called_saved() {
+        let (mut r, d) = rig("protect-fails");
+        r.tick(T0, true, &fix());
+        // A folder where the marker should go: creating the marker fails.
+        fs::create_dir(d.join("20261203-100500.keep")).unwrap();
+        assert!(r.mark_incident());
+        r.tick(T0 + 1, true, &fix());
+        let st = r.status(T0 + 2);
+        assert!(!st.incident && st.incident_failed, "{st:?}");
+        assert!(st.message().contains("NOT saved"), "{}", st.message());
+        assert!(!r.incident_active(T0 + 2));
+        // When it works the flag is set as before.
+        fs::remove_dir(d.join("20261203-100500.keep")).unwrap();
+        r.mark_incident();
+        r.tick(T0 + 3, true, &fix());
+        assert!(r.status(T0 + 4).incident && r.status(T0 + 4).message().contains("incident saved"));
+        let _ = fs::remove_dir_all(d);
+    }
+
+    /// M19: retention is not only as a segment closes: a cap cut or a drive filling by other means is met within 30 s,
+    /// and a segment that opens makes its room too.
+    #[test]
+    fn retention_also_runs_while_a_segment_is_written() {
+        let d = tmp("periodic");
+        let s = Settings { enabled: true, cap_gb: 4, segment_s: 30, ..Default::default() };
+        let mut r = Recorder::new(s, FakeEncoder { bytes: 1, ..Default::default() }, FakeDrive::new(d.clone()));
+        for i in 0..5u64 {
+            store::tests::clip(&d, &store::stem_for(T0 - 10_000 + i * 30), 1000, i + 1, false);
+        }
+        r.tick(T0, true, &fix());
+        r.tick(T0 + 1, true, &fix()); // the first segment's Opened: its room is made now
+        assert_eq!(store::list(&d).len(), 6, "everything fits");
+        // Another program fills the drive: short of the reserve and the next segment by 2500 bytes.
+        *r.drive.free.lock().unwrap() = Some(store::RESERVE + r.settings.segment_bytes() - 2500);
+        for i in 2..=ROOM_EVERY_S {
+            r.tick(T0 + i, true, &fix());
+        }
+        assert_eq!(store::list(&d).len(), 6, "not before the half minute");
+        r.tick(T0 + 1 + ROOM_EVERY_S, true, &fix());
+        assert_eq!(store::list(&d).len(), 3, "the oldest three went with no segment closing");
+        assert_eq!(r.status(T0 + 40).state, State::Recording);
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn the_page_lists_the_newest_clips_and_counts_the_rest() {
+        let (r, d) = rig("many");
+        for i in 0..SHOW_MAX as u64 + 7 {
+            store::tests::clip(&d, &store::stem_for(T0 - 100_000 + i), 10, i + 1, false);
+        }
+        let (shown, older) = r.clips();
+        assert_eq!((shown.len(), older), (SHOW_MAX, 7));
+        assert_eq!(shown[0].stem, store::stem_for(T0 - 100_000 + 7), "the newest, oldest first");
         let _ = fs::remove_dir_all(d);
     }
 
