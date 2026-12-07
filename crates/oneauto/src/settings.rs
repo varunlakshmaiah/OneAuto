@@ -31,6 +31,10 @@ pub const AFTER_UNPLUG: [&str; 2] = ["wait", "reconnect"];
 /// The `hotspot_password` values (security audit M1): a new hotspot password when a phone is forgotten, or at every
 /// start as well (root's oneauto-wireless makes it; Forget asks oneauto-power, the start asks through ui-up).
 pub const HOTSPOT_PASSWORD: [&str; 2] = ["forget", "start"];
+/// `[speech] language`: the voices the image carries data for (oneauto_speech::proto::LANGS without its "en-US" twin).
+pub const SPEECH_LANGUAGE: [&str; 5] = ["en", "hi", "kn", "ta", "te"];
+/// `[map] label_language` (oneauto_maps::proto::LabelLang's words).
+pub const LABEL_LANGUAGE: [&str; 3] = ["auto", "local", "english"];
 /// g-batch: the `mesh_share` values: the Messages radio's "Share my position" (oneauto_mesh::app::Share).
 pub const MESH_SHARE: [&str; 3] = ["off", "request", "periodic"];
 /// g-batch 7: a USB serial port's roles (`DriveSettings::serial`), in the order a tap steps them; "auto" (the chip's
@@ -156,6 +160,8 @@ pub struct Settings {
     pub speech: SpeechSettings,
     /// The `[navigation]` table: offline guidance's options (crate::ui::navigate).
     pub navigation: NavigationSettings,
+    /// The `[map]` table: how the map draws (the labels' language).
+    pub map: MapSettings,
 }
 
 /// The `[navigation]` table. `speed_alert`: say the posted limit (once) when the car goes over it (default off; the
@@ -167,17 +173,33 @@ pub struct NavigationSettings {
 }
 
 /// The `[speech]` table. `voice`: the spoken directions on or off (nothing starts before the first prompt either way);
-/// `volume`: their level, 0 to 100 %, on top of the system volume (the mixer ducks the music under them).
+/// `volume`: their level, 0 to 100 %, on top of the system volume (the mixer ducks the music under them); `language`: the
+/// prompts' language, one of `SPEECH_LANGUAGE` (English by default; the others speak in their own script).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SpeechSettings {
     pub voice: bool,
     pub volume: u32,
+    pub language: String,
 }
 
 impl Default for SpeechSettings {
     fn default() -> Self {
-        SpeechSettings { voice: true, volume: 80 }
+        SpeechSettings { voice: true, volume: 80, language: "en".into() }
+    }
+}
+
+/// The `[map]` table. `label_language`: which name the map's labels show where a place has several, one of
+/// `LABEL_LANGUAGE`: "auto" (the local script where it can be drawn, else English), "local" or "english".
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MapSettings {
+    pub label_language: String,
+}
+
+impl Default for MapSettings {
+    fn default() -> Self {
+        MapSettings { label_language: "auto".into() }
     }
 }
 
@@ -185,7 +207,11 @@ impl SpeechSettings {
     /// Held in range; whether anything changed.
     pub fn sanitize(&mut self) -> bool {
         let v = self.volume.clamp(SPEECH_VOLUME.0, SPEECH_VOLUME.1);
-        std::mem::replace(&mut self.volume, v) != v
+        let bad_language = !SPEECH_LANGUAGE.contains(&self.language.as_str());
+        if bad_language {
+            self.language = "en".into();
+        }
+        std::mem::replace(&mut self.volume, v) != v || bad_language
     }
 }
 
@@ -581,6 +607,7 @@ impl Default for Settings {
             media: Default::default(),
             speech: Default::default(),
             navigation: Default::default(),
+            map: Default::default(),
             performance: "off".into(),
         }
     }
@@ -767,11 +794,22 @@ pub fn load(path: &Path) -> Settings {
         None => {}
         Some(Ok(mut c)) => {
             if c.sanitize() {
-                log::warn!("settings: speech volume is out of range {SPEECH_VOLUME:?}; held in range");
+                log::warn!("settings: speech volume is out of range {SPEECH_VOLUME:?}, or its language is not one of {SPEECH_LANGUAGE:?}; held in range");
             }
             s.speech = c;
         }
         Some(Err(e)) => log::warn!("settings: speech: {}; using its defaults", e.message().lines().next().unwrap_or_default()),
+    }
+    match table.get("map").cloned().map(toml::Value::try_into::<MapSettings>) {
+        None => {}
+        Some(Ok(mut m)) => {
+            if !LABEL_LANGUAGE.contains(&m.label_language.as_str()) {
+                log::warn!("settings: map label_language {:?} is not one of {LABEL_LANGUAGE:?}; auto", m.label_language);
+                m.label_language = "auto".into();
+            }
+            s.map = m;
+        }
+        Some(Err(e)) => log::warn!("settings: map: {}; using its defaults", e.message().lines().next().unwrap_or_default()),
     }
     match table.get("navigation").cloned().map(toml::Value::try_into::<NavigationSettings>) {
         None => {}
@@ -808,7 +846,14 @@ pub fn check_strict(path: &Path) -> Result<(), String> {
     let table: toml::Table = text.parse().map_err(|e: toml::de::Error| format!("{}: {}", path.display(), e.message()))?;
     let canon = toml::Table::try_from(load(path)).map_err(|e| e.to_string())?;
     // Unknown keys are ignored by `load`, so they pass here too.
-    match table.iter().find(|(k, v)| canon.get(*k).is_some_and(|c| c != *v)) {
+    // A table written with fewer keys than the settings have (a field added since) is compared by its own keys.
+    fn differs(canon: &toml::Value, file: &toml::Value) -> bool {
+        match (canon, file) {
+            (toml::Value::Table(c), toml::Value::Table(f)) => f.iter().any(|(k, v)| c.get(k).is_some_and(|c| differs(c, v))),
+            _ => canon != file,
+        }
+    }
+    match table.iter().find(|(k, v)| canon.get(*k).is_some_and(|c| differs(c, v))) {
         Some((k, v)) => Err(format!("{k} = {v} was not accepted as written (out of range, wrong type or invalid)")),
         None => Ok(()),
     }
@@ -874,6 +919,9 @@ pub enum SettingChange {
     SpeechVoice(bool),
     SpeedAlert(bool),
     SpeechVolumeStep(i32),
+    /// One of `SPEECH_LANGUAGE`, and one of `LABEL_LANGUAGE`.
+    SpeechLanguage(String),
+    MapLabelLanguage(String),
     /// N-2: the Software update page's "Check when online".
     UpdateCheckOnline(bool),
     /// From the DSP screen (seam(ui-shell)): a slider's moves are many, so send them with `apply_deferred`.
@@ -1043,6 +1091,12 @@ impl SettingsHub {
             SettingChange::WifiInternet(on) => self.set(|s| s.wifi_internet = on),
             SettingChange::CallCleanup(on) => self.set(|s| s.call_cleanup = on),
             SettingChange::SpeechVoice(on) => self.set(|s| s.speech.voice = on),
+            SettingChange::SpeechLanguage(l) if SPEECH_LANGUAGE.contains(&l.as_str()) => self.set(|s| s.speech.language = l),
+            SettingChange::MapLabelLanguage(l) if LABEL_LANGUAGE.contains(&l.as_str()) => self.set(|s| s.map.label_language = l),
+            SettingChange::SpeechLanguage(l) | SettingChange::MapLabelLanguage(l) => {
+                log::warn!("settings: language {l:?} is not one of {SPEECH_LANGUAGE:?} or {LABEL_LANGUAGE:?}; ignored");
+                false
+            }
             SettingChange::SpeedAlert(on) => self.set(|s| s.navigation.speed_alert = on),
             SettingChange::SpeechVolumeStep(by) => self.set(|s| s.speech.volume = step(s.speech.volume, by, SPEECH_VOLUME)),
             SettingChange::VehicleConnectAtStart(on) => self.set(|s| s.vehicle_connect_at_start = on),

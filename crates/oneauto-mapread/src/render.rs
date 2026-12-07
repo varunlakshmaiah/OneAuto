@@ -15,6 +15,7 @@
 mod text;
 
 use crate::mvt::{Feature, Geom, Layer, Tile};
+use oneauto_maps::proto::LabelLang;
 use crate::style::{self, Palette, Road, Rgb};
 
 #[cfg(test)]
@@ -214,8 +215,13 @@ fn lines(c: &mut Canvas, l: &Layer, v: View, width: f32, round: bool, mut keep: 
     }
 }
 
-/// Tile `tile` (drawn at zoom `z`, seen through `view`) in `pal`, as 256×256 RGB.
+/// Tile `tile` (drawn at zoom `z`, seen through `view`) in `pal`, as 256×256 RGB, its labels in the default language.
 pub fn render(tile: &Tile, pal: &Palette, z: u8, view: View) -> Vec<u8> {
+    render_in(tile, pal, z, view, LabelLang::Auto)
+}
+
+/// `render`, the labels' names chosen by `lang`.
+pub fn render_in(tile: &Tile, pal: &Palette, z: u8, view: View, lang: LabelLang) -> Vec<u8> {
     let mut c = Canvas::new(pal.earth);
     let layers = |name: &'static str| tile.layers.iter().filter(move |l| l.name == name);
 
@@ -279,7 +285,7 @@ pub fn render(tile: &Tile, pal: &Palette, z: u8, view: View) -> Vec<u8> {
             c.flush(col);
         }
     }
-    text::draw(&mut c, tile, pal, z, view);
+    text::draw(&mut c, tile, pal, z, view, lang);
     c.rgb
 }
 

@@ -49,6 +49,10 @@ pub trait Language: Sync {
 pub fn for_lang(tag: &str) -> Option<&'static dyn Language> {
     match tag {
         "en" | "en-US" => Some(&English),
+        "hi" => Some(&crate::indic::HINDI),
+        "kn" => Some(&crate::indic::KANNADA),
+        "ta" => Some(&crate::indic::TAMIL),
+        "te" => Some(&crate::indic::TELUGU),
         _ => None,
     }
 }
@@ -92,7 +96,7 @@ impl English {
 }
 
 /// A street's name as it is spoken: no control or markup characters, one space between words, at most 60 characters.
-fn clean_street(s: &str) -> String {
+pub(crate) fn clean_street(s: &str) -> String {
     let t: String = s.chars().map(|c| if c.is_control() || "[]<>&\"".contains(c) { ' ' } else { c }).collect();
     let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
     match t.char_indices().nth(60) {
@@ -139,36 +143,55 @@ impl Language for English {
     }
 }
 
-/// "500 metres", "1.5 kilometres", "300 feet", "half a mile": rounded the way a driver wants to hear it. Metric: to 10 m
-/// below 100 m, to 50 m below 1 km, then to half a kilometre below 10 km, whole above. Imperial: to 50 ft below 300 ft,
-/// to 100 ft below 1000 ft, then to a tenth of a mile below a mile, half a mile below 10 miles, whole above.
-pub fn distance_words(metres: f64, units: Units) -> String {
+/// A distance rounded the way a driver wants to hear it, before any language says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dist {
+    Metres(u32),
+    /// Whole kilometres, and a further 500 m when `half`.
+    Km { whole: u32, half: bool },
+    Feet(u32),
+    HalfMile,
+    /// Miles and tenths of a mile.
+    Miles { whole: u32, tenth: u32 },
+}
+
+/// Metric: to 10 m below 100 m, to 50 m below 1 km, then to half a kilometre below 10 km, whole above. Imperial: to 50 ft
+/// below 300 ft, to 100 ft below 1000 ft, then to a tenth of a mile below a mile, half a mile below 10 miles, whole above.
+pub fn distance_parts(metres: f64, units: Units) -> Dist {
     let m = metres.max(0.0);
     let round = |v: f64, step: f64| (v / step).round() * step;
     match units {
         Units::Metric => {
             let r = if m < 100.0 { round(m, 10.0).max(10.0) } else if m < 975.0 { round(m, 50.0) } else { round(m / 1000.0, if m < 9750.0 { 0.5 } else { 1.0 }) * 1000.0 };
-            if r < 1000.0 { format!("{} metres", r as u32) } else { km(r / 1000.0, "kilometre", "kilometres") }
+            let r = r as u32;
+            if r < 1000 { Dist::Metres(r) } else { Dist::Km { whole: r / 1000, half: r % 1000 == 500 } }
         }
         Units::Imperial => {
             let ft = m / crate::M_PER_FT;
             let r = if ft < 300.0 { round(ft, 50.0).max(50.0) } else if ft < 950.0 { round(ft, 100.0) } else { f64::MAX };
             if r < 1000.0 {
-                return format!("{} feet", r as u32);
+                return Dist::Feet(r as u32);
             }
             let mi = m / crate::M_PER_MI;
             let v = if mi < 1.0 { round(mi, 0.1) } else if mi < 9.75 { round(mi, 0.5) } else { round(mi, 1.0) };
-            if (v - 0.5).abs() < 1e-9 { "half a mile".into() } else { km(v, "mile", "miles") }
+            let tenths = (v * 10.0).round() as u32;
+            if tenths == 5 { Dist::HalfMile } else { Dist::Miles { whole: tenths / 10, tenth: tenths % 10 } }
         }
     }
 }
 
-/// A number of kilometres or miles: whole, or with one decimal.
-fn km(v: f64, one: &str, many: &str) -> String {
-    if (v - 1.0).abs() < 1e-9 {
-        return format!("1 {one}");
+/// "500 metres", "1.5 kilometres", "300 feet", "half a mile".
+pub fn distance_words(metres: f64, units: Units) -> String {
+    let plural = |n: u32, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
+    match distance_parts(metres, units) {
+        Dist::Metres(n) => format!("{n} metres"),
+        Dist::Km { whole, half: false } => plural(whole, "kilometre", "kilometres"),
+        Dist::Km { whole, half: true } => format!("{whole}.5 kilometres"),
+        Dist::Feet(n) => format!("{n} feet"),
+        Dist::HalfMile => "half a mile".into(),
+        Dist::Miles { whole, tenth: 0 } => plural(whole, "mile", "miles"),
+        Dist::Miles { whole, tenth } => format!("{whole}.{tenth} miles"),
     }
-    if (v - v.round()).abs() < 1e-9 { format!("{} {many}", v.round() as u32) } else { format!("{v:.1} {many}") }
 }
 
 /// The distances at which a manoeuvre is announced, from the speed: `Now` within about 4 s of it (at least 40 m),
@@ -285,7 +308,7 @@ mod tests {
         assert_eq!(stop_reached(e).text, "Stop reached");
         assert_eq!(speeding(e, 50).text, "Speed limit 50");
         assert_eq!(for_lang("en-US").unwrap().tag(), "en");
-        assert!(for_lang("hi").is_none(), "no Hindi phrases yet");
+        assert!(for_lang("hi").is_some() && for_lang("fr").is_none());
     }
 
     #[test]

@@ -714,7 +714,7 @@ pub const GROUPS: [Group; 7] = [
         ("Wi-Fi internet", &[ButtonId::NetSwitch, ButtonId::Network, ButtonId::Country]),
         ("Hotspot", &[ButtonId::Hotspot]),
         ("Mesh radio", &[ButtonId::MeshShare, ButtonId::Messages]),
-        ("Offline maps", &[ButtonId::MapsPage, ButtonId::SpeedAlert]),
+        ("Offline maps", &[ButtonId::MapsPage, ButtonId::SpeedAlert, ButtonId::MapLabels, ButtonId::SpeechLanguage]),
     ]),
     (ButtonId::CatVehicle, "Vehicle", &[
         ("Devices and sensors", &[ButtonId::Devices, ButtonId::DriveSensors]),
@@ -786,7 +786,7 @@ pub fn kind(b: ButtonId) -> Ctl {
         b if unit_field(b).is_some() => Ctl::Sheet,
         ButtonId::Volume | ButtonId::VolStart | ButtonId::VolMax | ButtonId::BrightDay | ButtonId::BrightNight | ButtonId::Loudness | ButtonId::SpeechVolume | ButtonId::AlertCoolant | ButtonId::AlertBattery | ButtonId::AlertTyre => Ctl::Slider,
         ButtonId::Grace => Ctl::Chips,
-        ButtonId::DisplayMode | ButtonId::Tier | ButtonId::Dpi | ButtonId::AaLayout | ButtonId::TimeZone | ButtonId::OutCard | ButtonId::MicCard | ButtonId::Pinned | ButtonId::Backlight | ButtonId::PowerButton | ButtonId::Hotspot | ButtonId::Country => Ctl::Sheet,
+        ButtonId::DisplayMode | ButtonId::Tier | ButtonId::Dpi | ButtonId::AaLayout | ButtonId::TimeZone | ButtonId::OutCard | ButtonId::MicCard | ButtonId::Pinned | ButtonId::Backlight | ButtonId::PowerButton | ButtonId::Hotspot | ButtonId::Country | ButtonId::MapLabels | ButtonId::SpeechLanguage => Ctl::Sheet,
         ButtonId::Theme => Ctl::Cores,
         ButtonId::Scheme => Ctl::Schemes,
         ButtonId::Restart | ButtonId::PowerOff => Ctl::Danger,
@@ -885,6 +885,8 @@ fn choices(v: &View, b: ButtonId) -> Option<Choices> {
             (pins.iter().map(|a| (a.name.to_string(), String::new())).collect(), pins.iter().position(|a| a.id == s.pinned))
         }
         ButtonId::Backlight => of(&crate::power::backlight::OUTPUTS, &s.backlight, &named(&[("software", "Software dim", "Black over the picture"), ("pwm", "PWM on GPIO 18", "Needs a backlight wired to GPIO 18")])),
+        ButtonId::MapLabels => of(&crate::settings::LABEL_LANGUAGE, &s.map.label_language, &named(&[("auto", "Automatic", "The local script where the map can draw it, else English"), ("local", "Local names", "Kannada, Hindi, Tamil, Telugu or Bengali where the map has them"), ("english", "English", "English names where the map has them")])),
+        ButtonId::SpeechLanguage => of(&crate::settings::SPEECH_LANGUAGE, &s.speech.language, &named(&[("en", "English", "Turn left, in 500 metres"), ("hi", "Hindi", "हिन्दी"), ("kn", "Kannada", "ಕನ್ನಡ"), ("ta", "Tamil", "தமிழ்"), ("te", "Telugu", "తెలుగు")])),
         ButtonId::PowerButton => {
             let pins = s.drive.button_choices();
             (pins.iter().map(|&p| if p == 0 { ("Off".to_string(), String::new()) } else { (button_pin(p), "momentary switch to GND".to_string()) }).collect(), pins.iter().position(|&p| p == s.drive.pin_button))
@@ -964,6 +966,8 @@ fn change(v: &View, b: ButtonId, by: i32) -> Option<SettingChange> {
         ButtonId::Shutdown => SettingChange::Shutdown(next(&SHUTDOWNS, &s.shutdown)),
         ButtonId::AfterUnplug => SettingChange::AfterUnplug(next(&crate::settings::AFTER_UNPLUG, &s.after_unplug)),
         ButtonId::Hotspot => SettingChange::HotspotPassword(next(&crate::settings::HOTSPOT_PASSWORD, &s.hotspot_password)),
+        ButtonId::MapLabels => SettingChange::MapLabelLanguage(next(&crate::settings::LABEL_LANGUAGE, &s.map.label_language)),
+        ButtonId::SpeechLanguage => SettingChange::SpeechLanguage(next(&crate::settings::SPEECH_LANGUAGE, &s.speech.language)),
         ButtonId::TimeZone => SettingChange::TimeZone(next(&crate::clock::ZONES.map(|z| z.0), &s.time_zone)),
         ButtonId::ConnectAtStart => SettingChange::VehicleConnectAtStart(!s.vehicle_connect_at_start),
         ButtonId::DriveDemo => SettingChange::Drive(DriveChange::Demo(!s.drive.demo)),
@@ -1083,6 +1087,8 @@ fn setting_row(v: &View, id: ButtonId) -> SettingRow {
         ButtonId::MeshShare => row(format!("Share my position: {}", s.mesh_share), "with the mesh radio's other units", false),
         ButtonId::Messages => link("Messages", "the off-grid mesh messenger"),
         ButtonId::MapsPage => link("Maps", "installed map packs, check their files"),
+        ButtonId::MapLabels => row(format!("Map label language: {}", match s.map.label_language.as_str() { "local" => "local", "english" => "English", _ => "automatic" }), "the names the map's labels show; applies to new tiles", false),
+        ButtonId::SpeechLanguage => row(format!("Spoken directions language: {}", match s.speech.language.as_str() { "hi" => "Hindi", "kn" => "Kannada", "ta" => "Tamil", "te" => "Telugu", _ => "English" }), "the language of the voice prompts; the screen stays in English", false),
         ButtonId::SoftwareUpdate => link("Software update", v.update_notice.as_deref().unwrap_or("check for and install a new version")),
         ButtonId::SupportBundle => link("Save a support bundle", "logs and versions to the card, for a bug report"),
         ButtonId::BrightDay => row(format!("Brightness by day: {} %", s.brightness_day), "", true),
@@ -3865,6 +3871,7 @@ impl Ui {
         self.map_events();
         let v = &mut *self.view.borrow_mut();
         v.map.night = v.settings.night;
+        v.map.labels = oneauto_maps::proto::LabelLang::parse(&v.settings.map.label_language).unwrap_or_default();
         v.map.sync(&self.app, v.settings.drive.demo); // the demo drive's simulated aircraft, vessels and nodes too
     }
 
@@ -5503,7 +5510,7 @@ mod tests {
                 vec!["Wi-Fi internet: off |  | false".into(), "Network | Wi-Fi internet: off | false | link".into(), "Wi-Fi country: IN | the hotspot's after restart | false".into()],
                 vec!["Hotspot password: new after Forget | paired phones get the new one by themselves | false".into()],
                 vec!["Share my position: off | with the mesh radio's other units | false".into(), "Messages | the off-grid mesh messenger | false | link".into()],
-                vec!["Maps | installed map packs, check their files | false | link".into(), "Speed limit alert: off | says the limit once when you go over it | false".into()],
+                vec!["Maps | installed map packs, check their files | false | link".into(), "Speed limit alert: off | says the limit once when you go over it | false".into(), "Map label language: automatic | the names the map's labels show; applies to new tiles | false".into(), "Spoken directions language: English | the language of the voice prompts; the screen stays in English | false".into()],
                 vec!["Devices | detect and add the OBD adapter, sensors, clock, inputs and knob | false | link".into(), "Sensors and tyres | IMU calibration, tyre sensors, each sensor's state | false | link".into()],
                 vec!["Controls | keys, remotes, knobs and the steering wheel's buttons | false | link".into()],
                 vec!["Demo drive: off | a synthetic drive in place of the car and the sensors | false".into(), "Test alert | the strip, the block and the takeover, once | false | link".into()],
@@ -5529,7 +5536,7 @@ mod tests {
              "Units: Metric", "Speed: km/h", "Distance: km", "Temperature: °C", "Pressure: bar", "Fuel economy: L/100 km", "Altitude: m", "Coordinates: Decimal degrees", "Backlight: PWM on GPIO 18", "Turn the screen off with the ignition: off",
              "Volume: 0", "Volume at start-up: 30 %", "Highest volume: 70 %", "Output: Automatic", "Microphone: Automatic", "Profile: This unit's DAC", "Sound processing: on", "Equaliser", "Speakers", "Loudness: normal level at 100 %", "Music sources", "Call clean-up: on", "Voice prompts: on", "Voice volume: 80 %",
              "Pair phone", "Wireless: off", "After unplugging: reconnect wirelessly", "Video: 1080p", "DPI: 200", "Android Auto layout: strip",
-             "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages", "Maps", "Speed limit alert: off",
+             "Wi-Fi internet: off", "Network", "Wi-Fi country: DE", "Hotspot password: new at every start", "Share my position: off", "Messages", "Maps", "Speed limit alert: off", "Map label language: automatic", "Spoken directions language: English",
              "Devices", "Sensors and tyres", "Controls", "Demo drive: off", "Test alert", "Coolant alert: 105 °C", "Battery alert: below 11.8 V", "Tyre alert: below 1.90 bar", "Reverse camera",
              "Grace period: 1:30", "At its end: stay on, dimmed", "Bench mode: on", "Restart", "Power off", "Power button: off", "Software update", "Time zone: UTC", "Clock: 24 hour", "Date: Day, month", "Performance: off", "Diagnostics", "About", "Save a support bundle"]
         );
