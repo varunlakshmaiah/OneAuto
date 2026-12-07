@@ -212,7 +212,7 @@ impl Words {
     fn with_street(&self, turn: Turn, street: Option<&str>) -> String {
         let a = self.action(turn);
         match street.map(clean_street).filter(|s| !s.is_empty()) {
-            Some(s) if !matches!(turn, Turn::Arrive | Turn::Depart) => self.street.replace("{s}", &s).replace("{a}", &a),
+            Some(s) if !matches!(turn, Turn::Arrive | Turn::Depart) => self.street.replace("{a}", &a).replace("{s}", &s),
             _ => a,
         }
     }
@@ -379,5 +379,24 @@ mod tests {
             assert!(capped.text.len() <= MAX_TEXT, "{tag}: {} bytes", capped.text.len());
             clean(tag, &capped.text);
         }
+    }
+
+    /// A long Telugu street (3 bytes a character) must not cost the driver the distance: the phrase keeps it, with the
+    /// street cut. And a street named like a template slot must not be substituted into again.
+    #[test]
+    fn a_long_indic_street_keeps_the_distance_and_a_slot_named_street_is_literal() {
+        let street = "ఆంధ్రప్రదేశ్ రాష్ట్ర రహదారి సంఖ్య ఏడు ".repeat(3);
+        let l = for_lang("te").unwrap();
+        let m = |street: &str| Maneuver { turn: Turn::Roundabout(3), at: 3, distance_m: 0.0, street: Some(street.into()) };
+        let s = for_maneuver(l, &m(&street), 400.0, 14.0, Units::Metric).unwrap();
+        assert!(s.text.len() <= MAX_TEXT && ["400", "350", "450"].iter().any(|d| s.text.contains(d)), "{} {}", s.text.len(), s.text);
+        // The longest phrase (an imperial distance, exit 12) keeps 60 B of margin under the bound whatever the language.
+        for (tag, w) in words() {
+            let n = w.prepare(1300.0, Units::Imperial, Turn::Roundabout(12), Some(&street)).len();
+            assert!(n <= MAX_TEXT - 60, "{tag}: {n} bytes");
+        }
+        let once = TELUGU.with_street(Turn::Left, Some("{a}"));
+        let plain = TELUGU.with_street(Turn::Left, Some("x"));
+        assert_eq!(once.len(), plain.len() + 2, "{once:?} vs {plain:?}");
     }
 }

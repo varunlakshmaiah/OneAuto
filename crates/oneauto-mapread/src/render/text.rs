@@ -357,7 +357,7 @@ fn keys(l: &crate::mvt::Layer) -> Keys {
 /// The name feature `f` shows, by preference `lang`. The order tried: `English` has `name:en`, then `name` and the regional
 /// names; `Local` has `name`, the regional names, then `name:en`; `Auto` has `name`, `name:en`, the regional names (the local
 /// script where it is drawable, else English). The first whole one (every character drawn) wins; failing that the first
-/// with something drawable (the rest dropped), else no label.
+/// with the most drawable (the rest dropped), else no label.
 fn name_of(l: &crate::mvt::Layer, f: &crate::mvt::Feature, k: &Keys, lang: LabelLang) -> Option<Named> {
     let (name, en) = (l.str(f, k.name), l.str(f, k.en));
     let regional = k.regional.iter().map(|&r| l.str(f, r));
@@ -370,9 +370,11 @@ fn name_of(l: &crate::mvt::Layer, f: &crate::mvt::Feature, k: &Keys, lang: Label
     for n in order.into_iter().flatten().filter(|n| !n.is_empty()) {
         match lay(n) {
             Some((glyphs, width, true)) => return Some(Named { glyphs, width, text: n.to_string() }),
-            Some((glyphs, width, false)) => {
-                partial.get_or_insert(Named { glyphs, width, text: n.to_string() });
+            // Of the partial names the one that draws the most is kept (the first on a tie).
+            Some((glyphs, width, false)) if partial.as_ref().is_none_or(|p: &Named| glyphs.len() > p.glyphs.len()) => {
+                partial = Some(Named { glyphs, width, text: n.to_string() });
             }
+            Some(_) => {}
             None => {}
         }
     }
@@ -386,12 +388,21 @@ struct Named {
     text: String,
 }
 
+/// The most features whose names one tile's labelling looks at (shaping a name costs tens of microseconds).
+const MAX_NAMES: u32 = 1500;
+
 /// Draws the tile's labels onto the canvas (after every shape).
 pub(super) fn draw(c: &mut Canvas, tile: &Tile, pal: &Palette, z: u8, view: View, lang: LabelLang) {
     if face(0).is_none() {
         return;
     }
     let mut taken = Taken::default();
+    // A hostile tile can name 20k features in a shaped script: after this many names are looked at, the rest go unlabelled.
+    let looked = std::cell::Cell::new(0u32);
+    let name_of = |l: &crate::mvt::Layer, f: &crate::mvt::Feature, k: &Keys, lang| {
+        looked.set(looked.get() + 1);
+        if looked.get() > MAX_NAMES { None } else { name_of(l, f, k, lang) }
+    };
     let put = |c: &mut Canvas, taken: &mut Taken, p: &Placed| -> bool {
         let b = p.boxes();
         if !Placed::inside(&b) || taken.hit(&b) {

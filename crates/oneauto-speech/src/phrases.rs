@@ -95,14 +95,14 @@ impl English {
     }
 }
 
-/// A street's name as it is spoken: no control or markup characters, one space between words, at most 60 characters.
+/// A street's name as it is spoken: no control or markup characters, one space between words, at most 60 characters and 120 bytes (Indic scripts are 3 bytes a character, and a long
+/// name must not push the whole phrase past the helper's bound).
 pub(crate) fn clean_street(s: &str) -> String {
     let t: String = s.chars().map(|c| if c.is_control() || "[]<>&\"".contains(c) { ' ' } else { c }).collect();
     let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-    match t.char_indices().nth(60) {
-        Some((i, _)) => t[..i].trim_end().to_string(),
-        None => t,
-    }
+    let end = t.char_indices().nth(60).map_or(t.len(), |(i, _)| i).min(120);
+    let end = (0..=end).rev().find(|&i| t.is_char_boundary(i)).unwrap_or(0);
+    t[..end].trim_end().to_string()
 }
 
 fn capital(mut s: String) -> String {

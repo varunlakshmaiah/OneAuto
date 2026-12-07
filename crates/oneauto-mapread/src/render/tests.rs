@@ -433,3 +433,30 @@ fn indian_labels_cost_little() {
         assert!(with < without + std::time::Duration::from_millis(12), "{with:?} vs {without:?}");
     }
 }
+
+/// Two partly drawable names (Gujarati letters the fonts lack): the one that draws the most wins, not the first.
+#[test]
+fn the_partial_name_that_draws_most_wins() {
+    let place = |tags: &[(&str, &str)]| {
+        let mut t = vec![("kind", "locality")];
+        t.extend_from_slice(tags);
+        render_in(&one("places", &[(1, &t, vec![vec![(2048, 2048)]])]), &DAY, 14, View::WHOLE, LabelLang::Auto)
+    };
+    let (few, many) = ("ગુજરાત A", "ગુ Bengaluru");
+    assert_eq!(hash(&place(&[("name", few), ("name:en", many)])), hash(&place(&[("name:en", many)])));
+}
+
+/// The same hostile tile as above with Kannada names (each shaped): the helper's time budget still holds.
+#[test]
+fn twenty_thousand_shaped_labels_render_in_bounded_time() {
+    let names: Vec<String> = (0..20_000).map(|i| format!("{KN} {i}")).collect();
+    let tags: Vec<[(&str, &str); 3]> = names.iter().map(|n| [("kind", "locality"), ("kind_detail", "city"), ("name", n.as_str())]).collect();
+    let feats: Vec<fixture::Feat> = tags.iter().enumerate().map(|(i, t)| (1, &t[..], vec![vec![((i as i32 * 37) % 4096, (i as i32 * 91) % 4096)]])).collect();
+    let tile = one("places", &feats);
+    let t0 = std::time::Instant::now();
+    let rgb = render(&tile, &DAY, 14, View::WHOLE);
+    let took = t0.elapsed();
+    println!("20000 Kannada place labels: {took:?} (release: {})", !cfg!(debug_assertions));
+    assert_eq!(rgb.len(), SIZE * SIZE * 3);
+    assert!(took < std::time::Duration::from_secs(if cfg!(debug_assertions) { 60 } else { 2 }), "{took:?}");
+}

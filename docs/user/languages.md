@@ -14,6 +14,8 @@ tests; **not tried on a Pi, and the spoken prompts have not been reviewed by a n
 
 ## Map labels
 
+**Changed in 0.19.0:** the default (`auto`) now shows the local-script name where the map has one and the font draws it; set **Map label language** to *English* (`[map] label_language = "english"`) for the old all-Latin look.
+
 OpenStreetMap places often carry several names: `name` (the local one), `name:en`, and sometimes `name:kn`, `name:hi`,
 `name:ta`, `name:te`, `name:bn`. **Map label language** chooses:
 
