@@ -152,9 +152,9 @@ impl Rx {
                 for st in heard {
                     out(Out::Line(Event::Station(st).encode()));
                 }
-                if a.frames != self.aprs_frames {
-                    self.aprs_frames = a.frames;
-                    out(Out::Line(Event::Frames { heard: a.frames, ok: a.frames }.encode()));
+                if a.heard() != self.aprs_frames {
+                    self.aprs_frames = a.heard();
+                    out(Out::Line(Event::Frames { heard: a.heard(), ok: a.frames }.encode()));
                 }
             }
             if pcm.is_empty() { recycle(pcm) } else { out(Out::Pcm(pcm)) }
@@ -171,7 +171,8 @@ impl Rx {
                 out(Out::Line(Event::Frames { heard: sd.heard, ok: sd.decoded }.encode()));
             }
             if sd.level != level {
-                out(Out::Line(Event::Signal { hz, level: sd.level, snr: 0.0, stereo: 0 }.encode()));
+                // No noise figure for a sonde: a negative snr means "none" (the page shows the level only).
+                out(Out::Line(Event::Signal { hz, level: sd.level, snr: -1.0, stereo: 0 }.encode()));
             }
             return;
         }

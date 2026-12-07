@@ -75,6 +75,10 @@ impl Sat {
     /// From the TLE's elements (angles in degrees, motion in revolutions a day, bstar in 1/earth radii).
     #[allow(clippy::too_many_arguments)]
     pub fn new(name: &str, norad: u32, epoch: f64, bstar: f64, inc: f64, raan: f64, ecc: f64, argp: f64, m: f64, revs: f64) -> Option<Sat> {
+        // NaN and infinity pass every range check below (comparisons with them are false), and then poison the orbit.
+        if ![epoch, bstar, inc, raan, ecc, argp, m, revs].iter().all(|v| v.is_finite()) {
+            return None;
+        }
         let (inclo, nodeo, argpo, mo) = (inc.to_radians(), raan.to_radians(), argp.to_radians(), m.to_radians());
         let no = revs * TAU / 1440.0;
         if !(0.0..1.0).contains(&ecc) || no <= 0.0 || !(0.0..=PI).contains(&inclo) {
@@ -289,7 +293,8 @@ impl Sat {
         }
         let mr = mrt * RE;
         let vk = RE * XKE / 60.0;
-        Some(([mr * ux, mr * uy, mr * uz], [(mvt * ux + rvdot * vx) * vk, (mvt * uy + rvdot * vy) * vk, (mvt * uz + rvdot * vz) * vk]))
+        let (r, v) = ([mr * ux, mr * uy, mr * uz], [(mvt * ux + rvdot * vx) * vk, (mvt * uy + rvdot * vy) * vk, (mvt * uz + rvdot * vz) * vk]);
+        r.iter().chain(&v).all(|x| x.is_finite()).then_some((r, v))
     }
 
     /// TEME position (km) at Unix time `t`.
@@ -367,6 +372,23 @@ pub fn parse_tles(text: &str) -> Vec<Sat> {
     out
 }
 
+/// Elements older than this are not trusted for passes (SGP4 drifts by kilometres a day).
+pub const MAX_AGE_DAYS: f64 = 30.0;
+
+/// One element set a satellite (the newest epoch of a NORAD id), none older than `MAX_AGE_DAYS` at Unix time `now`.
+pub fn prune(sats: Vec<Sat>, now: f64) -> Vec<Sat> {
+    let jd = jd_of_unix(now);
+    let mut out: Vec<Sat> = Vec::new();
+    for s in sats.into_iter().filter(|s| jd - s.epoch <= MAX_AGE_DAYS) {
+        match out.iter_mut().find(|o| o.norad == s.norad) {
+            Some(o) if o.epoch >= s.epoch => {}
+            Some(o) => *o = s,
+            None => out.push(s),
+        }
+    }
+    out
+}
+
 // --- the observer ---
 
 /// Greenwich mean sidereal time in radians at a Julian date (UT1 taken as UTC).
@@ -428,6 +450,9 @@ pub fn passes(sats: &[Sat], lat: f64, lon: f64, alt_m: f64, from: f64, hours: f6
     let mut all = Vec::new();
     let step = 30.0;
     for (i, s) in sats.iter().enumerate() {
+        // About 2,900 propagations a satellite: a pause between satellites keeps a slow core's other work going
+        // (the caller's thread is also niced).
+        std::thread::sleep(std::time::Duration::from_millis(1));
         let el = |t: f64| look(s, lat, lon, alt_m, t).map_or(-90.0, |l| l.el);
         let mut t = from;
         let end = from + hours * 3600.0;

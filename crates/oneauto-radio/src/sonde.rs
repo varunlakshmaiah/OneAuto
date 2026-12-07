@@ -241,6 +241,10 @@ pub fn decode_frame(raw: &[u8]) -> Option<Fix> {
         if serial.is_empty() || !serial.bytes().all(|b| b.is_ascii_alphanumeric()) {
             return None;
         }
+        // A fix needs at least four satellites (fewer is a stale or invented position).
+        if gps[18] < 4 {
+            return None;
+        }
         let m = |at: usize| f64::from(i32le(gps, at)) / 100.0;
         let (x, y, z) = (m(0), m(4), m(8));
         let r = (x * x + y * y + z * z).sqrt();

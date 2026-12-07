@@ -143,6 +143,8 @@ pub struct Hdlc {
     bits: Vec<bool>,
     ones: u32,
     open: bool,
+    /// Frames of the right shape closed by a flag whose check sequence was wrong.
+    pub bad: u32,
 }
 
 impl Hdlc {
@@ -175,10 +177,11 @@ impl Hdlc {
                 });
                 self.bits.clear();
                 self.open = true;
-                frame.and_then(|f| {
-                    let (body, sum) = f.split_at(f.len() - 2);
-                    (u16::from_le_bytes([sum[0], sum[1]]) == fcs(body)).then(|| body.to_vec())
-                })
+                let f = frame?;
+                let (body, sum) = f.split_at(f.len() - 2);
+                let good = u16::from_le_bytes([sum[0], sum[1]]) == fcs(body);
+                self.bad += u32::from(!good);
+                good.then(|| body.to_vec())
             }
             5 => None, // a stuffed 0
             _ => {
@@ -247,6 +250,11 @@ fn plain_lon(b: &[u8]) -> Option<f64> {
     (v.abs() <= 180.0 && m < 60.0).then_some(v)
 }
 
+/// A symbol table or code byte: printable and not a space (it ends up in a protocol line and on the map).
+fn graphic(c: u8) -> bool {
+    (b'!'..=b'~').contains(&c)
+}
+
 fn base91(b: &[u8]) -> Option<f64> {
     b.iter().try_fold(0f64, |a, &c| (33..=123).contains(&c).then(|| a * 91.0 + f64::from(c - 33)))
 }
@@ -265,6 +273,7 @@ fn position(info: &[u8], dest: &[u8]) -> Option<Pos> {
                 // lat(8) table(1) lon(9) code(1)
                 let (lat, lon) = (plain_lat(p)?, plain_lon(p.get(9..)?)?);
                 let (tab, code) = (*p.get(8)?, *p.get(18)?);
+                (graphic(tab) && graphic(code)).then_some(())?;
                 let (mut course, mut speed, mut used) = (None, None, at + 19);
                 // The course/speed extension `ccc/sss` of a moving station.
                 if let Some(e) = p.get(19..26)
@@ -278,8 +287,13 @@ fn position(info: &[u8], dest: &[u8]) -> Option<Pos> {
                 // Compressed: table, 4 + 4 base-91 digits, code, 2 for course/speed, a type byte.
                 let (tab, y, x, code) = (*p.first()?, base91(p.get(1..5)?)?, base91(p.get(5..9)?)?, *p.get(9)?);
                 let (lat, lon) = (90.0 - y / 380_926.0, -180.0 + x / 190_463.0);
+                (graphic(tab) && graphic(code)).then_some(())?;
                 let (mut course, mut speed) = (None, None);
+                // The compression-type byte: with the GGA source bits (10) the two bytes are the altitude, not
+                // a course and speed.
+                let altitude = p.get(12).is_some_and(|t| (33..=123).contains(t) && ((t - 33) >> 3) & 3 == 2);
                 if let (Some(&c), Some(&s)) = (p.get(10), p.get(11))
+                    && !altitude
                     && c != b' '
                     && (33..=123).contains(&c)
                     && (33..=123).contains(&s)
@@ -302,7 +316,14 @@ fn position(info: &[u8], dest: &[u8]) -> Option<Pos> {
                 _ => None,
             };
             let v: Vec<u8> = d.iter().map(|&c| dig(c)).collect::<Option<_>>()?;
+            // Degrees up to 90 and minutes under 60: the digits of a hostile destination can say more.
+            if v[0] * 10 + v[1] > 90 || v[2] * 10 + v[3] >= 60 {
+                return None;
+            }
             let lat = f64::from(v[0]) * 10.0 + f64::from(v[1]) + (f64::from(v[2]) * 10.0 + f64::from(v[3]) + (f64::from(v[4]) * 10.0 + f64::from(v[5])) / 100.0) / 60.0;
+            if lat > 90.0 {
+                return None; // 90 degrees and some minutes
+            }
             let lat = if d[3] >= b'P' { lat } else { -lat };
             let b = info.get(1..9)?;
             let mut deg = i32::from(b[0]) - 28 + if d[4] >= b'P' { 100 } else { 0 };
@@ -326,7 +347,7 @@ fn position(info: &[u8], dest: &[u8]) -> Option<Pos> {
             if cse >= 400 {
                 cse -= 400;
             }
-            let ok = (0..=180).contains(&deg) && (0..60).contains(&min) && (0..100).contains(&hun) && (0..=360).contains(&cse) && sp >= 0;
+            let ok = (0..=180).contains(&deg) && lon.abs() <= 180.0 && (0..60).contains(&min) && (0..100).contains(&hun) && (0..=360).contains(&cse) && (0..=2000).contains(&sp) && graphic(b[6]) && graphic(b[7]);
             ok.then_some((lat, lon, (b[7] as char, b[6] as char), (cse > 0).then_some(cse as f32), Some(sp as f32), 9))
         }
         _ => None,
@@ -370,6 +391,13 @@ pub struct AprsRx {
     hdlc: Hdlc,
     /// Frames with a good FCS (positions or not), for the status line.
     pub frames: u32,
+}
+
+impl AprsRx {
+    /// Frames that ended in a flag, whether their check sequence was right or not.
+    pub fn heard(&self) -> u32 {
+        self.frames + self.hdlc.bad
+    }
 }
 
 impl AprsRx {
@@ -499,6 +527,15 @@ mod tests {
         let s = heard(&audio);
         assert_eq!(s.len(), 1, "{s:?}");
         assert!((s[0].lat - 12.991_666).abs() < 1e-4 && (s[0].lon - 77.27).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_bad_check_sequence_is_heard_but_not_ok() {
+        let f = ax25("N0CALL", "APRS", &[], b"=1259.50N/07716.20E>x");
+        let mut h = Hdlc::default();
+        let good = hdlc_bits(&f, 3, fcs(&f)).into_iter().filter_map(|b| h.push(b)).count();
+        let bad = hdlc_bits(&f, 3, fcs(&f) ^ 1).into_iter().filter_map(|b| h.push(b)).count();
+        assert_eq!((good, bad, h.bad), (1, 0, 1));
     }
 
     #[test]
