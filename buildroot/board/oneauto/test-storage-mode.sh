@@ -135,7 +135,7 @@ PATH="$tmp/bin:$PATH" sh "$tmp/script"; [ "$(st | cut -d' ' -f1)" = waiting ] ||
 echo "ok $t"
 
 t=a_stop_request_while_starting_gives_the_media_back
-card; SLEEP=0.3 BUSY=1 start; await starting; kill -TERM "$pid"; await finished
+card; SLEEP=0.3 BUSY=1 start; await starting; kill -TERM "$pid"; await finished; wait "$pid" 2>/dev/null || true # the EXIT trap removes the pid file after the state word
 grep -q "oneauto-storage internal" "$tmp/log" || fail "p4 was not given back"
 [ ! -e "$tmp/run/oneauto-late/storage-mode.pid" ] || fail "the pid file stayed"
 echo "ok $t"
