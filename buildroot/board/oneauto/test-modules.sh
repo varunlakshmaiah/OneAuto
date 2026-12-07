@@ -114,7 +114,7 @@ mnt=$tmp/run/oneauto-late/p1
 
 t=modules_loader_waits_for_ui_up_first # G1: nothing before the first frame, and the wait forks nothing
 # The first lines that aren't a comment, a variable or a function are the wait's FIFO, then the wait for ui-up.
-first=$(grep -vE '^[[:space:]]*(#|$)|^[a-z_]+=[^ ]*( [a-z_]+=[^ ]*)*$|^[a-z_]+\(\) ' "$script" | head -n 2 | tr '\n' '|')
+first=$(grep -vE '^[[:space:]]*(#|$)|^[a-z_]+=[^ ]*( [a-z_]+=[^ ]*)*$|^[a-z_]+\(\) ' "$script" | sed -n 1,2p | tr '\n' '|')
 [ "$first" = 'mkfifo -m 0600 "$run/oneauto-modules.wait" 2>/dev/null && exec 3<>"$run/oneauto-modules.wait"|while [ $i -lt 300 ] && [ ! -e "$run/oneauto/ui-up" ]; do pause "$wait"; i=$((i + 1)); done|' ] ||
   fail "the first commands are not the wait for ui-up: $first"
 go 'wireless=off country=GB'
