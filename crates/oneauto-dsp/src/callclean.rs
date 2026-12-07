@@ -434,7 +434,8 @@ mod tests {
         let mic = echo_of(&far, 640);
         let t = Instant::now();
         let out = run(&mut c, &far, &mic);
-        assert!(t.elapsed().as_secs_f32() < 0.6, "1 s of audio with the mic EQ on");
+        // Debug builds on a busy CI machine (the other tests run beside this one): only a pathological cost fails; tests/cost.rs measures it optimised.
+        assert!(t.elapsed().as_secs_f32() < 4.0, "1 s of audio with the mic EQ on");
         assert!(out.iter().all(|v| v.is_finite()));
         c.set_mic_eq(&[0; BANDS]);
         assert!(c.eq.is_flat());
@@ -461,7 +462,8 @@ mod tests {
         let t = Instant::now();
         run(&mut c, &far, &mic);
         let took = t.elapsed().as_secs_f32();
-        // Even unoptimised (cargo test) one second of audio must cost under 0.6 s; optimised it is a few percent of a core.
-        assert!(took < 0.6, "1 s of audio took {took:.2} s");
+        // Unoptimised, and beside the other tests on a busy CI machine, one second of audio must still cost under 4 s: only a
+        // pathological cost fails here; optimised it is a few percent of a core (tests/cost.rs measures that).
+        assert!(took < 4.0, "1 s of audio took {took:.2} s");
     }
 }
