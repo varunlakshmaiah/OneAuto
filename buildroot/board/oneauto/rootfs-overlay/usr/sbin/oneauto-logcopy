@@ -15,10 +15,24 @@ kmsg=/dev/kmsg run=/run data=/var/lib/oneauto dev=/dev
 flag=$run/oneauto-debug mnt=$run/oneauto-logcopy stage=$run/oneauto-logcopy.d gst=$run/oneauto-gst.log
 cap_kb=20480 gst_kb=2048
 # The boot-stage lines, from the kernel log and OneAuto's (boot.txt).
-marks='Run /sbin/init|mmcblk[0-9]p5\): mounted|oneauto started|first frame|oneauto-(import-cert|logcopy|wifi)|boot-trace'
+marks='Run /sbin/init|(mmcblk[0-9]p|sd[a-z]+)5\): mounted|oneauto started|first frame|oneauto-(import-cert|logcopy|wifi)|boot-trace'
 log() { echo "oneauto-logcopy: $*" >"$kmsg"; }
-# The card's p1: mmcblk0 on the Pi, mmcblk1 in QEMU. The card is the only MMC block device (Wi-Fi is SDIO).
-p1() { for d in "$dev"/mmcblk[0-9]p1; do [ -e "$d" ] && { echo "$d"; return 0; }; done; return 1; }
+# bootp N: the boot disk's partition N, found from the data partition's mount (p5): /dev/mmcblk0pN on the SD card, /dev/sdXN on a
+# USB SSD the unit boots from (docs/design/storage.md; never another USB drive's). Without that mount (the tests', an early
+# boot), the card's: mmcblk[0-9]pN.
+bootp() {
+  while read -r s at _; do
+    [ "$at" = /var/lib/oneauto ] || continue
+    case $s in
+      # The data partition names the boot disk: its pN or nothing, never another disk's.
+      "$dev"/mmcblk[0-9]p5 | "$dev"/sd[a-z]5 | "$dev"/sd[a-z][a-z]5) if [ -e "${s%5}$1" ]; then echo "${s%5}$1"; return 0; fi; return 1 ;;
+    esac
+  done <"${mounts:-/proc/mounts}" 2>/dev/null
+  for s in "$dev"/mmcblk[0-9]p"$1"; do [ -e "$s" ] && { echo "$s"; return 0; }; done
+  return 1
+}
+# The boot disk's p1: the card's (mmcblk0 on the Pi, mmcblk1 in QEMU) or a USB SSD's (bootp).
+p1() { bootp 1; }
 # boots DIR: DIR's numbered boot directories, oldest first.
 boots() { for e in "$1"/*; do e=${e##*/}; case $e in '' | *[!0-9]*) ;; *) echo "$e" ;; esac; done | sort -n; }
 # mountp1 ro|rw DEV: a private mount, root-only files, no devices, setuid or exec.

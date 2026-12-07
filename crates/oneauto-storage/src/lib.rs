@@ -13,6 +13,6 @@ pub mod sys;
 
 pub use mbr::{DISK_SIGNATURE, Entry, Mbr, MbrError, TABLE};
 pub use plan::{ALIGN, AREA, KEPT_DATA, KEPT_EXFAT, MIN_CARD, P4_MIN, P4_START, P4_TAIL, Plan, TYPE_EXFAT, TYPE_PENDING, blank, p4_sectors, pending, plan};
-pub use policy::{DASHCAM_CANDIDATE, DASHCAM_DIR, DASHCAM_LABEL, DASHCAM_MOUNT, DASHCAM_PAIRED, INTERNAL, MEDIA, ONEAUTO_GID, ONEAUTO_UID, USB_FILESYSTEMS, dashcam_options, mount_options, mount_point, note_for, usb_allowed, usb_note, valid_dev};
+pub use policy::{DASHCAM_CANDIDATE, DASHCAM_DIR, DASHCAM_LABEL, DASHCAM_MOUNT, DASHCAM_PAIRED, INTERNAL, MEDIA, ONEAUTO_GID, ONEAUTO_UID, USB_FILESYSTEMS, dashcam_options, mount_options, mount_point, note_for, usb_allowed, usb_note, valid_dev, part_name, disk_of_link};
 pub use run::{Disk, Sys, hotplug, internal};
 pub use sniff::{Fs, exfat_adoptable, exfat_signature, label_is, sniff};

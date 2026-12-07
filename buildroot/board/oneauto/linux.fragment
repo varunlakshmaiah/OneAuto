@@ -59,13 +59,12 @@ CONFIG_DMABUF_HEAPS=y
 CONFIG_DMABUF_HEAPS_SYSTEM=y
 CONFIG_DMABUF_HEAPS_CMA=y
 
-# USB: the VL805 xHCI behind the PCIe bridge (its reset goes through the firmware). dwc2 (the USB-C port) is built in
-# but its DT node stays disabled without dtoverlay=dwc2, which config.txt does not add (as in phase 1).
+# USB: the VL805 xHCI behind the PCIe bridge (its reset goes through the firmware). dwc2 (the USB-C port) is a module
+# (USB drive mode, below): its DT node stays disabled without dtoverlay=dwc2, which config.txt does not add (as in phase 1).
 CONFIG_PCIE_BRCMSTB=y
 CONFIG_USB_XHCI_HCD=y
 CONFIG_USB_XHCI_PCI=y
 CONFIG_RESET_RASPBERRYPI=y
-CONFIG_USB_DWC2=y
 # Touch, keys and mice.
 CONFIG_INPUT_EVDEV=y
 CONFIG_HID_GENERIC=y
@@ -248,8 +247,34 @@ CONFIG_SPI_SPIDEV=m
 # CONFIG_MD is not set
 # NVMe. (USB mass storage and SCSI came back in M6 as late modules: R142, above.)
 # CONFIG_BLK_DEV_NVME is not set
-# The Pi as a USB device (no dtoverlay=dwc2 peripheral mode), DWC3 (not on a Pi 4), USB network adapters.
-# CONFIG_USB_GADGET is not set
+# USB drive mode (docs/design/storage.md): the Pi as a USB mass-storage device on the USB-C port. The gadget core is
+# built in (it keeps the transceiver stub); the OTG controller (peripheral only: the port is never a host then), the
+# configfs framework and the mass-storage function are modules, loaded by oneauto-modules only when config.txt put the
+# port in device mode (dtoverlay=dwc2, the boot options), so a normal boot loads and probes none of it. None of bcm2711's
+# other configfs functions. DWC3 (not on a Pi 4) and USB network adapters stay off.
+CONFIG_USB_GADGET=y
+CONFIG_USB_DWC2=m
+CONFIG_USB_DWC2_PERIPHERAL=y
+CONFIG_USB_ROLE_SWITCH=y
+CONFIG_USB_CONFIGFS=m
+CONFIG_USB_CONFIGFS_MASS_STORAGE=y
+# CONFIG_USB_CONFIGFS_SERIAL is not set
+# CONFIG_USB_CONFIGFS_ACM is not set
+# CONFIG_USB_CONFIGFS_OBEX is not set
+# CONFIG_USB_CONFIGFS_NCM is not set
+# CONFIG_USB_CONFIGFS_ECM is not set
+# CONFIG_USB_CONFIGFS_ECM_SUBSET is not set
+# CONFIG_USB_CONFIGFS_RNDIS is not set
+# CONFIG_USB_CONFIGFS_EEM is not set
+# CONFIG_USB_CONFIGFS_F_LB_SS is not set
+# CONFIG_USB_CONFIGFS_F_FS is not set
+# CONFIG_USB_CONFIGFS_F_UAC1 is not set
+# CONFIG_USB_CONFIGFS_F_UAC2 is not set
+# CONFIG_USB_CONFIGFS_F_MIDI is not set
+# CONFIG_USB_CONFIGFS_F_MIDI2 is not set
+# CONFIG_USB_CONFIGFS_F_HID is not set
+# CONFIG_USB_CONFIGFS_F_UVC is not set
+# CONFIG_USB_CONFIGFS_F_PRINTER is not set
 # CONFIG_USB_DWC3 is not set
 # CONFIG_USB_USBNET is not set
 # CONFIG_USB_LAN78XX is not set

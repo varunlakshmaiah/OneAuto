@@ -65,6 +65,11 @@ pub trait Sys {
     fn format_asked(&self) -> bool;
     /// S-H1: the setting at `USB_FILESYSTEMS` (4 KiB at most; empty if unreadable).
     fn usb_filesystems(&self) -> String;
+    /// The disk "/" is on (sysfs's link for its device number), known before the data partition is mounted; by
+    /// default the data partition's mount's.
+    fn boot_disk(&self) -> Option<String> {
+        card_of(&self.mounts())
+    }
 }
 
 const NODE_WAIT: Duration = Duration::from_secs(10);
@@ -79,18 +84,17 @@ fn mounts(text: &str) -> impl Iterator<Item = (&str, &str)> {
     })
 }
 
-/// The card: the disk under the data partition's mount at /var/lib/oneauto (`/dev/mmcblkNp5`, R116).
+/// The boot disk: the one under the data partition's mount at /var/lib/oneauto (`/dev/mmcblkNp5` on the card, R116,
+/// or `/dev/sdX5` on a USB SSD the unit boots from: docs/design/storage.md).
 pub fn card_of(mounts_text: &str) -> Option<String> {
     let (src, _) = mounts(mounts_text).find(|&(_, at)| at == "/var/lib/oneauto")?;
-    let card = src.strip_prefix("/dev/")?.strip_suffix("p5")?;
-    valid_dev(&format!("{card}p4")).then(|| card.to_string())
+    let dev = src.strip_prefix("/dev/")?;
+    let disk = dev.strip_suffix("p5").filter(|d| d.starts_with("mmcblk")).or_else(|| dev.strip_suffix('5').filter(|d| d.starts_with("sd")))?;
+    (part_name(disk, 5)? == dev && valid_dev(&part_name(disk, 4)?)).then(|| disk.to_string())
 }
 
 pub fn internal(disk: &dyn Disk, sys: &dyn Sys, card: &str) -> Result<(), String> {
-    let p4 = format!("{card}p4");
-    if !p4.starts_with("mmcblk") || !valid_dev(&p4) {
-        return Err(format!("{card:?} isn't the card"));
-    }
+    let p4 = part_name(card, 4).filter(|p| valid_dev(p)).ok_or_else(|| format!("{card:?} isn't the boot disk"))?;
     if mounts(&sys.mounts()).any(|(_, at)| at == INTERNAL) {
         sys.log("internal media already mounted");
         return Ok(());
@@ -227,6 +231,11 @@ pub fn hotplug(env: &HashMap<String, String>, sys: &dyn Sys) -> Result<(), Strin
     // Anything else from the uevent is refused before it's used.
     if !dev.starts_with("sd") || !valid_dev(dev) {
         return Err(format!("MDEV {dev:?} refused"));
+    }
+    // A USB SSD the unit boots from is the boot disk, not a drive to mount under /run/media/usb-*.
+    if sys.boot_disk().is_some_and(|b| dev.strip_prefix(b.as_str()).is_some_and(|r| r.bytes().all(|c| c.is_ascii_digit()))) {
+        sys.log(&format!("{dev}: the boot disk, not a USB drive"));
+        return Ok(());
     }
     // A disk is sdX, a partition sdXN. mdev's rescan (after a uevent overrun) sets no DEVTYPE.
     let disk = !dev.ends_with(|c: char| c.is_ascii_digit());

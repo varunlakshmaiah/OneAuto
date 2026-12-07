@@ -57,12 +57,10 @@ has "$dev" BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y BR2_PACKAGE_BLUEZ5_UTILS_MONITOR=y 
 ! grep -q 'linux-dev' "$car" || fail "the car defconfig has the dev kernel fragment"
 # The dev kernel: linux.fragment with linux-dev.fragment over it (Buildroot merges them in that order; check-kernel dev
 # checks the result with merge-fragment.awk). The radios are the car's modules (R111), so dev adds only packet sockets,
-# the signed regulatory.db (R104), and the USB-C gadget (oneauto-usb), with bcm2711's other configfs functions off.
+# the signed regulatory.db (R104), and the NCM function of the USB-C gadget (oneauto-usb; the gadget set is the car's, below).
 kd=$board/linux-dev.fragment
-gadget_off=$(for f in SERIAL ACM OBEX ECM ECM_SUBSET RNDIS EEM MASS_STORAGE F_LB_SS F_FS F_UAC1 F_UAC2 F_MIDI F_MIDI2 F_HID F_UVC F_PRINTER; do
-  printf '# CONFIG_USB_CONFIGFS_%s is not set ' "$f"; done)
-[ "$(grep -E '^(# )?CONFIG_' "$kd" | tr '\n' ' ')" = "CONFIG_PACKET=y CONFIG_BCMGENET=y CONFIG_CFG80211_REQUIRE_SIGNED_REGDB=y CONFIG_CFG80211_USE_KERNEL_REGDB_KEYS=y CONFIG_CRYPTO_SHA256=y CONFIG_USB_GADGET=y CONFIG_USB_DWC2=m CONFIG_USB_DWC2_PERIPHERAL=y CONFIG_USB_ROLE_SWITCH=y CONFIG_USB_CONFIGFS=m CONFIG_USB_CONFIGFS_NCM=y $gadget_off" ] ||
-  fail "$kd sets more than packet sockets, Ethernet, the signed regulatory.db and the USB gadget: $(grep -E '^(# )?CONFIG_' "$kd")"
+[ "$(grep -E '^(# )?CONFIG_' "$kd" | tr '\n' ' ')" = "CONFIG_PACKET=y CONFIG_BCMGENET=y CONFIG_CFG80211_REQUIRE_SIGNED_REGDB=y CONFIG_CFG80211_USE_KERNEL_REGDB_KEYS=y CONFIG_CRYPTO_SHA256=y CONFIG_USB_CONFIGFS_NCM=y " ] ||
+  fail "$kd sets more than packet sockets, Ethernet, the signed regulatory.db and the NCM function (the gadget set is the car's): $(grep -E '^(# )?CONFIG_' "$kd")"
 # R104: regulatory.db (signed) loads with the kernel's keys; oneauto-wifi reads it again with iw once cfg80211 is in.
 # N-1: the car's wpa_supplicant has SAE now; dev's wifi.txt client keeps the WPA2 configuration it was verified with
 # (its WPA3-only status still says so), and Settings' Network page joins WPA3.
@@ -114,13 +112,17 @@ echo "ok $t"
 t=kernel_partition_parsers_built_in # R147: a drive's MBR or GPT (Mac drives) is read as it appears
 for f in "$frag" "$tmp/kdev"; do has "$f" CONFIG_MSDOS_PARTITION=y CONFIG_EFI_PARTITION=y; done
 echo "ok $t"
-t=dev_usb_gadget # the USB-C port as a network link to a Mac, dev only, nothing of it before ui-up
-# Car: no gadget support, the OTG controller built in but off in the DT (no dtoverlay=dwc2).
-has "$frag" '# CONFIG_USB_GADGET is not set' CONFIG_USB_DWC2=y
-! grep -q dwc2 $board/config.txt || fail "the car's config.txt turns the USB-C port on"
-# Dev: the controller (peripheral only) and NCM are modules, in modules.dev, which no car list names.
-has "$tmp/kdev" CONFIG_USB_GADGET=y CONFIG_USB_DWC2=m CONFIG_USB_DWC2_PERIPHERAL=y CONFIG_USB_CONFIGFS=m CONFIG_USB_CONFIGFS_NCM=y
-[ "$(grep -v '^#' $board/modules.dev | tr '\n' ' ')" = '!dwc2 !libcomposite !u_ether !usb_f_ncm ' ] || fail "modules.dev: $(cat $board/modules.dev)"
+t=usb_gadget_modules # USB drive mode (the car) and the USB-C network link (dev): modules, loaded only with dtoverlay=dwc2
+# The gadget set is the car's, as modules: the core built in, the controller (peripheral only), configfs and mass storage
+# loadable, bcm2711's other configfs functions off. Deliberately changed from 0.18, which had no gadget support at all.
+has "$frag" CONFIG_USB_GADGET=y CONFIG_USB_DWC2=m CONFIG_USB_DWC2_PERIPHERAL=y CONFIG_USB_CONFIGFS=m CONFIG_USB_CONFIGFS_MASS_STORAGE=y '# CONFIG_USB_CONFIGFS_NCM is not set'
+gadget_off=$(for f in SERIAL ACM OBEX NCM ECM ECM_SUBSET RNDIS EEM F_LB_SS F_FS F_UAC1 F_UAC2 F_MIDI F_MIDI2 F_HID F_UVC F_PRINTER; do printf '# CONFIG_USB_CONFIGFS_%s is not set ' "$f"; done)
+[ "$(grep -E 'CONFIG_USB_CONFIGFS_' "$frag" | grep -v 'CONFIG_USB_CONFIGFS_MASS_STORAGE=y' | tr '\n' ' ')" = "$gadget_off" ] || fail "$frag: a configfs function beyond mass storage: $(grep CONFIGFS_ "$frag")"
+! grep -v '^#' $board/config.txt | grep -q dwc2 || fail "the car's config.txt turns the USB-C port on (it is a boot option)"
+# The dev kernel adds NCM; modules.dev has only dev's two; the car's list has the gadget set, never loaded from the list.
+has "$tmp/kdev" CONFIG_USB_GADGET=y CONFIG_USB_DWC2=m CONFIG_USB_DWC2_PERIPHERAL=y CONFIG_USB_CONFIGFS=m CONFIG_USB_CONFIGFS_NCM=y CONFIG_USB_CONFIGFS_MASS_STORAGE=y
+[ "$(grep -v '^#' $board/modules.dev | tr '\n' ' ')" = '!u_ether !usb_f_ncm ' ] || fail "modules.dev: $(cat $board/modules.dev)"
+[ "$(tail -n 3 $board/rootfs-overlay/etc/oneauto/modules | tr '\n' ' ')" = '!dwc2 !libcomposite !usb_f_mass_storage ' ] || fail "the car's module list has no gadget set"
 grep -v '^#' $board/modules.dev | tr -d '!' | while read -r m; do ! grep -qx "!\?$m" $board/rootfs-overlay/etc/oneauto/modules || fail "the car's list has $m"; done
 has $board/config-dev.txt '[all]' enable_uart=1 dtoverlay=dwc2,dr_mode=peripheral
 # check-kernel dev audits the DT with dev's lines, and counts modules.dev among the kernel's modules; the audit lets
@@ -179,7 +181,7 @@ t=v4l2codecs_package_patches_present_and_named # R153: v4l2codecs built again wi
 pk=buildroot/package/gst1-v4l2codecs
 p1=$pk/0001-v4l2codecs-map-NC12-to-DRM-NV12-SAND128.patch p2=$pk/0002-v4l2codecs-find-devices-without-gudev.patch
 for f in $pk/Config.in $pk/gst1-v4l2codecs.mk $pk/gst1-v4l2codecs.hash "$p1" "$p2"; do [ -f "$f" ] || fail "$f missing"; done
-[ "$(find $pk -name '*.patch' | wc -l)" = 2 ] || fail "patches other than 0001 and 0002: $(find $pk -name '*.patch')"
+[ "$(find $pk -name '*.patch' | wc -l | tr -d ' ')" = 2 ] || fail "patches other than 0001 and 0002: $(find $pk -name '*.patch')"
 grep -qxF 'source "$BR2_EXTERNAL_ONEAUTO_PATH/package/gst1-v4l2codecs/Config.in"' buildroot/Config.in || fail "buildroot/Config.in does not source it"
 has "$car" BR2_PACKAGE_GST1_V4L2CODECS=y
 ! grep -q '^BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_V4L2CODECS=y' "$car" || fail "the stock v4l2codecs (udev's) is on"
@@ -545,7 +547,7 @@ has "$frag" '# CONFIG_VT is not set' \
   '# CONFIG_VIDEO_BCM2835 is not set' \
   '# CONFIG_VIDEO_BCM2835_UNICAM_LEGACY is not set' \
   CONFIG_SND=y CONFIG_SND_SOC=y CONFIG_SND_BCM2835=y CONFIG_SND_USB_AUDIO=y \
-  CONFIG_PCIE_BRCMSTB=y CONFIG_USB_XHCI_HCD=y CONFIG_USB_XHCI_PCI=y CONFIG_RESET_RASPBERRYPI=y CONFIG_USB_DWC2=y \
+  CONFIG_PCIE_BRCMSTB=y CONFIG_USB_XHCI_HCD=y CONFIG_USB_XHCI_PCI=y CONFIG_RESET_RASPBERRYPI=y \
   CONFIG_HID_GENERIC=y CONFIG_USB_HID=y CONFIG_HID_MULTITOUCH=y CONFIG_INPUT_EVDEV=y \
   CONFIG_DMABUF_HEAPS=y CONFIG_DMABUF_HEAPS_CMA=y \
   CONFIG_SQUASHFS=y CONFIG_SQUASHFS_LZ4=y CONFIG_EXT4_FS=y CONFIG_DEVTMPFS=y CONFIG_DEVTMPFS_MOUNT=y
@@ -561,12 +563,12 @@ echo "ok $t"
 t=kernel_fragment_drops_unused_builtins # m4c K1: bcm2711_defconfig's =y drivers OneAuto never uses
 # USB storage and SCSI came back as M6's late modules (kernel_media_drivers_are_modules), USB capture as 0.12's (the
 # reverse camera: CONFIG_MEDIA_USB_SUPPORT=y, its drivers late modules, no DVB core).
-for c in VIRTUALIZATION NFS_FS NFSD IP_PNP F2FS_FS MD BLK_DEV_NVME USB_GADGET USB_DWC3 USB_USBNET \
+for c in VIRTUALIZATION NFS_FS NFSD IP_PNP F2FS_FS MD BLK_DEV_NVME USB_DWC3 USB_USBNET \
   USB_LAN78XX ANDROID_BINDER_IPC RC_CORE MEDIA_PCI_SUPPORT INPUT_JOYSTICK BCMGENET DVB_CORE; do
   has "$frag" "# CONFIG_$c is not set"
 done
 # Any touch panel stays. Ethernet is the dev image's only (its 0.19 s synchronous probe is off the car's boot).
-! grep -qE '^# CONFIG_(INPUT_TOUCHSCREEN|USB_DWC2|HID_MULTITOUCH) is not set' "$frag" || fail "$frag drops a driver that stays"
+! grep -qE '^# CONFIG_(INPUT_TOUCHSCREEN|USB_DWC2|USB_GADGET|HID_MULTITOUCH) is not set' "$frag" || fail "$frag drops a driver that stays"
 has $board/linux-dev.fragment CONFIG_BCMGENET=y
 echo "ok $t"
 

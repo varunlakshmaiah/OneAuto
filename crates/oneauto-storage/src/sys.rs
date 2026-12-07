@@ -338,6 +338,11 @@ impl Sys for RealSys {
         let _ = File::open(crate::USB_FILESYSTEMS).and_then(|f| f.take(4096).read_to_string(&mut s));
         s
     }
+    fn boot_disk(&self) -> Option<String> {
+        let st = rustix::fs::stat("/").ok()?;
+        let link = fs::read_link(format!("/sys/dev/block/{}:{}", rustix::fs::major(st.st_dev), rustix::fs::minor(st.st_dev))).ok()?;
+        crate::policy::disk_of_link(&link.to_string_lossy()).or_else(|| crate::run::card_of(&self.mounts()))
+    }
     fn format_asked(&self) -> bool {
         // Root's /run (0755): oneauto can make nothing here, so its being there at all is the maintainer's word.
         fs::symlink_metadata("/run/oneauto-format-media").is_ok()

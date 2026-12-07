@@ -93,7 +93,7 @@ pub fn note_for(fs: Fs) -> Option<&'static str> {
 }
 
 /// `^sd[a-z]{1,2}[0-9]{0,2}$` (USB, R147), or `^mmcblk[0-9]p4$`: the card's p4 (mmcblk0 on the Pi,
-/// mmcblk1 in QEMU).
+/// mmcblk1 in QEMU). A USB SSD the unit boots from has its p4 too (`sda4`): that is `valid_dev` as any `sd` name.
 pub fn valid_dev(name: &str) -> bool {
     let b = name.as_bytes();
     if let Some(n) = name.strip_prefix("mmcblk") {
@@ -102,6 +102,23 @@ pub fn valid_dev(name: &str) -> bool {
     let letters = b.iter().skip(2).take_while(|c| c.is_ascii_lowercase()).count();
     let digits = b.len().saturating_sub(2 + letters);
     b.starts_with(b"sd") && (1..=2).contains(&letters) && digits <= 2 && b[2 + letters..].iter().all(u8::is_ascii_digit)
+}
+
+/// The boot disk's partition `n` (docs/design/storage.md): the kernel adds a `p` between a disk name that ends in a
+/// digit and the number (`mmcblk0p4`), and none after letters (`sda4`). `None` for a disk that is not one the image
+/// boots from: `mmcblkN`, `sdX` or `sdXX`. (oneauto-update's `disk::part_name` is the same rule.)
+pub fn part_name(disk: &str, n: u32) -> Option<String> {
+    let mmc = disk.strip_prefix("mmcblk").is_some_and(|d| !d.is_empty() && d.bytes().all(|c| c.is_ascii_digit()));
+    let sd = disk.strip_prefix("sd").is_some_and(|d| (1..=2).contains(&d.len()) && d.bytes().all(|c| c.is_ascii_lowercase()));
+    (mmc || sd).then(|| if mmc { format!("{disk}p{n}") } else { format!("{disk}{n}") })
+}
+
+/// The disk of a block device's sysfs link (`../../devices/.../block/sda/sda6`, or `.../block/mmcblk0/mmcblk0p6`):
+/// the name after `block/`, if it is a disk the image boots from.
+pub fn disk_of_link(link: &str) -> Option<String> {
+    let rest = link.split("/block/").nth(1)?;
+    let disk = rest.split('/').next()?;
+    part_name(disk, 1).map(|_| disk.to_string())
 }
 
 /// Where a USB volume mounts: its id (hex and '-', at most 36) if it has one, else the device name.

@@ -12,6 +12,20 @@
 kmsg=/dev/kmsg run=/run dev=/dev sys=/sys wait=0.5 tick=5 scans=3
 conf=$run/wpa_supplicant.conf mnt=$run/oneauto-wifi ipfile=$run/oneauto-ip statusf=$run/oneauto-wifi-status
 log() { echo "oneauto-wifi: $*" >>"$kmsg"; }
+# bootp N: the boot disk's partition N, found from the data partition's mount (p5): /dev/mmcblk0pN on the SD card, /dev/sdXN on a
+# USB SSD the unit boots from (docs/design/storage.md; never another USB drive's). Without that mount (the tests', an early
+# boot), the card's: mmcblk[0-9]pN.
+bootp() {
+  while read -r s at _; do
+    [ "$at" = /var/lib/oneauto ] || continue
+    case $s in
+      # The data partition names the boot disk: its pN or nothing, never another disk's.
+      "$dev"/mmcblk[0-9]p5 | "$dev"/sd[a-z]5 | "$dev"/sd[a-z][a-z]5) if [ -e "${s%5}$1" ]; then echo "${s%5}$1"; return 0; fi; return 1 ;;
+    esac
+  done <"${mounts:-/proc/mounts}" 2>/dev/null
+  for s in "$dev"/mmcblk[0-9]p"$1"; do [ -e "$s" ] && { echo "$s"; return 0; }; done
+  return 1
+}
 # ipline IFACE [ADDRESS]: IFACE's line of Diagnostics' ip: file set to ADDRESS, or dropped, keeping the others
 # (oneauto-usb writes usb0's the same way, under the same lock).
 ipline() {
@@ -181,9 +195,8 @@ status starting
 i=0
 while [ $i -lt 60 ] && [ ! -e "$run/oneauto/ui-up" ]; do sleep "$wait"; i=$((i + 1)); done
 [ -e "$run/oneauto/ui-up" ] || log "no ui-up from OneAuto in 30 s; going on"
-# The card's p1 (mmcblk0 on the Pi, mmcblk1 in QEMU), as oneauto-logcopy finds it.
-p1=
-for d in "$dev"/mmcblk[0-9]p1; do [ -e "$d" ] && { p1=$d; break; }; done
+# The boot disk's p1 (the card's, or a USB SSD's: bootp), as oneauto-logcopy finds it.
+p1=$(bootp 1) || p1=
 [ -n "$p1" ] || { log "no boot partition"; status "no boot partition"; exit 0; }
 [ -d "$mnt" ] || mkdir -m 0700 "$mnt"
 # oneauto-import-cert may have p1 read-write for a moment, and then a read-only mount is refused: try again.

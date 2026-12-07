@@ -22,7 +22,7 @@ run shellcheck $(find legacy tools buildroot -name "*.sh") buildroot/board/oneau
   buildroot/board/oneauto/rootfs-overlay/usr/sbin/oneauto-dev-perms buildroot/board/oneauto/rootfs-overlay/usr/sbin/oneauto-wireless \
   buildroot/board/oneauto/rootfs-overlay/usr/sbin/oneauto-dirs buildroot/board/oneauto/rootfs-overlay/usr/sbin/oneauto-modules \
   buildroot/board/oneauto/rootfs-overlay/usr/sbin/oneauto-power buildroot/board/oneauto/rootfs-overlay/usr/sbin/oneauto-usbperm buildroot/board/oneauto/rootfs-overlay/usr/sbin/oneauto-ttyperm \
-  buildroot/board/oneauto/rootfs-overlay/usr/sbin/oneauto-canup \
+  buildroot/board/oneauto/rootfs-overlay/usr/sbin/oneauto-canup buildroot/board/oneauto/rootfs-overlay/usr/sbin/oneauto-storage-mode \
   buildroot/board/oneauto/oneauto-wifi buildroot/board/oneauto/oneauto-usb buildroot/board/oneauto/oneauto-ap-test buildroot/board/oneauto/oneauto-run.dev
 [ "$fail" = 0 ] && echo "ci-shell: all passed" || { echo "ci-shell: FAILURES"; exit 1; }
 '

@@ -247,7 +247,7 @@ Planned work, roughly in order. Nothing here is built yet unless marked; contrib
 - [ ] CSI camera (libcamera) for reverse and dash views
 - [ ] GPU-rendered UI and GPU vector maps (V3D), after measuring the boot-time cost
 - [ ] Core isolation for video and audio pacing; temperature-driven fan; power button
-- [ ] USB SSD boot; USB mass-storage mode for copying maps and music from a laptop
+- [ ] USB SSD boot; USB mass-storage mode for copying maps and music from a laptop (software complete, simulated with fakes; untested on hardware), hardware boot options page, I2S board output, second HDMI screen (software complete, headless renders; untested on hardware); main-screen rotation not offered
 - [ ] Second screen on HDMI 1; I2S DAC or amplifier HATs; DSI touchscreens
 
 **Hardware verification:** many features are built and tested only in software and simulators (radio and tyre

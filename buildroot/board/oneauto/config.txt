@@ -57,6 +57,22 @@ dtoverlay=w1-gpio
 #dtoverlay=imx219
 #dtoverlay=imx477
 #dtoverlay=imx708
+# Devices page options (bootopts.rs writes the chosen line into the boot sector); these ship the overlays:
+#dtoverlay=vc4-kms-dsi-7inch
+#dtoverlay=vc4-kms-dsi-ili9881-7inch
+#dtoverlay=vc4-kms-dsi-ili9881-5inch
+#dtoverlay=vc4-kms-dsi-waveshare-panel,7_0_inch
+#dtoverlay=hifiberry-dac
+#dtoverlay=hifiberry-dacplus
+#dtoverlay=hifiberry-dacplusadc
+#dtoverlay=hifiberry-amp
+#dtoverlay=iqaudio-dac
+#dtoverlay=iqaudio-dacplus
+#dtoverlay=justboom-dac
+#dtoverlay=audioinjector-wm8731-audio
+#dtoverlay=allo-boss-dac-pcm512x-audio
+#dtoverlay=i2s-dac
+#dtoverlay=dwc2,dr_mode=peripheral
 # Phase 1 (legacy/image/config.txt.append):
 [pi4]
 over_voltage=6

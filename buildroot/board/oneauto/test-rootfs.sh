@@ -929,7 +929,7 @@ t=fstab_data_by_device_nofail # R72, R116: the data partition (p5) nodev,nosuid,
 # By device, not LABEL= (which probed every block device, root B's garbage too): the card is mmcblk0 on the Pi and
 # mmcblk1 in QEMU (tools/qemu-smoke.sh), and the line for the device that isn't there fails at once, quietly (nofail).
 data=$(lines "$fstab" | awk '$2 == "/var/lib/oneauto"')
-[ "$(awk '{ print $1 }' <<<"$data" | tr '\n' ' ')" = "/dev/mmcblk0p5 /dev/mmcblk1p5 " ] || fail "data lines: $data"
+[ "$(awk '{ print $1 }' <<<"$data" | tr '\n' ' ')" = "/dev/mmcblk0p5 /dev/mmcblk1p5 /dev/sda5 " ] || fail "data lines: $data"
 while read -r spec _ type opts dump pass; do
   [ "$type $dump $pass" = "ext4 0 0" ] || fail "$spec's line: $type $dump $pass"
   for o in rw noatime nodev nosuid noexec errors=remount-ro nofail; do
@@ -939,7 +939,7 @@ done <<<"$data"
 ! lines "$fstab" | grep -q 'LABEL=' || fail "fstab still mounts by label"
 # BusyBox mount -a goes on after a failure, and the data lines are last anyway. nofail is a BusyBox flag only with
 # DESKTOP: without it ext4 would get "nofail" and refuse the mount (busybox.fragment).
-[ "$(lines "$fstab" | tail -n 2)" = "$data" ] || fail "the data lines are not the last fstab lines"
+[ "$(lines "$fstab" | tail -n 3)" = "$data" ] || fail "the data lines are not the last fstab lines"
 for m in /sys /run /tmp; do lines "$fstab" | awk -v m=$m '$2 == m { f = 1 } END { exit !f }' || fail "no $m in fstab"; done
 ! lines "$fstab" | awk '$2 == "/proc" || $2 == "/" { f = 1 } END { exit !f }' || fail "fstab mounts / or /proc"
 echo "ok $t"
@@ -1064,9 +1064,9 @@ allb=$(sed -nE 's/^    ([a-zA-Z])\) .*/\1/p' "$pw" | LC_ALL=C sort)
 [ -z "$(echo "$allb" | uniq -d)" ] || fail "oneauto-power has two arms for one request byte: $(echo "$allb" | uniq -d | tr -d '\n')"
 bytes=$(echo "$allb" | tr -d '\n')
 # 0.12: f-install's amplifier (a, m) and support bundle (b), f-vehnet's CAN (c), f-mesh's mesh (n: m was taken),
-# f-radio's radio (f) and RDS clock (t), the HDMI display helper (h), g-mapproc's map reader (y) and GPX copy (x), M5's Bluetooth decoder (u), the HDMI display helper (h), the speech helper (v), the navigation helper (q), the dashcam drive's pairing (j) and forgetting (J: every lowercase letter was taken), the vehicle parts' pins (i); z and l are held for storage mode (docs/design/request-bytes.md):
+# f-radio's radio (f) and RDS clock (t), the HDMI display helper (h), g-mapproc's map reader (y) and GPX copy (x), M5's Bluetooth decoder (u), the HDMI display helper (h), the speech helper (v), the navigation helper (q), the dashcam drive's pairing (j) and forgetting (J: every lowercase letter was taken), the vehicle parts' pins (i); USB drive mode's start (z) and end (l), see docs/design/request-bytes.md:
 # each its own byte.
-[ "$bytes" = Jabcdefghijkmnopqrstuvwxy ] || fail "oneauto-power acts on '$bytes', not Jabcdefghijkmnopqrstuvwxy"
+[ "$bytes" = Jabcdefghijklmnopqrstuvwxyz ] || fail "oneauto-power acts on '$bytes', not Jabcdefghijklmnopqrstuvwxyz"
 asked=$(sed -n '/^fn byte(r: Request)/,/^}/p' crates/oneauto/src/power/mod.rs | sed -nE "s/.*=> b'([a-zA-Z])',.*/\1/p" | LC_ALL=C sort | tr -d '\n')
 [ "$asked" = "$bytes" ] || fail "OneAuto asks '$asked', oneauto-power takes '$bytes'"
 # ui-up: wireless=on|off, country=XX, hotspot=new (with a fresh passphrase), internet=on (N-1).
@@ -1076,4 +1076,4 @@ read_by() { grep -hoE "(wireless|country|hotspot|internet)=[*a-z]*\)" "$@" | sed
 [ "$(read_by $ov/usr/sbin/oneauto-modules)" = "internet=wireless=" ] || fail "oneauto-modules reads $(read_by $ov/usr/sbin/oneauto-modules)"
 [ "$(read_by $ov/usr/sbin/oneauto-wireless)" = "country=hotspot=wireless=" ] || fail "oneauto-wireless reads $(read_by $ov/usr/sbin/oneauto-wireless)"
 [ "$(read_by $ov/usr/sbin/oneauto-modules $ov/usr/sbin/oneauto-wireless)" = "$written" ] || fail "a ui-up word nobody reads, or read and never written"
-echo "ok $t: oneauto-power takes J a b c d e f g h i j k m n o p q r s t u v w x y, as OneAuto asks; ui-up says country hotspot internet wireless, each read by root"
+echo "ok $t: oneauto-power takes J a b c d e f g h i j k l m n o p q r s t u v w x y z, as OneAuto asks; ui-up says country hotspot internet wireless, each read by root"

@@ -6,7 +6,7 @@ fails on a duplicate), the `case $r in` arms of `buildroot/board/oneauto/rootfs-
 expected list in `buildroot/board/oneauto/test-rootfs.sh` (which also fails on two arms for one byte and checks the Rust
 and shell sets are equal). Anything else written is ignored.
 
-All 25 lowercase letters a to y are in use. **A new request must take an uppercase letter or a digit** (or `z`, held below).
+All 26 lowercase letters are in use. **A new request must take an uppercase letter or a digit**.
 Add it here, in the three places above and in the test-rootfs.sh expected string.
 
 | Byte | Request | Owner feature |
@@ -22,7 +22,7 @@ Add it here, in the three places above and in the test-rootfs.sh expected string
 | i | Parts | vehicle parts (second knob and fan pins) |
 | j | PairDashcam | cameras (dashcam drive "Use this drive") |
 | k | NewPassphrase | security audit M1 (new hotspot passphrase) |
-| l | free | reserved: storage mode end (feat/storage-fix) |
+| l | StorageModeEnd | storage (USB drive mode end) |
 | m | AmpOff | f-install |
 | n | StartMesh | f-mesh |
 | o | StartObd | S-H2 (OBD broker) |
@@ -36,5 +36,5 @@ Add it here, in the three places above and in the test-rootfs.sh expected string
 | w | StartNet | N-1 (Wi-Fi internet) |
 | x | CopyTrack | g-mapproc (GPX copy) |
 | y | StartMaps | g-mapproc (map reader) |
-| z | free | reserved: storage mode start (feat/storage-fix) |
+| z | StorageMode | storage (USB drive mode start) |
 | J | ForgetDashcam | cameras (forget the dashcam drive) |

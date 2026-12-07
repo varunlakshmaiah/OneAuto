@@ -14,6 +14,7 @@ pub mod dashcam;
 pub mod clock;
 pub mod diagnostics;
 pub mod display;
+pub mod hardware;
 pub mod health;
 pub mod input;
 pub mod logging;

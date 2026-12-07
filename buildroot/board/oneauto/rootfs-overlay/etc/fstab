@@ -12,3 +12,6 @@ tmpfs              /tmp              tmpfs   mode=1777,nosuid,nodev,noexec,size=
 # carries on and OneAuto runs on defaults. BusyBox needs DESKTOP to know nofail (busybox.fragment).
 /dev/mmcblk0p5     /var/lib/oneauto  ext4    rw,noatime,nodev,nosuid,noexec,errors=remount-ro,nofail     0      0
 /dev/mmcblk1p5     /var/lib/oneauto  ext4    rw,noatime,nodev,nosuid,noexec,errors=remount-ro,nofail     0      0
+# Booted from a USB SSD (docs/design/storage.md): the same image, the disk is sda. It is the third line, so it only runs
+# when neither card line found its device.
+/dev/sda5          /var/lib/oneauto  ext4    rw,noatime,nodev,nosuid,noexec,errors=remount-ro,nofail     0      0

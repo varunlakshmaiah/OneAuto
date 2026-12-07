@@ -1,0 +1,133 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# USB drive mode (docs/design/storage.md), as root: the card's (or SSD's) media partition p4 shown to a laptop on the USB-C
+# port as a USB drive, to copy maps and music, then back to OneAuto. oneauto-power starts it on OneAuto's `z` request (one
+# at a time; `l` asks it to end), once the user chose "USB drive mode" and OneAuto stopped its own use of the media.
+# Only with the port in device mode (dtoverlay=dwc2, the boot option; oneauto-modules loaded the gadget modules then: they
+# cannot be loaded after the boot's lock, so there is nothing to load here). Its state is /run/oneauto-late/storage-mode,
+# root's and whole: "WORD text" (idle, refused, starting, waiting, connected, finishing, finished, error), which OneAuto shows.
+# Steps: refuse while an update is written or tried, or without the port; stop the helpers that map p4's files (they start
+# again on first use); unmount p4 (busy: say so, nothing changed); make the gadget in configfs with p4's block device as one
+# removable read-write LUN; wait for the laptop's eject or the cable's removal (or a stop request, or nobody coming in
+# $wait_max s); take the gadget down; check the exFAT read-only (fsck.exfat -n); mount p4 read-only again the way the
+# storage helper always does (oneauto-storage internal), which OneAuto's media and map lists see as a mount change.
+kmsg=/dev/kmsg run=/run dev=/dev sys=/sys proc=/proc mounts=/proc/mounts media=/run/media/internal sbin=/usr/sbin poll=1 wait_max=600
+late=$run/oneauto-late st=$late/storage-mode pidf=$late/storage-mode.pid cfs=$sys/kernel/config
+g=$cfs/usb_gadget/oneauto-drive lun=$g/functions/mass_storage.0/lun.0
+log() { echo "oneauto-storage-mode: $*" >>"$kmsg"; }
+# state WORD TEXT: root's file in root's directory, whole.
+state() { echo "$1 $2" >"$st.tmp" && chmod 0644 "$st.tmp" && mv -f "$st.tmp" "$st"; log "$1: $2"; }
+# bootp N: the boot disk's partition N, found from the data partition's mount (p5): /dev/mmcblk0pN on the SD card, /dev/sdXN on a
+# USB SSD the unit boots from (docs/design/storage.md; never another USB drive's). Without that mount (the tests', an early
+# boot), the card's: mmcblk[0-9]pN.
+bootp() {
+  while read -r s at _; do
+    [ "$at" = /var/lib/oneauto ] || continue
+    case $s in
+      # The data partition names the boot disk: its pN or nothing, never another disk's.
+      "$dev"/mmcblk[0-9]p5 | "$dev"/sd[a-z]5 | "$dev"/sd[a-z][a-z]5) if [ -e "${s%5}$1" ]; then echo "${s%5}$1"; return 0; fi; return 1 ;;
+    esac
+  done <"$mounts" 2>/dev/null
+  for s in "$dev"/mmcblk[0-9]p"$1"; do [ -e "$s" ] && { echo "$s"; return 0; }; done
+  return 1
+}
+[ -d "$late" ] || mkdir -m 0755 "$late"
+# remount: the way back, and what is done after any end past this point.
+back() {
+  state finishing "giving internal storage back to the unit"
+  if [ -d "$g" ]; then
+    echo 1 >"$lun/forced_eject" 2>/dev/null || : >"$lun/file" 2>/dev/null || true
+    sync
+    echo "" >"$g/UDC" 2>/dev/null || true
+    rm -f "$g/configs/c.1/mass_storage.0"
+    rmdir "$g/configs/c.1/strings/0x409" "$g/configs/c.1" "$g/functions/mass_storage.0" "$g/strings/0x409" "$g" 2>/dev/null || true
+  fi
+  # A read-only check of the exFAT the laptop may have left dirty; it never repairs (the unit does not guess).
+  chk="not checked"
+  if command -v fsck.exfat >/dev/null 2>&1; then
+    if fsck.exfat -n "$p4" >/dev/null 2>&1; then chk="checked: no problems"; else chk="checked: it reports problems (repair it on the computer)"; fi
+  fi
+  if ionice -c3 "$sbin/oneauto-storage" internal >/dev/null 2>&1 && grep -q " $media " "$mounts" 2>/dev/null; then
+    state finished "internal storage is back, read-only ($chk)"
+  else
+    state error "internal storage did not mount again ($chk): restart the unit"
+  fi
+  rm -f "$pidf"
+  exit 0
+}
+
+# One at a time, claimed atomically (noclobber): a live storage-mode in the pid file, else a stale file is replaced once.
+claim() { ( set -C; echo "$$" >"$pidf" ) 2>/dev/null; }
+alive() { read -r old <"$pidf" 2>/dev/null && [ -n "$old" ] && [ "$old" != "$$" ] && kill -0 "$old" 2>/dev/null && { [ ! -r "$proc/$old/cmdline" ] || tr '\0' ' ' <"$proc/$old/cmdline" | grep -q oneauto-storage-mode; }; }
+if ! claim; then
+  if alive; then exit 0; fi
+  rm -f "$pidf"
+  claim || exit 0
+fi
+# From here every way out removes the pid file, and a stop request (TERM, also while starting) ends the mode the normal way.
+cancel=''
+trap 'rm -f "$pidf"' EXIT
+trap 'cancel=1' TERM INT HUP
+
+p4=$(bootp 4) || p4=''
+[ -n "$p4" ] || { state refused "no internal storage partition to share"; exit 0; }
+# The port in device mode: the firmware applied dtoverlay=dwc2 (the OTG controller's node on) and the gadget modules
+# loaded then; without them no UDC exists.
+if [ "$(tr -d '\0' <"$proc/device-tree/soc/usb@7e980000/status" 2>/dev/null)" != okay ]; then
+  state refused "the USB-C port is not in device mode: choose USB-C as a USB device in Devices, then restart"
+  exit 0
+fi
+udc=
+for u in "$sys"/class/udc/*; do [ -e "$u" ] && { udc=${u##*/}; break; }; done
+[ -n "$udc" ] || { state refused "no USB device controller (the gadget modules did not load): restart with USB-C as a USB device"; exit 0; }
+# An update being written or tried owns the card: refuse (its state is root's, the update helper's status file).
+us=
+if [ -r "$run/oneauto-update/status" ]; then
+  while read -r k w _; do [ "$k" = state ] && { us=$w; break; }; done <"$run/oneauto-update/status"
+fi
+case $us in installing | trial) state refused "a software update is being written or tried: wait until it is done"; exit 0 ;; esac
+
+state starting "stopping the music and map readers"
+for h in oneauto-mediad oneauto-maps oneauto-navd; do
+  # shellcheck disable=SC2046  # pidof's list, one word a pid
+  pids=$(pidof "$h" 2>/dev/null) || continue
+  # shellcheck disable=SC2086  # pidof's list, one word a pid
+  kill $pids 2>/dev/null
+done
+[ -z "$cancel" ] || back
+i=0
+while grep -q " $media " "$mounts" 2>/dev/null; do
+  umount "$media" 2>/dev/null && break
+  i=$((i + 1))
+  if [ $i -ge 5 ]; then state refused "internal storage is still in use (stop the music, the video and the map, then try again)"; exit 0; fi
+  sleep "$poll"
+  [ -z "$cancel" ] || back
+done
+
+mkdir -p "$g/strings/0x409" "$g/configs/c.1/strings/0x409" "$g/functions/mass_storage.0" 2>/dev/null ||
+  { state error "no configfs for the gadget"; back; }
+echo 0x1d6b >"$g/idVendor" && echo 0x0104 >"$g/idProduct" && echo 0x0200 >"$g/bcdUSB"
+echo OneAuto >"$g/strings/0x409/manufacturer" && echo 'OneAuto storage' >"$g/strings/0x409/product"
+echo Drive >"$g/configs/c.1/strings/0x409/configuration" && echo 250 >"$g/configs/c.1/MaxPower"
+[ -d "$lun" ] || mkdir "$lun" # configfs makes lun.0 with the function
+# One removable, read-write LUN: p4 itself. The laptop's Eject ends the mode.
+echo 1 >"$lun/removable" && echo 0 >"$lun/ro" && echo 0 >"$lun/cdrom" && echo 0 >"$lun/nofua"
+echo "$p4" >"$lun/file" || { state error "the gadget refused $p4"; back; }
+[ -e "$g/configs/c.1/mass_storage.0" ] || ln -s "$g/functions/mass_storage.0" "$g/configs/c.1/mass_storage.0"
+echo "$udc" >"$g/UDC" || { state error "binding the gadget to $udc failed"; back; }
+state waiting "connect the USB-C cable to the computer; eject the drive there when done"
+
+seen='' waited=0
+while [ -z "$cancel" ]; do
+  sleep "$poll"
+  read -r s <"$sys/class/udc/$udc/state" 2>/dev/null || s=''
+  read -r f <"$lun/file" 2>/dev/null || f=''
+  case $s in
+    configured) [ -n "$seen" ] || { seen=1; state connected "the computer has the drive: copy, then eject it there"; } ;;
+    "not attached" | "") [ -z "$seen" ] || break ;;
+  esac
+  [ -n "$f" ] || break # ejected on the computer
+  waited=$((waited + 1))
+  if [ -z "$seen" ] && [ $waited -ge "$wait_max" ]; then log "nobody connected in $wait_max s"; break; fi
+done
+back

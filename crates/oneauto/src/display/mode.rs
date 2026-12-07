@@ -40,6 +40,14 @@ pub fn pick_mode(modes: &[ModeChoice], want: Option<(u16, u16)>) -> Result<usize
     })
 }
 
+/// The mode for a second screen: `pick_mode` among the modes up to 1920x1080, so a 4K monitor's preferred mode (two 33 MB
+/// buffers from CMA, and a Pi 4 refuses two 4K60 outputs anyway) is never taken. Index into `modes`.
+pub fn pick_mode_capped(modes: &[ModeChoice]) -> Result<usize, String> {
+    let fits: Vec<usize> = (0..modes.len()).filter(|&i| modes[i].width <= 1920 && modes[i].height <= 1080).collect();
+    let sub: Vec<ModeChoice> = fits.iter().map(|&i| modes[i]).collect();
+    pick_mode(&sub, None).map(|i| fits[i]).map_err(|e| format!("{e} (up to 1920x1080)"))
+}
+
 /// The sizes the settings page offers (R39, R46): each one with a 59/60 Hz mode, once, in the connector's order.
 pub fn modes_60(modes: &[ModeChoice]) -> Vec<(u16, u16)> {
     let mut sizes = Vec::new();
@@ -62,5 +70,18 @@ mod tests {
         let modes = [m(3840, 2160, 30, true), m(1280, 720, 60, false), m(1920, 1080, 60, false), m(1920, 1080, 59, false)];
         assert_eq!(pick_mode(&modes, None), Ok(2));
         assert_eq!(pick_mode(&modes[1..], None), Ok(1), "no preferred mode at all");
+    }
+
+    #[test]
+    fn a_second_screen_never_takes_a_mode_above_1080p() {
+        let m = |width, height, refresh, preferred| ModeChoice { width, height, refresh, preferred };
+        // A 4K monitor: its preferred 4K60 is skipped for the best 1080p60.
+        let modes = [m(3840, 2160, 60, true), m(1920, 1080, 60, false), m(1280, 720, 60, false), m(1920, 1080, 30, false)];
+        assert_eq!(pick_mode_capped(&modes), Ok(1));
+        assert_eq!(pick_mode(&modes, None), Ok(0), "the main screen's rule would take 4K");
+        // A 1080p monitor's own preferred mode stays.
+        assert_eq!(pick_mode_capped(&[m(1280, 720, 60, false), m(1920, 1080, 60, true)]), Ok(1));
+        // Only 4K modes: an error, not 4K.
+        assert!(pick_mode_capped(&[m(3840, 2160, 60, true)]).is_err());
     }
 }

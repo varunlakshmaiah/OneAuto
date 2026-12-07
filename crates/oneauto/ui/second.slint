@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The second screen (docs/design/storage.md): its own window, drawn upright in the panel's shape (any rotation is applied to
+// the pixels afterwards), in the same core and colours as the main screen. Four views: the instrument cluster (the Drive
+// gauges), navigation only, media, and the camera's state. The mirror is the main screen's own pixels, copied in Rust.
+import { Theme } from "theme.slint";
+import { Panel, Label } from "parts.slint";
+import { Gauge } from "types.slint";
+
+// One gauge: its name, large value and unit, and a fill bar; dimmed when the reading is stale.
+component Dial inherits Panel {
+    in property <Gauge> g;
+    in property <length> big;
+    Label {
+        x: 14px * Theme.u;
+        y: 10px * Theme.u;
+        width: parent.width - 28px * Theme.u;
+        text: root.g.name;
+    }
+    Text {
+        x: 14px * Theme.u;
+        y: (parent.height - self.height) / 2 + 4px * Theme.u;
+        width: parent.width - 28px * Theme.u;
+        text: root.g.fresh ? root.g.value : "–";
+        color: root.g.fresh ? Theme.text : Theme.faint;
+        font-family: Theme.data-font;
+        font-weight: Theme.head-weight;
+        font-size: root.big;
+        horizontal-alignment: left;
+        overflow: elide;
+    }
+    Text {
+        x: 14px * Theme.u;
+        y: parent.height - 34px * Theme.u;
+        width: parent.width - 28px * Theme.u;
+        text: root.g.unit;
+        color: Theme.dim;
+        font-size: Theme.t-m;
+    }
+    Rectangle {
+        x: 14px * Theme.u;
+        y: parent.height - 12px * Theme.u;
+        width: (parent.width - 28px * Theme.u) * max(0, min(1, root.g.fill));
+        height: 4px * Theme.u;
+        background: Theme.accent;
+        border-radius: 2px;
+        visible: root.g.fresh;
+    }
+}
+
+export component SecondApp inherits Window {
+    // 0 cluster, 1 navigation, 2 media, 3 camera, 4 waiting (a mirror before the first frame of the main screen).
+    in property <int> view;
+    in property <string> speed: "–";
+    in property <string> speed-unit;
+    in property <[Gauge]> gauges;
+    in property <string> turn;
+    in property <string> turn-dist;
+    in property <string> road;
+    in property <string> eta;
+    in property <string> track;
+    in property <string> artist;
+    in property <string> times;
+    in property <float> progress;
+    in property <string> camera-line;
+    in property <string> note;
+    // The scale of this screen's text: its height over 480 lines (like the main shell's).
+    property <length> pad: 16px * Theme.u;
+
+    background: Theme.ground;
+
+    if root.view == 0: Rectangle {
+        // Speed large on the left; up to four gauges in a 2 x 2 grid on the right.
+        Panel {
+            x: root.pad;
+            y: root.pad;
+            width: root.width * 0.42 - root.pad * 1.5;
+            height: root.height - root.pad * 2;
+            Label {
+                x: 16px * Theme.u;
+                y: 12px * Theme.u;
+                text: "SPEED";
+            }
+            Text {
+                x: 0px;
+                y: (parent.height - self.height) / 2 - 8px * Theme.u;
+                width: parent.width;
+                text: root.speed;
+                color: Theme.text;
+                font-family: Theme.data-font;
+                font-weight: Theme.head-weight;
+                font-size: parent.height * 0.34;
+                horizontal-alignment: center;
+            }
+            Text {
+                x: 0px;
+                y: parent.height - 52px * Theme.u;
+                width: parent.width;
+                text: root.speed-unit;
+                color: Theme.accent;
+                font-size: Theme.t-l;
+                horizontal-alignment: center;
+            }
+        }
+        for g[i] in root.gauges: Dial {
+            x: root.width * 0.42 + root.pad * 0.5 + mod(i, 2) * ((root.width * 0.58 - root.pad * 1.5) / 2 + root.pad * 0.25);
+            y: root.pad + floor(i / 2) * ((root.height - root.pad * 2) / 2 + root.pad * 0.25);
+            width: (root.width * 0.58 - root.pad * 1.5) / 2 - root.pad * 0.25;
+            height: (root.height - root.pad * 2) / 2 - root.pad * 0.25;
+            g: g;
+            big: self.height * 0.34;
+        }
+    }
+
+    if root.view == 1: Panel {
+        x: root.pad;
+        y: root.pad;
+        width: root.width - root.pad * 2;
+        height: root.height - root.pad * 2;
+        Label {
+            x: 20px * Theme.u;
+            y: 14px * Theme.u;
+            text: "NEXT TURN";
+        }
+        Text {
+            x: 20px * Theme.u;
+            y: parent.height * 0.18;
+            width: parent.width - 40px * Theme.u;
+            text: root.turn-dist;
+            color: Theme.accent;
+            font-family: Theme.data-font;
+            font-weight: Theme.head-weight;
+            font-size: parent.height * 0.30;
+            overflow: elide;
+        }
+        Text {
+            x: 20px * Theme.u;
+            y: parent.height * 0.54;
+            width: parent.width - 40px * Theme.u;
+            text: root.turn;
+            color: Theme.text;
+            font-size: parent.height * 0.10;
+            font-weight: Theme.head-weight;
+            overflow: elide;
+        }
+        Text {
+            x: 20px * Theme.u;
+            y: parent.height * 0.70;
+            width: parent.width - 40px * Theme.u;
+            text: root.road;
+            color: Theme.dim;
+            font-size: parent.height * 0.07;
+            overflow: elide;
+        }
+        Text {
+            x: 20px * Theme.u;
+            y: parent.height - 52px * Theme.u;
+            width: parent.width - 40px * Theme.u;
+            text: root.eta;
+            color: Theme.dim;
+            font-size: Theme.t-l;
+            overflow: elide;
+        }
+    }
+
+    if root.view == 2: Panel {
+        x: root.pad;
+        y: root.pad;
+        width: root.width - root.pad * 2;
+        height: root.height - root.pad * 2;
+        Label {
+            x: 20px * Theme.u;
+            y: 14px * Theme.u;
+            text: "NOW PLAYING";
+        }
+        Text {
+            x: 20px * Theme.u;
+            y: parent.height * 0.22;
+            width: parent.width - 40px * Theme.u;
+            text: root.track;
+            color: Theme.text;
+            font-family: Theme.data-font;
+            font-weight: Theme.head-weight;
+            font-size: parent.height * 0.14;
+            wrap: word-wrap;
+            overflow: elide;
+            height: parent.height * 0.34;
+        }
+        Text {
+            x: 20px * Theme.u;
+            y: parent.height * 0.60;
+            width: parent.width - 40px * Theme.u;
+            text: root.artist;
+            color: Theme.dim;
+            font-size: parent.height * 0.08;
+            overflow: elide;
+        }
+        Rectangle {
+            x: 20px * Theme.u;
+            y: parent.height - 62px * Theme.u;
+            width: parent.width - 40px * Theme.u;
+            height: 6px * Theme.u;
+            background: Theme.raised;
+            border-radius: 3px;
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                height: parent.height;
+                width: parent.width * max(0, min(1, root.progress));
+                background: Theme.accent;
+                border-radius: 3px;
+            }
+        }
+        Text {
+            x: 20px * Theme.u;
+            y: parent.height - 44px * Theme.u;
+            width: parent.width - 40px * Theme.u;
+            text: root.times;
+            color: Theme.faint;
+            font-size: Theme.t-m;
+        }
+    }
+
+    if root.view == 3 || root.view == 4: Panel {
+        x: root.pad;
+        y: root.pad;
+        width: root.width - root.pad * 2;
+        height: root.height - root.pad * 2;
+        Text {
+            x: 20px * Theme.u;
+            y: 0px;
+            width: parent.width - 40px * Theme.u;
+            height: parent.height;
+            text: root.view == 3 ? root.camera-line : root.note;
+            color: Theme.dim;
+            font-size: parent.height * 0.08;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}

@@ -12,13 +12,27 @@
 # file adds (the Devices page: a clock module's driver, the GNSS UART, the GPIO pins), "a" and "m" the amplifier's
 # remote-on output on and off (f-install: sequenced with OneAuto's audio device), "b" OneAuto's newest support bundle
 # onto the boot partition (f-install), "y" the map reader (g-mapproc) if none runs, "x" OneAuto's newest GPX track onto the
-# first USB drive (g-mapproc), "j" and "J" the dashcam drive's pairing and its removal (oneauto-storage pair, forget), anything else is ignored: oneauto
+# first USB drive (g-mapproc), "j" and "J" the dashcam drive's pairing and its removal, "z" USB drive mode (p4 shown to a computer on the USB-C port) and "l" its end, anything else is ignored: oneauto
 # can ask, never say how or for what else. init's shutdown lines then stop OneAuto, release the keep-power output
 # after a power-off ("release", below) and unmount the data partition.
 # The dev image's ntpd runs this again with its event (step, stratum, periodic or unsync) as the only argument.
 kmsg=/dev/kmsg run=/run dev=/dev sys=/sys etc=/etc proc=/proc data=/var/lib/oneauto share=/usr/share/oneauto wait=0.5
 state=$run/oneauto-clock
 log() { echo "oneauto-power: $*" >>"$kmsg"; }
+# bootp N: the boot disk's partition N, found from the data partition's mount (p5): /dev/mmcblk0pN on the SD card, /dev/sdXN on a
+# USB SSD the unit boots from (docs/design/storage.md; never another USB drive's). Without that mount (the tests', an early
+# boot), the card's: mmcblk[0-9]pN.
+bootp() {
+  while read -r s at _; do
+    [ "$at" = /var/lib/oneauto ] || continue
+    case $s in
+      # The data partition names the boot disk: its pN or nothing, never another disk's.
+      "$dev"/mmcblk[0-9]p5 | "$dev"/sd[a-z]5 | "$dev"/sd[a-z][a-z]5) if [ -e "${s%5}$1" ]; then echo "${s%5}$1"; return 0; fi; return 1 ;;
+    esac
+  done <"${mounts:-/proc/mounts}" 2>/dev/null
+  for s in "$dev"/mmcblk[0-9]p"$1"; do [ -e "$s" ] && { echo "$s"; return 0; }; done
+  return 1
+}
 # clock_from WORD: what set the clock (rtc, network, gnss, rds, saved or none), for OneAuto: root's file in root's /run,
 # whole. M4 (security review 0.12.0): every word but rds also moves the base, the last trusted time (below).
 clock_from() {
@@ -231,8 +245,7 @@ support() {
   case $name in support-[0-9A-Za-z-]*.txt) ;; *) log "support: odd name; ignored"; return 0 ;; esac
   st=$run/oneauto-support.txt
   timeout -s KILL 10 setpriv --nnp chpst -u oneauto:oneauto head -c 4194304 "$n" >"$st" 2>/dev/null || { rm -f "$st"; return 0; }
-  p=''
-  for x in "$dev"/mmcblk[0-9]p1; do [ -e "$x" ] && p=$x && break; done
+  p=$(bootp 1) || p=''
   m=$run/oneauto-support.mnt
   [ -d "$m" ] || mkdir -m 0700 "$m"
   if [ -z "$p" ] || ! mount -t vfat -o rw,nodev,nosuid,noexec,umask=077 "$p" "$m" 2>/dev/null; then
@@ -357,8 +370,7 @@ settle() {
 # "p" does, after any update write.
 backstop_s=7200
 ignition_backstop() {
-  p1=''
-  for x in "$dev"/mmcblk[0-9]p1; do [ -e "$x" ] && p1=$x && break; done
+  p1=$(bootp 1) || p1=''
   [ -n "$p1" ] || return 0
   m=$run/oneauto-power.p1 w=''
   [ -d "$m" ] || mkdir -m 0700 "$m"
@@ -657,12 +669,34 @@ rds_clock() {
   bounded "$t" || { log "RDS time: $t is out of bounds (the build, a year ahead of the last trusted time, two days behind it); not used"; return 0; }
   date -u -s "@$t" >/dev/null && clock_from rds
 }
+# USB drive mode (docs/design/storage.md), as OneAuto asks (z, after it stopped its own use of the media; l ends it): root's
+# oneauto-storage-mode takes p4 away from OneAuto, shows it to a computer on the USB-C port and gives it back; its state
+# is /run/oneauto-late/storage-mode. One at a time (its own pid file).
+storage_mode() {
+  [ -x /usr/sbin/oneauto-storage-mode ] || { log "no USB drive mode in this image"; return 0; }
+  /usr/sbin/oneauto-storage-mode </dev/null >/dev/null 2>>"$kmsg" &
+}
+# Ends it: TERM to the pid in its file, only if that process really is oneauto-storage-mode (a stale file's pid may be reused).
+storage_mode_end() {
+  p=''
+  { read -r p <"$run/oneauto-late/storage-mode.pid"; } 2>/dev/null
+  case $p in '' | *[!0-9]*) return 0 ;; esac
+  tr '\0' ' ' <"/proc/$p/cmdline" 2>/dev/null | grep -q oneauto-storage-mode || return 0
+  kill -TERM "$p" 2>/dev/null || true
+}
+# Before a power off: USB drive mode ends first (syncs, unbinds the gadget, mounts p4 read-only again), up to 10 s.
+storage_mode_before_off() {
+  storage_mode_end
+  i=0
+  while [ -e "$run/oneauto-late/storage-mode.pid" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  return 0
+}
 log ready
 while :; do
   # One byte a request; the open waits for a writer. A failed open or read waits a second, so it never spins.
   r=$(head -c 1 <"$d/request") || { sleep 1; continue; }
   case $r in
-    p) settle "power off" && : >"$d/off" && log "power off, asked by OneAuto" && poweroff ;;
+    p) settle "power off" && storage_mode_before_off && : >"$d/off" && log "power off, asked by OneAuto" && poweroff ;;
     r) settle reboot && log "reboot, asked by OneAuto" && reboot ;;
     # Root's own file in root's 0700 state, bound by oneauto-dirs: no path oneauto can replace. rm of a link removes the link.
     k) rm -f "$run/oneauto-wireless/state/ap.conf" && sync && log "a new hotspot passphrase at the next start, asked by OneAuto" ;;
@@ -687,6 +721,8 @@ while :; do
     j) dashcam pair ;;
     J) dashcam forget ;;
     x) track ;;
+    z) storage_mode ;;
+    l) storage_mode_end ;;
     # vehnet: the CAN interfaces from OneAuto's can file (a car's listen-only), then the CAN process if none runs.
     c) [ ! -x /usr/sbin/oneauto-canup ] || /usr/sbin/oneauto-canup ;;
   esac

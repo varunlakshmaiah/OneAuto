@@ -7,6 +7,8 @@
 //! This crate is the pure logic; the root helper that does the writes (`oneauto-update`, design §8) is not built yet.
 
 pub mod format;
+pub mod bootopts;
+pub mod disk;
 pub mod download;
 pub mod health;
 pub mod helper;

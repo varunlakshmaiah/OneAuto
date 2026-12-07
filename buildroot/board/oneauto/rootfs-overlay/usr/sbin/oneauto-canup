@@ -21,6 +21,20 @@
 # chmods anything below /run/oneauto-can, the can user's directory: past its creation root only names it.
 kmsg=/dev/kmsg run=/run dev=/dev data=/var/lib/oneauto media=/run/media/internal sys=/sys share=/usr/share/oneauto
 log() { echo "oneauto-canup: $*" >>"$kmsg"; }
+# bootp N: the boot disk's partition N, found from the data partition's mount (p5): /dev/mmcblk0pN on the SD card, /dev/sdXN on a
+# USB SSD the unit boots from (docs/design/storage.md; never another USB drive's). Without that mount (the tests', an early
+# boot), the card's: mmcblk[0-9]pN.
+bootp() {
+  while read -r s at _; do
+    [ "$at" = /var/lib/oneauto ] || continue
+    case $s in
+      # The data partition names the boot disk: its pN or nothing, never another disk's.
+      "$dev"/mmcblk[0-9]p5 | "$dev"/sd[a-z]5 | "$dev"/sd[a-z][a-z]5) if [ -e "${s%5}$1" ]; then echo "${s%5}$1"; return 0; fi; return 1 ;;
+    esac
+  done <"${mounts:-/proc/mounts}" 2>/dev/null
+  for s in "$dev"/mmcblk[0-9]p"$1"; do [ -e "$s" ] && { echo "$s"; return 0; }; done
+  return 1
+}
 
 # 0.12: the CAN HAT's two MCP2515 (oneauto-can-hat.dtbo), applied once a boot through configfs, as oneauto-power applies
 # UART5's; its drivers (spi-bcm2835, mcp251x) were loaded at ui-up. Without the HAT the probes fail and nothing appears.
@@ -44,8 +58,7 @@ o=$run/oneauto-can
 # links or FIFOs), then unmounted. p1 busy (a support copy, say): no word yet, tried again at the next request.
 mark=$run/oneauto-canbus
 if [ ! -f "$mark" ]; then
-  p1=''
-  for d in "$dev"/mmcblk[0-9]p1; do [ -e "$d" ] && { p1=$d; break; }; done
+  p1=$(bootp 1) || p1=''
   w='' ok=''
   if [ -z "$p1" ]; then
     ok=1
