@@ -15,7 +15,10 @@
 //! (Dream 2.1.1 decodes AAC-LC and the older codecs only; the Opus it loads is for DRM+ experiments).
 
 use std::io::{self, Read, Write};
-use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
+use std::time::{Duration, Instant};
 
 use crate::dsp::{CDecim, lowpass};
 use crate::engine::In;
@@ -168,10 +171,21 @@ impl Feed {
     }
 }
 
-/// The decoder process and its threads.
+/// The decoder process and its threads. Dropping it kills Dream and stops every thread (they poll `stop`).
 pub struct Helper {
     child: std::process::Child,
+    stop: Arc<AtomicBool>,
+    t0: Instant,
+    /// Milliseconds after `t0` of the last status screen: Dream draws one about every half second, so none for
+    /// `stall` (a hang, a busy loop) is as dead as a crash.
+    screen: Arc<AtomicU64>,
+    pub stall: Duration,
 }
+
+/// Dream's address space (the watchdog on a runaway decoder), set before exec. Measured: docs/design/radio-hobby.md.
+pub const AS_LIMIT: u64 = 256 << 20;
+/// No screen for this long (the first one included) and Dream is killed.
+pub const STALL: Duration = Duration::from_secs(20);
 
 #[cfg(unix)]
 fn mkfifo(path: &std::path::Path) -> io::Result<()> {
@@ -182,11 +196,103 @@ fn mkfifo(path: &std::path::Path) -> io::Result<()> {
     if unsafe { libc::mkfifo(c.as_ptr(), 0o600) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
+/// Both ends of a FIFO are opened here, read-write and non-blocking: the open never waits for Dream (which may have
+/// died), and every wait below can see `stop`.
+#[cfg(unix)]
+fn open_fifo(path: &std::path::Path) -> io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new().read(true).write(true).custom_flags(libc::O_NONBLOCK).open(path)
+}
+
+/// A non-blocking FIFO read as a blocking one that gives up (end of file) when `stop` is set.
+struct Wait<'a>(std::fs::File, &'a AtomicBool);
+
+impl Read for Wait<'_> {
+    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        loop {
+            match self.0.read(b) {
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    if self.1.load(Relaxed) {
+                        return Ok(0);
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                r => return r,
+            }
+        }
+    }
+}
+
+/// Dream's WAV header: RIFF/WAVE, a `fmt ` chunk of 48 kHz 16-bit stereo PCM, then `data` (other chunks skipped).
+pub fn wav_header(r: &mut impl Read) -> Result<(), &'static str> {
+    let mut h = [0u8; 12];
+    r.read_exact(&mut h).map_err(|_| "no WAV header")?;
+    if &h[..4] != b"RIFF" || &h[8..] != b"WAVE" {
+        return Err("not a WAV stream");
+    }
+    let mut fmt = false;
+    for _ in 0..8 {
+        let mut c = [0u8; 8];
+        r.read_exact(&mut c).map_err(|_| "short WAV header")?;
+        let len = u32::from_le_bytes([c[4], c[5], c[6], c[7]]) as usize;
+        if &c[..4] == b"data" {
+            return if fmt { Ok(()) } else { Err("no fmt chunk before the audio") };
+        }
+        if len > 4096 {
+            return Err("oversized WAV chunk");
+        }
+        let mut body = vec![0u8; len + (len & 1)];
+        r.read_exact(&mut body).map_err(|_| "short WAV header")?;
+        if &c[..4] == b"fmt " && len >= 16 {
+            let u = |i: usize| u32::from(u16::from_le_bytes([body[i], body[i + 1]]));
+            let rate = u32::from_le_bytes([body[4], body[5], body[6], body[7]]);
+            if (u(0), u(2), rate, u(14)) != (1, 2, IN_RATE, 16) {
+                return Err("audio is not 48 kHz 16-bit stereo");
+            }
+            fmt = true;
+        }
+    }
+    Err("no audio chunk in the WAV header")
+}
+
+/// Dream shares the radio's uid (hostile off-air data is parsed in its legacy C++): the radio is made not dumpable, so
+/// Dream cannot read `/proc/<radio>/mem` or ptrace it. It can still signal it (docs/security/decoder-isolation.md).
+#[cfg(target_os = "linux")]
+pub fn protect_process() -> bool {
+    // SAFETY: prctl with integer arguments only.
+    unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) == 0 }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn protect_process() -> bool {
+    true
+}
+
+/// The 44-byte WAV header of 48 kHz 16-bit stereo (the stand-in decoders of the tests write it).
+#[doc(hidden)]
+pub fn test_wav_header() -> Vec<u8> {
+    let mut h = b"RIFF\0\0\0\0WAVEfmt ".to_vec();
+    for v in [16u32, 0x0002_0001, IN_RATE, IN_RATE * 4, 0x0010_0004] {
+        h.extend(v.to_le_bytes());
+    }
+    h.extend(b"data\0\0\0\0");
+    h
+}
+
+/// Whole stereo frames (4 bytes) out of `buf`; a partial frame at the end stays in it for the next read.
+pub fn take_frames(buf: &mut Vec<u8>) -> Vec<i16> {
+    let n = buf.len() & !3;
+    let pcm = buf[..n].as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes(*c)).collect();
+    buf.drain(..n);
+    pcm
+}
+
 impl Helper {
-    /// Starts `bin` (Dream) in `dir`; its threads feed the engine (`In::DrmAudio`, `In::DrmStatus`) and write what
-    /// `rx` gives them. `Err` when the program is not there or does not start.
+    /// Starts `bin` (Dream) in `dir`; its threads feed the engine (`In::DrmAudio`, `In::DrmStatus`, all tagged
+    /// `id`, this helper's own) and write what `rx` gives them. `Err` when the program is not there or does not start.
     #[cfg(unix)]
-    pub fn start(bin: &str, dir: &std::path::Path, me: SyncSender<In>, gen_: u64) -> io::Result<(Helper, SyncSender<Vec<u8>>)> {
+    pub fn start(bin: &str, dir: &std::path::Path, me: SyncSender<In>, id: u64) -> io::Result<(Helper, SyncSender<Vec<u8>>)> {
         use std::process::{Command, Stdio};
         if !std::path::Path::new(bin).exists() {
             return Err(io::Error::new(io::ErrorKind::NotFound, "dream is not installed"));
@@ -195,46 +301,74 @@ impl Helper {
         let (inp, wav) = (dir.join("in.iq48"), dir.join("out.wav"));
         mkfifo(&inp)?;
         mkfifo(&wav)?;
+        let (fin, fwav) = (open_fifo(&inp)?, open_fifo(&wav)?);
         let mut cmd = Command::new(bin);
-        // The memory limit (a watchdog on a runaway decoder: the address space, 384 MB) is the child's own, set before exec.
-        // SAFETY: only async-signal-safe calls (setrlimit) run between fork and exec.
+        // The child's own limits, set before exec: the address space, and the lowest CPU priority (a decoder in a
+        // busy loop must not starve the UI or Android Auto; the stall watchdog ends it). No RLIMIT_CPU: listening
+        // for hours is its job. glibc's per-thread arenas would count against the address space: two.
+        // SAFETY: only async-signal-safe calls (setrlimit, setpriority) run between fork and exec.
         unsafe {
             std::os::unix::process::CommandExt::pre_exec(&mut cmd, || {
-                let l = libc::rlimit { rlim_cur: 384 << 20, rlim_max: 384 << 20 };
+                let l = libc::rlimit { rlim_cur: AS_LIMIT, rlim_max: AS_LIMIT };
                 libc::setrlimit(libc::RLIMIT_AS, &l);
+                libc::setpriority(libc::PRIO_PROCESS as _, 0, 19);
                 Ok(())
             });
         }
-        let mut child = cmd.args(["-c", "5", "-f"]).arg(&inp).arg("-w").arg(&wav).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+        let mut child = cmd.env("MALLOC_ARENA_MAX", "2").args(["-c", "5", "-f"]).arg(&inp).arg("-w").arg(&wav).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
         let stdout = child.stdout.take();
-        // The I/Q writer: opening a FIFO blocks until Dream has it open; a vanished Dream ends the thread (EPIPE).
+        let (stop, screen) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(0)));
+        let t0 = Instant::now();
+        // The I/Q writer: what Dream cannot take yet waits (or is dropped by the feed's full queue), until `stop`.
         let (tx, rx): (SyncSender<Vec<u8>>, Receiver<Vec<u8>>) = sync_channel(64);
+        let s = stop.clone();
         std::thread::spawn(move || {
-            let Ok(mut f) = std::fs::OpenOptions::new().write(true).open(&inp) else { return };
-            while let Ok(b) = rx.recv() {
-                if f.write_all(&b).is_err() {
-                    return;
+            let mut f = fin;
+            while !s.load(Relaxed) {
+                let b = match rx.recv_timeout(Duration::from_millis(100)) {
+                    Ok(b) => b,
+                    Err(RecvTimeoutError::Timeout) => continue,
+                    Err(RecvTimeoutError::Disconnected) => return,
+                };
+                let mut at = 0;
+                while at < b.len() {
+                    match f.write(&b[at..]) {
+                        Ok(n) => at += n,
+                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                            if s.load(Relaxed) {
+                                return;
+                            }
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                        Err(_) => return,
+                    }
                 }
             }
         });
-        let m = me.clone();
+        let (m, s) = (me.clone(), stop.clone());
         std::thread::spawn(move || {
-            let Ok(mut f) = std::fs::File::open(&wav) else { return };
-            let mut hdr = [0u8; 44];
-            if f.read_exact(&mut hdr).is_err() {
+            let mut f = Wait(fwav, &s);
+            if let Err(why) = wav_header(&mut f) {
+                if !s.load(Relaxed) {
+                    let _ = m.send(In::DrmFault(id, why));
+                }
                 return;
             }
-            let mut b = [0u8; 4096];
+            let (mut b, mut keep) = ([0u8; 4096], Vec::new());
             loop {
-                let n = match f.read(&mut b) {
+                match f.read(&mut b) {
                     Ok(0) | Err(_) => return,
-                    Ok(n) => n & !3,
-                };
-                let pcm: Vec<i16> = b[..n].as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes(*c)).collect();
-                let _ = m.try_send(In::DrmAudio(gen_, pcm));
+                    Ok(n) => keep.extend_from_slice(&b[..n]),
+                }
+                let pcm = take_frames(&mut keep);
+                if !pcm.is_empty() {
+                    let _ = m.try_send(In::DrmAudio(id, pcm));
+                }
             }
         });
         if let Some(mut so) = stdout {
+            let seen = screen.clone();
             std::thread::spawn(move || {
                 // A screen ends at its "clear to the end" code; the pieces in between are parsed whole.
                 let (mut acc, mut b) = (String::new(), [0u8; 2048]);
@@ -245,8 +379,10 @@ impl Helper {
                     }
                     while let Some(i) = acc.find("\x1b[J") {
                         let screen: String = acc.drain(..i + 3).collect();
-                        if screen.contains("IO:") && me.try_send(In::DrmStatus(gen_, screen)).is_err() {
+                        if screen.contains("IO:") {
+                            seen.store(t0.elapsed().as_millis() as u64, Relaxed);
                             // The engine is busy or gone: this one is dropped.
+                            let _ = me.try_send(In::DrmStatus(id, screen));
                         }
                     }
                     if acc.len() > 16_384 {
@@ -255,12 +391,13 @@ impl Helper {
                 }
             });
         }
-        Ok((Helper { child }, tx))
+        Ok((Helper { child, stop, t0, screen, stall: STALL }, tx))
     }
 
-    /// The watchdog's question: is the decoder still running?
+    /// The watchdog's question: is the decoder running and drawing its screen?
     pub fn alive(&mut self) -> bool {
-        matches!(self.child.try_wait(), Ok(None))
+        let quiet = self.t0.elapsed().saturating_sub(Duration::from_millis(self.screen.load(Relaxed)));
+        matches!(self.child.try_wait(), Ok(None)) && quiet < self.stall
     }
 
     pub fn id(&self) -> u32 {
@@ -270,6 +407,7 @@ impl Helper {
 
 impl Drop for Helper {
     fn drop(&mut self) {
+        self.stop.store(true, Relaxed);
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -329,10 +467,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("oneauto-drm-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let fake = dir.join("fake-dream.sh");
+        std::fs::write(dir.join("hdr"), test_wav_header()).unwrap();
         // Arguments as the radio gives them: -c 5 -f IN -w WAV. Reads some I/Q, answers a locked screen and 2 audio frames.
         std::fs::write(
             &fake,
-            "#!/bin/sh\nIN=$4; WAV=$6\nprintf '\\033[H        IO:O  Time:O  Frame:O  FAC:O  SDC:O  MSC:O\\033[K\\n                        SNR: 12.5 dB\\033[K\\n       DRM Mode / Bandwidth: A / 10 kHz\\033[K\\n\\nService:\\n>1 | 4001 | FAKE FM | EEP | Audio 20 kbps\\n\\nHello\\033[J'\n( head -c 44 /dev/zero; printf '\\001\\000\\002\\000\\003\\000\\004\\000' ) > \"$WAV\" &\nhead -c 1000 \"$IN\" > /dev/null\nsleep 30\n",
+            "#!/bin/sh\nIN=$4; WAV=$6\nprintf '\\033[H        IO:O  Time:O  Frame:O  FAC:O  SDC:O  MSC:O\\033[K\\n                        SNR: 12.5 dB\\033[K\\n       DRM Mode / Bandwidth: A / 10 kHz\\033[K\\n\\nService:\\n>1 | 4001 | FAKE FM | EEP | Audio 20 kbps\\n\\nHello\\033[J'\n( cat \"$(dirname \"$0\")/hdr\"; printf '\\001\\000\\002\\000\\003\\000\\004\\000' ) > \"$WAV\" &\nhead -c 1000 \"$IN\" > /dev/null\nsleep 30\n",
         )
         .unwrap();
         {
@@ -360,5 +499,101 @@ mod tests {
         // SAFETY: signal 0 only tests for the pid's existence.
         assert_ne!(unsafe { libc::kill(pid as libc::pid_t, 0) }, 0);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_short_read_keeps_its_partial_frame_for_the_next() {
+        let mut keep = vec![1, 0, 2, 0, 3, 0]; // a frame and a half
+        assert_eq!(take_frames(&mut keep), vec![1, 2]);
+        keep.extend([4, 0]);
+        assert_eq!(take_frames(&mut keep), vec![3, 4], "left and right stay paired");
+        assert!(keep.is_empty());
+    }
+
+    #[test]
+    fn the_wav_header_is_parsed_and_checked() {
+        let good = test_wav_header();
+        assert!(wav_header(&mut &good[..]).is_ok());
+        // An extra chunk before the data is skipped.
+        let mut extra = good[..36].to_vec();
+        extra.extend(b"LIST\x03\0\0\0abc\0");
+        extra.extend(b"data\0\0\0\0");
+        assert!(wav_header(&mut &extra[..]).is_ok());
+        let mut mono = good.clone();
+        mono[22] = 1;
+        let mut slow = good.clone();
+        slow[24..28].copy_from_slice(&44_100u32.to_le_bytes());
+        let mut bits = good.clone();
+        bits[34] = 8;
+        for (bad, what) in [(mono, "mono"), (slow, "44.1 kHz"), (bits, "8 bit"), (good[..30].to_vec(), "short"), (b"x".repeat(60), "garbage"), (good[..36].to_vec(), "no data")] {
+            assert!(wav_header(&mut &bad[..]).is_err(), "{what}");
+        }
+        let mut nofmt = good[..12].to_vec();
+        nofmt.extend(b"data\0\0\0\0");
+        assert!(wav_header(&mut &nofmt[..]).is_err());
+    }
+
+    /// Writes a stand-in decoder script (`body`) and its WAV header file in a fresh directory.
+    #[cfg(unix)]
+    fn script(tag: &str, body: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("oneauto-drm-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("hdr"), test_wav_header()).unwrap();
+        let fake = dir.join("dream");
+        std::fs::write(&fake, format!("#!/bin/sh\n{body}")).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (fake, dir)
+    }
+
+    /// Dream that dies before it opens either FIFO: no thread may be left waiting for it (they held engine senders
+    /// and used to block in open() for ever, one pair per retune).
+    #[cfg(unix)]
+    #[test]
+    fn a_decoder_that_never_opens_its_fifos_leaks_no_threads() {
+        let (fake, dir) = script("noopen", "exit 0\n");
+        let (me, from) = sync_channel(16);
+        let (h, tx) = Helper::start(fake.to_str().unwrap(), &dir, me, 1).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        drop(h);
+        drop(tx);
+        assert!(matches!(from.recv_timeout(Duration::from_secs(5)), Err(RecvTimeoutError::Disconnected)), "the helper's threads ended");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A decoder that draws no screen (hung, or in a busy loop) is as dead as a crashed one.
+    #[cfg(unix)]
+    #[test]
+    fn a_silent_decoder_is_not_alive() {
+        let (fake, dir) = script("silent", "sleep 30\n");
+        let (me, _from) = sync_channel(16);
+        let (mut h, _tx) = Helper::start(fake.to_str().unwrap(), &dir, me, 1).unwrap();
+        assert!(h.alive(), "within its start-up time");
+        h.stall = Duration::from_millis(300);
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(!h.alive());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Audio that is not 48 kHz stereo is reported, not played as noise.
+    #[cfg(unix)]
+    #[test]
+    fn unusable_audio_is_a_fault() {
+        let (fake, dir) = script("badwav", "head -c 44 /dev/zero > \"$6\" &\nsleep 30\n");
+        let (me, from) = sync_channel(16);
+        let (_h, _tx) = Helper::start(fake.to_str().unwrap(), &dir, me, 9).unwrap();
+        match from.recv_timeout(Duration::from_secs(5)) {
+            Ok(In::DrmFault(9, why)) => assert!(why.contains("WAV")),
+            _ => panic!("no fault"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_radio_process_can_be_made_undumpable() {
+        assert!(protect_process());
+        // SAFETY: prctl with integer arguments only.
+        assert_eq!(unsafe { libc::prctl(libc::PR_GET_DUMPABLE) }, 0);
     }
 }

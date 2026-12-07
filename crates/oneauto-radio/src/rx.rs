@@ -92,6 +92,11 @@ impl Rx {
         (self.mode, self.profile) = (Some(mode), Some(p));
     }
 
+    /// The DRM decoder is gone: its feed stops (the receiver goes on measuring).
+    pub fn drm_off(&mut self) {
+        (self.drm, self.drm_tx) = (None, None);
+    }
+
     /// Nothing in process any more.
     pub fn clear(&mut self) {
         (self.mode, self.profile, self.fm, self.am, self.general, self.aprs, self.sonde) = (None, None, None, None, None, None, None);

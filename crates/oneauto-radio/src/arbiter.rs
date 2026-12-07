@@ -358,6 +358,8 @@ pub const SWEEP_FOR: Duration = Duration::from_secs(15);
 pub const CHECK_NOTE: &str = "Updating tyre pressures...";
 /// DRM's stub: the mode tunes and measures the signal; the decoder is not built (CHANGELOG.md, "DRM").
 pub const DRM_NOTE: &str = "DRM: Dream is not installed; the signal is measured only";
+/// The decoder is installed but stopped (crashed, hung or gave unusable audio): re-tune to start it again.
+pub const DRM_STOPPED: &str = "DRM: decoder stopped, signal measured only; re-tune to retry";
 
 /// What OneAuto wants of the radio (its commands, crate::proto).
 #[derive(Clone, Debug, Default, PartialEq)]

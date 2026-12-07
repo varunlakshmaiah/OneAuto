@@ -58,6 +58,8 @@ pub enum In {
     /// Decoded audio and a status screen from the DRM decoder of this generation (crate::drm).
     DrmAudio(u64, Vec<i16>),
     DrmStatus(u64, String),
+    /// The decoder's audio cannot be used (its WAV header is not 48 kHz 16-bit stereo), and why.
+    DrmFault(u64, &'static str),
 }
 
 pub enum Out {
@@ -205,7 +207,11 @@ pub struct Engine<D: Dongle> {
     pool: Arc<Mutex<Vec<Vec<u8>>>>,
     /// The DRM decoder (Dream) while the DRM mode runs, and its generation.
     drm: Option<crate::drm::Helper>,
+    /// The running decoder's own number (each start has a new one: a late line of an earlier one is dropped).
     drm_gen: u64,
+    drm_ids: u64,
+    /// What the Radio says while no decoder runs in the DRM mode.
+    drm_note: &'static str,
     /// The decoder's program (tests give a stand-in) and run directory.
     pub dream: (String, std::path::PathBuf),
     pub rx: crate::rx::Rx,
@@ -241,8 +247,9 @@ impl<D: Dongle> Engine<D> {
             pool: Arc::default(),
             drm: None,
             drm_gen: 0,
-            // The decoder's program and run directory; the environment's are test hooks (the radio's environment is root's).
-            dream: (std::env::var("ONEAUTO_DREAM").unwrap_or_else(|_| crate::drm::DREAM.into()), std::env::var("ONEAUTO_DREAM_DIR").map_or_else(|_| crate::drm::DIR.into(), Into::into)),
+            drm_ids: 0,
+            drm_note: crate::arbiter::DRM_NOTE,
+            dream: (crate::drm::DREAM.into(), crate::drm::DIR.into()),
             rx: crate::rx::Rx::default(),
             sweep: None,
             cal: None,
@@ -342,6 +349,7 @@ impl<D: Dongle> Engine<D> {
                     self.event(Event::Drm(st));
                 }
             }
+            In::DrmFault(g, why) if g == self.drm_gen && self.drm.is_some() => self.drm_stopped(why),
             In::End(g) if g == cur => {
                 if let Some(r) = self.run.as_mut() {
                     r.ended = true;
@@ -604,12 +612,18 @@ impl<D: Dongle> Engine<D> {
         self.dongle.present().err()
     }
 
+    /// The DRM decoder ended (crashed, hung, bad audio): measuring only, and the note says it stopped, not that it is missing.
+    fn drm_stopped(&mut self, why: &str) {
+        (self.drm, self.drm_note) = (None, crate::arbiter::DRM_STOPPED);
+        self.rx.drm_off();
+        self.status("radio", "absent", why);
+    }
+
     /// One pass: §5's choice, and a hand-over if it changed.
     pub fn tick(&mut self, now: Instant) {
-        // The DRM decoder's watchdog: gone (crashed, over its memory limit) means measuring only, said so.
+        // The DRM decoder's watchdog: gone (crashed, over its memory limit) or silent (hung) means measuring only, said so.
         if self.drm.as_mut().is_some_and(|h| !h.alive()) {
-            self.drm = None;
-            self.status("radio", "absent", "the DRM decoder stopped");
+            self.drm_stopped("the DRM decoder stopped");
         }
         // The aircraft decoder's file, each second while it runs.
         if self.mode == Mode::Aircraft && self.run.is_some() && self.adsb_at.is_none_or(|t| now.saturating_duration_since(t) >= Duration::from_secs(1)) {
@@ -640,7 +654,7 @@ impl<D: Dongle> Engine<D> {
             (_, Some(s)) => (Mode::Spectrum { hz: s.centre() }, None),
             _ => self.policy.choose(&self.wants, now),
         };
-        let mut note = note.or((matches!(want, Mode::Drm { .. }) && self.drm.is_none()).then_some(crate::arbiter::DRM_NOTE));
+        let mut note = note.or((matches!(want, Mode::Drm { .. }) && self.drm.is_none()).then_some(self.drm_note));
         if self.retry_at.is_some_and(|t| now < t) {
             want = self.mode;
         }
@@ -704,7 +718,9 @@ impl<D: Dongle> Engine<D> {
                         let why = if e.kind() == std::io::ErrorKind::NotFound { format!("{name}: decoder not installed") } else { format!("{name} didn't start: {e}") };
                         self.status(sensor, "absent", &why);
                         self.retry_at = Some(now + AGAIN);
-                        (self.mode, self.profile) = (Mode::Off, None);
+                        // The old mode's decoder must not keep running (or playing) behind an off radio.
+                        (self.drm, self.mode, self.profile) = (None, Mode::Off, None);
+                        self.rx.clear();
                         self.status("radio", "off", "radio off");
                         return;
                     }
@@ -729,13 +745,16 @@ impl<D: Dongle> Engine<D> {
                 Step::Active => {
                     self.drm = None;
                     if matches!(want, Mode::Drm { .. }) {
-                        let g = self.epoch.load(SeqCst);
-                        match crate::drm::Helper::start(&self.dream.0, &self.dream.1, self.me.clone(), g) {
+                        self.drm_ids += 1;
+                        match crate::drm::Helper::start(&self.dream.0, &self.dream.1, self.me.clone(), self.drm_ids) {
                             Ok((h, tx)) => {
-                                (self.drm, self.drm_gen, self.rx.drm_tx) = (Some(h), g, Some(tx));
+                                (self.drm, self.drm_gen, self.rx.drm_tx) = (Some(h), self.drm_ids, Some(tx));
                                 note = None;
                             }
-                            Err(_) => note = Some(crate::arbiter::DRM_NOTE),
+                            Err(e) => {
+                                self.drm_note = if e.kind() == std::io::ErrorKind::NotFound { crate::arbiter::DRM_NOTE } else { crate::arbiter::DRM_STOPPED };
+                                note = Some(self.drm_note);
+                            }
                         }
                     }
                     (self.mode, self.profile, self.note) = (want, profile, note);
@@ -808,9 +827,15 @@ fn read_lines(out: Box<dyn Read + Send>, g: u64, cur: &AtomicU64, tx: &SyncSende
 
 /// The engine on a thread of its own: its input's sender, and its output.
 pub fn spawn<D: Dongle + 'static>(dongle: D, sleep: Option<fn(Duration)>) -> (SyncSender<In>, Receiver<Out>) {
+    spawn_with_dream(dongle, sleep, crate::drm::DREAM.into(), crate::drm::DIR.into())
+}
+
+/// [`spawn`] with the DRM decoder's program and run directory given (the tests' stand-ins).
+pub fn spawn_with_dream<D: Dongle + 'static>(dongle: D, sleep: Option<fn(Duration)>, dream: String, dir: std::path::PathBuf) -> (SyncSender<In>, Receiver<Out>) {
     let (tx, rx) = std::sync::mpsc::sync_channel(DEPTH);
     let (out_tx, out_rx) = std::sync::mpsc::channel();
     let mut e = Engine::new(dongle, out_tx, tx.clone(), Instant::now());
+    e.dream = (dream, dir);
     if let Some(s) = sleep {
         e.sleep = s;
     }

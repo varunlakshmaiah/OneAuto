@@ -13,18 +13,9 @@ use oneauto_sensors::chan::Line;
 
 fn no_wait(_: Duration) {}
 
-/// The engine reads its decoder's program from the environment when it starts: tests that set it take turns.
-static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 /// An engine whose DRM decoder is `dream` (a path that need not exist), in run directory `dir`.
 fn spawn_with(dream: &std::path::Path, dir: &std::path::Path) -> (std::sync::mpsc::SyncSender<In>, Receiver<Out>) {
-    let _g = ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    // SAFETY: serialised by ENV; the engine reads these once, in its constructor, on its own thread's start.
-    unsafe {
-        std::env::set_var("ONEAUTO_DREAM", dream);
-        std::env::set_var("ONEAUTO_DREAM_DIR", dir);
-    }
-    let r = spawn(SimDongle::new(false), Some(no_wait));
+    let r = oneauto_radio::engine::spawn_with_dream(SimDongle::new(false), Some(no_wait), dream.to_string_lossy().into(), dir.into());
     std::thread::sleep(Duration::from_millis(100));
     r
 }
@@ -220,7 +211,8 @@ fn drm_with_a_decoder_reports_its_status_and_plays_its_audio() {
     let dir = std::env::temp_dir().join(format!("oneauto-drm-engine-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let fake = dir.join("dream");
-    std::fs::write(&fake, "#!/bin/sh\nprintf '\\033[H        IO:O  Time:O  Frame:O  FAC:O  SDC:O  MSC:O\\033[K\\n                        SNR: 15.0 dB\\033[K\\n       DRM Mode / Bandwidth: A / 10 kHz\\n\\nService:\\n>1 | 4001 | AIR TEST | EEP | Audio 20 kbps\\n\\nHello\\033[J'\n( head -c 44 /dev/zero; head -c 4000 /dev/zero ) > \"$6\" &\nhead -c 100000 \"$4\" > /dev/null\nsleep 30\n").unwrap();
+    std::fs::write(dir.join("hdr"), oneauto_radio::drm::test_wav_header()).unwrap();
+    std::fs::write(&fake, "#!/bin/sh\nprintf '\\033[H        IO:O  Time:O  Frame:O  FAC:O  SDC:O  MSC:O\\033[K\\n                        SNR: 15.0 dB\\033[K\\n       DRM Mode / Bandwidth: A / 10 kHz\\n\\nService:\\n>1 | 4001 | AIR TEST | EEP | Audio 20 kbps\\n\\nHello\\033[J'\n( cat \"$(dirname \"$0\")/hdr\"; head -c 4000 /dev/zero ) > \"$6\" &\nhead -c 100000 \"$4\" > /dev/null\nsleep 30\n").unwrap();
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -239,5 +231,75 @@ fn drm_with_a_decoder_reports_its_status_and_plays_its_audio() {
     }
     assert!(pcm > 0, "the decoder's audio reaches the sink");
     tx.send(In::Gone).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A decoder script `body` in a fresh directory, with the WAV header file beside it.
+#[cfg(unix)]
+fn decoder(tag: &str, body: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("oneauto-drm-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("hdr"), oneauto_radio::drm::test_wav_header()).unwrap();
+    let fake = dir.join("dream");
+    std::fs::write(&fake, format!("#!/bin/sh\n{body}")).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (fake, dir)
+}
+
+/// A decoder that dies is "stopped", not "not installed" (which would send the user to install what is installed).
+#[cfg(unix)]
+#[test]
+fn a_crashed_decoder_says_stopped_not_missing() {
+    let (fake, dir) = decoder("crash", "sleep 1\nexit 1\n");
+    let (tx, out) = spawn_with(&fake, &dir);
+    tx.send(In::Cmd(Cmd::Source(Some(Mode::Drm { hz: 1_035_000 })))).unwrap();
+    tx.send(In::Cmd(Cmd::Audible(true))).unwrap();
+    let seen = until(&out, "the stopped note", |e| matches!(e, Event::Mode { name, note, .. } if name == "drm" && note == oneauto_radio::arbiter::DRM_STOPPED));
+    assert!(!seen.iter().any(|e| matches!(e, Event::Mode { note, .. } if note.contains("not installed"))), "{seen:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The simulator, but the tyre decoder refuses to start while `fail` is set.
+struct Flaky(SimDongle, std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl oneauto_radio::engine::Dongle for Flaky {
+    fn present(&mut self) -> Result<String, String> {
+        self.0.present()
+    }
+    fn has(&self, bin: &str) -> bool {
+        self.0.has(bin)
+    }
+    fn start(&mut self, bin: &'static str, args: &[String]) -> std::io::Result<oneauto_radio::engine::Worker> {
+        if bin.ends_with("rtl_433") && self.1.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(std::io::Error::other("refused"));
+        }
+        self.0.start(bin, args)
+    }
+    fn aircraft_json(&mut self) -> Option<Vec<u8>> {
+        self.0.aircraft_json()
+    }
+}
+
+/// Leaving DRM for a mode whose worker will not start must still stop Dream (it used to keep running unseen).
+#[cfg(unix)]
+#[test]
+fn a_failed_start_after_drm_stops_the_decoder() {
+    let (fake, dir) = decoder("spawnerr", "echo $$ > \"$(dirname \"$0\")/pid\"\nprintf '\\033[H IO:O FAC:O SDC:O MSC:O\\033[J'\nsleep 30\n");
+    let fail = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (tx, out) = oneauto_radio::engine::spawn_with_dream(Flaky(SimDongle::new(false), fail.clone()), Some(no_wait), fake.to_string_lossy().into(), dir.clone());
+    tx.send(In::Cmd(Cmd::Source(Some(Mode::Drm { hz: 1_035_000 })))).unwrap();
+    tx.send(In::Cmd(Cmd::Audible(true))).unwrap();
+    until(&out, "the decoder's status", |e| matches!(e, Event::Drm(_)));
+    let pid: i32 = std::fs::read_to_string(dir.join("pid")).unwrap().trim().parse().unwrap();
+    // SAFETY: signal 0 only tests for the pid's existence.
+    assert_eq!(unsafe { libc::kill(pid, 0) }, 0, "running");
+    fail.store(true, std::sync::atomic::Ordering::SeqCst);
+    tx.send(In::Cmd(Cmd::Use { tyres: Some(false) })).unwrap();
+    tx.send(In::Cmd(Cmd::Source(None))).unwrap();
+    until(&out, "the failed start", |e| status(e, "tpms", "absent"));
+    std::thread::sleep(Duration::from_millis(500));
+    // SAFETY: as above. The shell is killed and reaped by the engine, so the pid is gone.
+    assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "Dream still runs");
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -15,4 +15,4 @@ CC
 export CC CXX CFLAGS CXXFLAGS
 (cat "$list"; echo src/GUI-QT/main.cpp) | xargs -P "${JOBS:-2}" -n1 sh .cc.sh
 # shellcheck disable=SC2086  # LDFLAGS is a list of words
-$CXX $LDFLAGS -o dream ./*.o -lfftw3 -lz -lpthread
+$CXX $LDFLAGS -o dream ./*.o -lfftw3 -lz -lpthread -ldl # -ldl: glibc before 2.34 keeps dlopen (Dream loads libfaad_drm) in libdl
