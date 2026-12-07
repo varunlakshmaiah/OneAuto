@@ -35,6 +35,8 @@ fontconfig
 freetype
 gcc-final
 glibc
+gmp
+gnutls
 gst1-libav
 gst1-plugins-bad
 gst1-plugins-base
@@ -45,6 +47,7 @@ gstreamer1
 hostapd
 initscripts
 iw
+libcamera
 libffi
 libglib2
 libmnl
@@ -52,11 +55,15 @@ libnftnl
 libnl
 libogg
 librtlsdr
+libtasn1
+libunistring
 libusb
 libvorbis
+libyaml
 libzlib
 linux
 linux-headers
+nettle
 nftables
 pcre2
 readsb
@@ -69,6 +76,7 @@ skeleton-init-sysv
 toolchain
 toolchain-buildroot
 urandom-scripts
+vo-aacenc
 wireless-regdb
 wpa_supplicant
 zlib
