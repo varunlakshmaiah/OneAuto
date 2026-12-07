@@ -7,9 +7,10 @@ use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
+use super::ass::CueStyle;
 use super::browse::natural_cmp;
 
-const FILE_BYTES: usize = 10 << 20;
+pub(super) const FILE_BYTES: usize = 10 << 20;
 const CUES: usize = 100_000;
 const CUE_CHARS: usize = 1000;
 /// Entries read of the video's folder (R148's per-folder cap), and fields of an ASS `Format:` line (it has 10).
@@ -86,7 +87,7 @@ fn finish(cues: &mut Vec<Cue>, open: Option<Cue>) {
 }
 
 /// `[[h:]m:]s[.,fraction]` in ms: SRT's `00:00:01,500` and ASS's `0:00:01.50`; None for anything else or past u64.
-fn time(s: &str) -> Option<u64> {
+pub(super) fn time(s: &str) -> Option<u64> {
     let digits = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
     let (hms, frac) = s.split_once([',', '.']).unwrap_or((s, ""));
     if !(frac.is_empty() || digits(frac)) || hms.split(':').count() > 3 {
@@ -139,7 +140,7 @@ pub fn parse_ass_text(bytes: &[u8]) -> Vec<Cue> {
 }
 
 /// `line` after a case-insensitive `prefix`.
-fn after<'a>(line: &'a str, prefix: &str) -> Option<&'a str> {
+pub(super) fn after<'a>(line: &'a str, prefix: &str) -> Option<&'a str> {
     line.get(..prefix.len()).filter(|p| p.eq_ignore_ascii_case(prefix)).map(|_| &line[prefix.len()..])
 }
 
@@ -203,7 +204,7 @@ fn is_tag(inner: &[u8]) -> bool {
 }
 
 /// Cue text to show: no control characters but new lines (a tab is a space), no blank lines, at most 1,000 characters.
-fn tidy(s: &str) -> String {
+pub(super) fn tidy(s: &str) -> String {
     let s: String = s.chars().filter_map(|c| if c == '\t' { Some(' ') } else { (c == '\n' || !c.is_control()).then_some(c) }).collect();
     s.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n").chars().take(CUE_CHARS).collect()
 }
@@ -237,11 +238,19 @@ pub fn external_for(video: &Path) -> Vec<PathBuf> {
 
 /// A video's cues, from a file or pushed as an embedded track delivers them.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Cues(Vec<Cue>);
+pub struct Cues(Vec<Cue>, Vec<CueStyle>);
 
 impl From<Vec<Cue>> for Cues {
     fn from(cues: Vec<Cue>) -> Self {
-        Cues(cues)
+        Cues(cues, Vec::new())
+    }
+}
+
+impl From<Vec<(Cue, CueStyle)>> for Cues {
+    /// Styled cues (an ASS file): each cue's style is kept beside it.
+    fn from(v: Vec<(Cue, CueStyle)>) -> Self {
+        let (cues, styles) = v.into_iter().unzip();
+        Cues(cues, styles)
     }
 }
 
@@ -249,7 +258,13 @@ impl Cues {
     /// The text on screen at `ms`: of the cues showing then (the end exclusive), the one that started last, the later
     /// one on a tie. shortcut: a linear scan, ~0.1 ms at the 100,000 cap; index by start if a profile ever shows it.
     pub fn at(&self, ms: u64) -> Option<&str> {
-        self.0.iter().filter(|c| c.start_ms <= ms && ms < c.end_ms).max_by_key(|c| c.start_ms).map(|c| c.text.as_str())
+        self.styled_at(ms).map(|(c, _)| c.text.as_str())
+    }
+
+    /// The cue `at` shows and how to draw it (the default style for SRT and embedded cues, which have none).
+    pub fn styled_at(&self, ms: u64) -> Option<(&Cue, CueStyle)> {
+        let i = (0..self.0.len()).filter(|&i| self.0[i].start_ms <= ms && ms < self.0[i].end_ms).max_by_key(|&i| self.0[i].start_ms)?;
+        Some((&self.0[i], self.1.get(i).cloned().unwrap_or_default()))
     }
 
     /// An embedded track's cue, its text made showable as a file's is (SRT in Matroska keeps its tags); at most

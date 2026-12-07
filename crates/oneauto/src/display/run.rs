@@ -767,7 +767,8 @@ pub struct MediaLink {
 struct LocalPlay {
     feed: Feed,
     pacer: ClockPacer<MediaFrame>,
-    cue: Option<String>,
+    /// The cue on screen, its style and its fade's opacity in sixteenths.
+    cue: Option<(String, crate::media::ass::CueStyle, u8)>,
     heavy: bool,
 }
 
@@ -1652,9 +1653,13 @@ impl<D: VideoDecoder> Thread<D> {
     fn local_frame(&mut self, display: &mut Display, ui: &mut Option<Ui>) -> Option<DecodedFrame> {
         let l = self.local.as_mut()?;
         let clock = l.feed.clock.get();
-        let cue = clock.and_then(|us| l.feed.cues.at(us / 1000)).map(str::to_string);
+        let cue = clock.and_then(|us| l.feed.cues.styled_at(us / 1000).map(|(c, st)| (c.text.clone(), (st.opacity(c, us / 1000) * 16.0).round() as u8, st)));
+        let cue = cue.map(|(t, q, st)| (t, st, q));
         if cue != l.cue {
-            ui.iter_mut().for_each(|u| u.set_subtitle(cue.as_deref()));
+            ui.iter_mut().for_each(|u| match &cue {
+                Some((t, st, q)) => u.set_subtitle_styled(t, st, f32::from(*q) / 16.0),
+                None => u.set_subtitle(None),
+            });
             l.cue = cue;
         }
         if l.pacer.too_heavy() && !std::mem::replace(&mut l.heavy, true) {

@@ -239,7 +239,11 @@ fn capture(device: &str, rx: &Commands, outbox: &Outbox, clock: fn() -> u64, set
         }
         if let Some(tap) = lock(&rx.call).as_ref() {
             if let (0, Some(h)) = (to_call % 100, settings) {
-                rx.clean.0.0.store(h.get().call_cleanup, Relaxed);
+                let set = h.get();
+                rx.clean.0.0.store(set.call_cleanup, Relaxed);
+                if let Some(g) = oneauto_dsp::mic_eq_parse(&set.call_mic_eq) {
+                    lock(&rx.clean.0.1).set_mic_eq(&g);
+                }
             }
             if rx.clean.0.0.load(Relaxed) {
                 lock(&rx.clean.0.1).process(&mut period[..frames]);

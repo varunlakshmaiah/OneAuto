@@ -13,10 +13,12 @@
 
 mod biquad;
 mod callclean;
+mod mic_eq;
 mod settings;
 
 pub use biquad::{BUTTERWORTH_Q, Biquad, Coefs};
 pub use callclean::CallCleaner;
+pub use mic_eq::{MicEq, Refused as MicEqRefused, Target as MicEqTarget, design as mic_eq_design, format_gains as mic_eq_format, measure as mic_eq_measure, parse_gains as mic_eq_parse};
 pub use settings::{Band, CHANNEL_NAMES, CM_PER_MS, Channel, Cmd, DspSettings, FREQS, Field, Kind, MAX_USER_PRESETS, Preset, Range, Reset};
 
 /// Output channels. More later: raise it, and add a routing matrix in front of the lines.

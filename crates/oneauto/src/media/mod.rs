@@ -9,6 +9,7 @@
 pub const MEDIA_DIR: &str = "/var/lib/oneauto/media";
 
 pub mod arbiter;
+pub mod ass;
 pub mod art;
 pub mod browse;
 pub mod library;

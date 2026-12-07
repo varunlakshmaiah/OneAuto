@@ -813,6 +813,19 @@ fn speech_and_map_label_languages() {
     assert_eq!((g.speech.language.as_str(), g.map.label_language.as_str()), ("ta", "english"));
 }
 
+/// `call_mic_eq`: flat (empty) by default; a valid seven-band text is kept; nonsense keeps the default.
+#[test]
+fn call_mic_eq_is_flat_by_default_and_validated() {
+    let p = dir("miceq").join("settings.toml");
+    assert_eq!(Settings::default().call_mic_eq, "");
+    std::fs::write(&p, "call_mic_eq = \"0,-3,2,0,4,0,0\"\n").unwrap();
+    assert_eq!(load(&p).call_mic_eq, "0,-3,2,0,4,0,0");
+    for bad in ["1,2", "0,0,0,0,0,0,40", "loud"] {
+        std::fs::write(&p, format!("call_mic_eq = \"{bad}\"\n")).unwrap();
+        assert_eq!(load(&p).call_mic_eq, "", "{bad}");
+    }
+}
+
 /// `[speech]`: spoken directions on at 80 % by default and in every file before it; the file's values held in range; the
 /// hub's switch and steps save; a wrong type keeps the defaults.
 #[test]

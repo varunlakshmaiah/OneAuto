@@ -34,7 +34,7 @@ use super::queue::QItem;
 use super::resume::{BAD_PATH, BadFiles, RESUME_PATH, RUN_DIR, Resume, clear_crash_marker, load_resume, save_resume, take_crash_marker, write_crash_marker};
 use super::scan::scan;
 use super::sources::{MountWatch, Source, notes, sources};
-use super::subs::{Cues, external_for, parse_ass_text, parse_srt};
+use super::subs::{Cues, external_for, parse_srt};
 use crate::audio::{AudioSink, MediaClock, OutShared, device_rate};
 use crate::boot::monotonic_us;
 use crate::outbox::Outbox;
@@ -200,7 +200,7 @@ fn read_cues(path: &Path) -> Cues {
         log::warn!("media: subtitles {}: {e}", path.display());
     }
     let ass = path.extension().is_some_and(|x| x.eq_ignore_ascii_case("ass") || x.eq_ignore_ascii_case("ssa"));
-    if ass { parse_ass_text(&bytes) } else { parse_srt(&bytes) }.into()
+    if ass { super::ass::parse_ass_styled(&bytes).into() } else { parse_srt(&bytes).into() }
 }
 
 pub struct Media {
