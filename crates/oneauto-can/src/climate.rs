@@ -5,7 +5,8 @@
 //!
 //! Reading is the ordinary DBC mapping: [`Profile::map_text`] is a mapping file binding each `show` signal to a
 //! `climate.*` channel, so the decoder, the 10 Hz rate limit and the channel store apply unchanged, and the page shows
-//! only what was seen. Writing is separate and fenced: [`Profile::frame`] builds a frame carrying one signal, and the
+//! only what was seen. Writing is separate and fenced: [`Profile::frame`] builds the command frame (the changed signal, and the other `send` signals of the same message at the
+//! unit's last shown values: a command message carries the whole state), and the
 //! engine sends it only on an interface set to the `bus` role, never on the car's own listen-only one. OneAuto ships no
 //! real car's profile; the example is invented.
 
@@ -93,7 +94,7 @@ impl Profile {
     pub fn parse(text: &str) -> (Profile, usize) {
         let mut p = Profile::default();
         let mut skipped = 0;
-        for l in text.get(..text.len().min(MAX_FILE)).unwrap_or("").lines().take(256) {
+        for l in dbc::cut(text, MAX_FILE).lines().take(256) {
             let raw = l.trim();
             let l = raw.split('#').next().unwrap_or("").trim();
             if l.is_empty() {
@@ -144,16 +145,22 @@ impl Profile {
         Some((s.min + ((v - s.min) / s.step).round() * s.step).clamp(s.min, s.max))
     }
 
-    /// The frame that writes `value` to the role's signal: the message's identifier, its length, every other bit zero.
-    /// `None` without a `send` line, or if the DBC lacks the message or the value does not fit the signal.
-    pub fn frame(&self, role: Role, value: f64, messages: &[Message]) -> Option<Frame> {
-        let s = self.send.iter().find(|s| s.role == role)?;
-        let v = self.snap(role, value)?;
-        let m = messages.iter().find(|m| m.name == s.message)?;
-        let sig = m.signals.iter().find(|g| g.name == s.signal)?;
+    /// The frame that writes `value` to the role's signal. A command message often carries the whole state (fan, mode,
+    /// A/C ...) and the unit takes every field as the new state, so the other `send` signals of the same message are
+    /// filled from `seen` (the last value the unit showed for that role); one never seen is no frame (never a zero that
+    /// would switch it off). Bits no `send` line names stay zero. `Err` says why not.
+    pub fn frame(&self, role: Role, value: f64, messages: &[Message], seen: &dyn Fn(Role) -> Option<f64>) -> Result<Frame, String> {
+        let no = || "the DBC does not fit that value".to_string();
+        let s = self.send.iter().find(|s| s.role == role).ok_or_else(no)?;
+        let v = self.snap(role, value).ok_or_else(no)?;
+        let m = messages.iter().find(|m| m.name == s.message).ok_or_else(no)?;
         let mut data = vec![0u8; usize::from(m.len).min(8)];
-        dbc::put(sig, &mut data, v).then_some(())?;
-        Frame::new(m.id, m.ext, &data)
+        for o in self.send.iter().filter(|o| o.message == s.message) {
+            let sig = m.signals.iter().find(|g| g.name == o.signal).ok_or_else(no)?;
+            let x = if o.role == role { v } else { seen(o.role).and_then(|x| self.snap(o.role, x)).ok_or_else(|| format!("the {} has not been seen yet: the unit's whole state goes in one message, so nothing is sent until it is", o.role.word()))? };
+            dbc::put(sig, &mut data, x).then_some(()).ok_or_else(no)?;
+        }
+        Frame::new(m.id, m.ext, &data).ok_or_else(no)
     }
 }
 
@@ -186,12 +193,12 @@ impl Unit {
     }
 
     /// The frame for a change and the interface to send it on, or why not in plain words.
-    pub fn send(&self, role: Role, value: f64, bus: Option<&str>) -> Result<(String, Frame), String> {
+    pub fn send(&self, role: Role, value: f64, bus: Option<&str>, seen: &dyn Fn(Role) -> Option<f64>) -> Result<(String, Frame), String> {
         let Some(bus) = bus else { return Err("read-only: no interface is set to the bus role".into()) };
         if !self.profile.can_send(role) {
             return Err(format!("the profile has no way to change the {}", role.word()));
         }
-        self.profile.frame(role, value, &self.messages).map(|f| (bus.to_string(), f)).ok_or_else(|| "the DBC does not fit that value".to_string())
+        self.profile.frame(role, value, &self.messages, seen).map(|f| (bus.to_string(), f))
     }
 }
 
@@ -212,6 +219,10 @@ impl Loopback {
         if let (Some(v), Some(i)) = (p.snap(role, value), ROLES.iter().position(|r| r.0 == role)) {
             self.0[i] = v;
         }
+    }
+
+    pub fn value(&self, role: Role) -> Option<f64> {
+        ROLES.iter().position(|r| r.0 == role).map(|i| self.0[i])
     }
 
     pub fn values(&self) -> impl Iterator<Item = (Chan, f64)> + '_ {
@@ -262,29 +273,50 @@ mod tests {
     }
 
     #[test]
-    fn a_change_is_a_frame_with_just_that_signal() {
+    fn a_change_is_a_frame_with_the_units_other_state() {
         let (p, msgs) = example();
-        let f = p.frame(Role::Temp, 21.0, &msgs).unwrap();
+        // The unit shows fan 4, mode 2, A/C on, recirculation on, rear defrost on.
+        let state = |r: Role| Some(match r { Role::Fan => 4.0, Role::Mode => 2.0, Role::Temp => 20.0, _ => 1.0 });
+        let f = p.frame(Role::Temp, 21.0, &msgs, &state).unwrap();
         assert_eq!((f.id, f.ext), (1056, false));
         let m = msgs.iter().find(|m| m.name == "CLIMATE_CMD").unwrap();
         let sig = |n: &str| m.signals.iter().find(|s| s.name == n).unwrap();
         assert_eq!(value(sig("SetTemp"), f.bytes()), Some(21.0));
-        assert_eq!(value(sig("FanSpeed"), f.bytes()), Some(0.0), "everything else zero");
+        for (n, v) in [("FanSpeed", 4.0), ("Mode", 2.0), ("AcOn", 1.0), ("Recirc", 1.0), ("RearDefrost", 1.0)] {
+            assert_eq!(value(sig(n), f.bytes()), Some(v), "{n} stays as the unit shows it (a zero would switch it off)");
+        }
+        // Never seen: refused, not zero.
+        let e = p.frame(Role::Temp, 21.0, &msgs, &|r| (r != Role::Fan).then_some(1.0)).unwrap_err();
+        assert!(e.contains("fan has not been seen"), "{e}");
+        assert!(p.frame(Role::Temp, 21.0, &msgs, &|_| None).is_err());
         // Snapped to the step and held to the range.
-        assert_eq!(value(sig("SetTemp"), p.frame(Role::Temp, 21.3, &msgs).unwrap().bytes()), Some(21.5));
-        assert_eq!(value(sig("SetTemp"), p.frame(Role::Temp, 99.0, &msgs).unwrap().bytes()), Some(30.0));
-        assert_eq!(value(sig("SetTemp"), p.frame(Role::Temp, -5.0, &msgs).unwrap().bytes()), Some(16.0));
-        assert_eq!(value(sig("AcOn"), p.frame(Role::Ac, 1.0, &msgs).unwrap().bytes()), Some(1.0));
-        assert!(p.frame(Role::Temp, f64::NAN, &msgs).is_none());
-        assert!(p.frame(Role::Temp, 21.0, &[]).is_none(), "no such message in the DBC");
+        assert_eq!(value(sig("SetTemp"), p.frame(Role::Temp, 21.3, &msgs, &state).unwrap().bytes()), Some(21.5));
+        assert_eq!(value(sig("SetTemp"), p.frame(Role::Temp, 99.0, &msgs, &state).unwrap().bytes()), Some(30.0));
+        assert_eq!(value(sig("SetTemp"), p.frame(Role::Temp, -5.0, &msgs, &state).unwrap().bytes()), Some(16.0));
+        assert_eq!(value(sig("AcOn"), p.frame(Role::Ac, 1.0, &msgs, &state).unwrap().bytes()), Some(1.0));
+        assert!(p.frame(Role::Temp, f64::NAN, &msgs, &state).is_err());
+        assert!(p.frame(Role::Temp, 21.0, &[], &state).is_err(), "no such message in the DBC");
     }
 
     #[test]
     fn a_profile_without_send_lines_cannot_write() {
         let (p, _) = Profile::parse("profile Read only\nshow temp A.B\n");
         assert!(!p.can_send(Role::Temp));
-        assert!(p.frame(Role::Temp, 20.0, &parse(CLIMATE_DBC).0).is_none());
+        assert!(p.frame(Role::Temp, 20.0, &parse(CLIMATE_DBC).0, &|_| Some(1.0)).is_err());
         assert_eq!(p.map_text(), "A.B climate.temp_c 1\n");
+    }
+
+    #[test]
+    fn a_multibyte_character_at_the_cut_keeps_the_profile() {
+        let mut t = String::from("profile Cut\nshow temp A.B\n#");
+        while t.len() < MAX_FILE - 1 {
+            t.push('x');
+        }
+        t.push('\u{e9}'); // two bytes: the cut at MAX_FILE falls inside it
+        assert_eq!(t.len(), MAX_FILE + 1);
+        let (p, _) = Profile::parse(&t);
+        assert_eq!((p.name.as_str(), p.show.len()), ("Cut", 1));
+        assert_eq!(dbc::cut("a\u{e9}", 2), "a");
     }
 
     #[test]
@@ -323,14 +355,15 @@ mod tests {
         assert!(text.ends_with(";-") && text.contains("temp:16:30:0.5"), "{text}");
         let (state, text) = u.status(Some("can1"));
         assert_eq!((state, text.rsplit(';').next()), ("ready", Some("can1")));
-        assert!(u.send(Role::Temp, 22.0, None).unwrap_err().contains("read-only"));
-        let (iface, f) = u.send(Role::Temp, 22.3, Some("can1")).unwrap();
+        let state = |_: Role| Some(1.0);
+        assert!(u.send(Role::Temp, 22.0, None, &state).unwrap_err().contains("read-only"));
+        let (iface, f) = u.send(Role::Temp, 22.3, Some("can1"), &state).unwrap();
         assert_eq!((iface.as_str(), f.id), ("can1", 1056), "snapped to 22.5 and written to CLIMATE_CMD");
         assert_eq!(f.data[0], 25, "(22.5 - 10) / 0.5");
         // A profile with no send lines is read-only whatever the bus.
         let (u, _) = Unit::new("x", "profile X\nshow temp CLIMATE_STATE.SetTemp\n", &[crate::dbc::CLIMATE_DBC]);
         assert_eq!(u.status(Some("can1")).0, "readonly");
-        assert!(u.send(Role::Fan, 3.0, Some("can1")).is_err());
+        assert!(u.send(Role::Fan, 3.0, Some("can1"), &state).is_err());
     }
 
     #[test]

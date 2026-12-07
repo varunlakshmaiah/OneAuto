@@ -16,6 +16,15 @@ use crate::frame::Frame;
 
 /// The bounds: a file, a line, the messages in a file, the signals in a message.
 pub const MAX_FILE: usize = 1 << 20;
+
+/// `text` cut to at most `max` bytes, at a character boundary (a multibyte character straddling the cut must not drop the whole file).
+pub fn cut(text: &str, max: usize) -> &str {
+    let mut n = text.len().min(max);
+    while !text.is_char_boundary(n) {
+        n -= 1;
+    }
+    &text[..n]
+}
 pub const MAX_LINE: usize = 512;
 pub const MAX_MESSAGES: usize = 1024;
 pub const MAX_SIGNALS: usize = 128;
@@ -105,7 +114,7 @@ pub fn parse(text: &str) -> (Vec<Message>, usize) {
     let mut out: Vec<Message> = Vec::new();
     let mut skipped = 0;
     let mut in_msg = false;
-    for l in text.get(..text.len().min(MAX_FILE)).unwrap_or("").lines() {
+    for l in cut(text, MAX_FILE).lines() {
         let l = l.trim();
         if l.len() > MAX_LINE {
             skipped += 1;
@@ -213,7 +222,7 @@ pub fn value(s: &Signal, data: &[u8]) -> Option<f64> {
 /// The mapping file's bindings: `<Message>.<Signal> <channel> [<factor>]`.
 pub fn parse_map(text: &str) -> (Vec<(String, String, Chan, f64)>, usize) {
     let (mut out, mut skipped) = (Vec::new(), 0);
-    for l in text.get(..text.len().min(MAX_FILE)).unwrap_or("").lines().take(4096) {
+    for l in cut(text, MAX_FILE).lines().take(4096) {
         let l = l.split('#').next().unwrap_or("").trim();
         if l.is_empty() {
             continue;

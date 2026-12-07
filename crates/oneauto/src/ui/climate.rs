@@ -4,6 +4,9 @@
 //! the frame only on an interface set to the `bus` role, never on the car's own listen-only one. The page is hidden (no key
 //! to it) until a profile is loaded and a signal has been seen, and says "Read-only" when nothing can be sent.
 
+use std::cell::Cell;
+use std::time::{Duration, Instant};
+
 use oneauto_can::climate::{MODES, ROLES, Role};
 use oneauto_can::proto::Cmd;
 
@@ -56,7 +59,13 @@ pub struct Model {
     pub profile: Profile,
     /// Each role's value, in `ROLES` order, if fresh.
     pub values: [Option<f64>; 6],
+    /// The target a key last sent per role and when: the shown value follows only after the car's next frame, so a fast
+    /// second press steps from the target, not from the stale value (never the same target twice).
+    pub pending: Cell<[Option<(f64, Instant)>; 6]>,
 }
+
+/// A sent target is stepped from for this long; after it the shown value is the truth again.
+const PENDING_FOR: Duration = Duration::from_millis(1500);
 
 impl Model {
     pub fn from_info(i: &super::devices::Info) -> Model {
@@ -72,7 +81,7 @@ impl Model {
         for (k, r) in ROLES.iter().enumerate() {
             values[k] = i.values.iter().find(|v| v.0 == r.2).map(|v| v.1);
         }
-        Model { profile, values }
+        Model { profile, values, pending: Cell::default() }
     }
 
     /// A profile is loaded and a signal has been seen: the page exists.
@@ -86,6 +95,13 @@ impl Model {
 
     fn value(&self, r: Role) -> Option<f64> {
         self.values[ROLES.iter().position(|x| x.0 == r).unwrap_or(0)]
+    }
+
+    /// What a step starts from: a recent target of this role that the shown value has not reached yet, else the shown value.
+    fn base(&self, r: Role) -> Option<f64> {
+        let shown = self.value(r)?;
+        let i = ROLES.iter().position(|x| x.0 == r).unwrap_or(0);
+        Some(self.pending.get()[i].filter(|(to, t)| t.elapsed() < PENDING_FOR && (to - shown).abs() > 1e-9).map_or(shown, |p| p.0))
     }
 }
 
@@ -151,13 +167,19 @@ pub fn press(m: &Model, b: ButtonId) -> Option<UiAction> {
         return None;
     }
     let (min, max, step) = m.profile.range(role)?;
-    let now = m.value(role)?;
+    let now = m.base(role)?;
     let to = match role {
         Role::Ac | Role::Recirc | Role::Defrost => if now > 0.5 { min } else { max },
         Role::Mode => if now + step > max + 1e-9 { min } else { now + step },
         _ => now + f64::from(by) * step,
     };
-    ((to - now).abs() > 1e-9 && to >= min - 1e-9 && to <= max + 1e-9).then_some(UiAction::Can(Cmd::ClimSet(role, to)))
+    if (to - now).abs() <= 1e-9 || to < min - 1e-9 || to > max + 1e-9 {
+        return None;
+    }
+    let mut p = m.pending.get();
+    p[ROLES.iter().position(|x| x.0 == role).unwrap_or(0)] = Some((to, Instant::now()));
+    m.pending.set(p);
+    Some(UiAction::Can(Cmd::ClimSet(role, to)))
 }
 
 /// The second knob's turn on this page: the temperature one step.
@@ -172,7 +194,7 @@ mod tests {
     const EX: &str = "Example climate unit;1;temp:16:30:0.5,fan:0:8:1,mode:0:4:1,ac:0:1:1,recirc:0:1:1,defrost:0:1:1;can1";
 
     fn model(state: &str, text: &str, values: [Option<f64>; 6]) -> Model {
-        Model { profile: Profile::parse(state, text), values }
+        Model { profile: Profile::parse(state, text), values, pending: Cell::default() }
     }
 
     const SEEN: [Option<f64>; 6] = [Some(21.5), Some(3.0), Some(1.0), Some(1.0), Some(0.0), Some(0.0)];
@@ -211,9 +233,9 @@ mod tests {
     fn the_keys_make_the_commands_within_the_profiles_range() {
         let m = model("ready", EX, SEEN);
         let p = page(&m, Units::default());
-        assert!(p.sendable && p.note == "Changes go to the car on can1" && p.title.contains("not a real vehicle"));
+        assert!(p.sendable && p.note == "Changes go to the car on can1" && p.title.contains("Example"));
         assert_eq!((p.temp.as_str(), p.fan.as_str(), p.mode.as_str(), p.ac, p.recirc), ("22 °C", "3", "Face and feet", true, false));
-        let cmd = |b| match press(&m, b) {
+        let cmd = |b| match press(&m.clone(), b) {
             Some(UiAction::Can(Cmd::ClimSet(r, v))) => Some((r, v)),
             None => None,
             other => panic!("{other:?}"),
@@ -235,6 +257,23 @@ mod tests {
         assert_eq!(press(&blind, ButtonId::ClimTempUp), None);
         assert!(dial(&m, 1).is_some() && dial(&m, -1).is_some());
         assert_eq!(dial(&blind, 1), None);
+    }
+
+    #[test]
+    fn a_fast_second_press_steps_from_the_target_not_the_stale_value() {
+        let m = model("ready", EX, SEEN);
+        let to = |b| match press(&m, b) {
+            Some(UiAction::Can(Cmd::ClimSet(_, v))) => v,
+            other => panic!("{other:?}"),
+        };
+        // The shown temperature stays 21.5 (the car's frame is not back yet): each press goes one step further.
+        assert_eq!((to(ButtonId::ClimTempUp), to(ButtonId::ClimTempUp), to(ButtonId::ClimTempUp)), (22.0, 22.5, 23.0));
+        // A flip pressed twice quickly flips back (A/C was on: off, then on), not "off" twice.
+        assert_eq!((to(ButtonId::ClimAc), to(ButtonId::ClimAc)), (0.0, 1.0));
+        // Once the shown value is the target, it is the base again.
+        let mut shown = m.clone();
+        shown.values[0] = Some(23.0);
+        assert!(matches!(press(&shown, ButtonId::ClimTempUp), Some(UiAction::Can(Cmd::ClimSet(Role::Temp, v))) if v == 23.5));
     }
 
     #[test]

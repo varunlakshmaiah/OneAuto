@@ -10,7 +10,9 @@
 # send <role> <Message>.<Signal> <min> <max> <step>
 #                               optional: the DBC signal a change is written to, and its range. Frames are sent only on
 #                               an interface set to the "bus" role, never on the car's own (listen-only) bus, and carry
-#                               only this signal (no counters or checksums).
+#                               this signal plus, for the other send signals of the same message, the values the unit last
+#                               showed (a command message carries the whole state; none is sent until each was seen). No counters
+#                               or checksums.
 profile Example climate unit (example, not a real vehicle)
 example
 show temp CLIMATE_STATE.SetTemp

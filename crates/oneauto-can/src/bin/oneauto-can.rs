@@ -326,9 +326,10 @@ mod linux {
             for e in std::fs::read_dir(&d).into_iter().flatten().flatten().take(16) {
                 let Ok(name) = e.file_name().into_string() else { continue };
                 let Ok(f) = std::fs::File::open(e.path()) else { continue };
-                let mut t = String::new();
-                if f.take(dbc::MAX_FILE as u64).read_to_string(&mut t).is_ok() {
-                    out.push((name, t));
+                let mut b = Vec::new();
+                // Lossy: a multibyte character cut by the limit must not drop the file.
+                if f.take(dbc::MAX_FILE as u64).read_to_end(&mut b).is_ok() {
+                    out.push((name, String::from_utf8_lossy(&b).into_owned()));
                 }
             }
         }
@@ -396,6 +397,11 @@ mod linux {
             }
             let generation = self.shared.generation.fetch_add(1, SeqCst) + 1;
             (self.want, self.sim) = (ifaces, sim);
+            // The built-in `example` profile exists only in the simulator: reload the selected one when that changes.
+            self.climate = self.climate.take().map(|(n, _)| {
+                let u = load_climate(&self.dir, &n, sim);
+                (n, u)
+            });
             let mut all = self.want.clone();
             if sim {
                 all.push((sim::CAR.into(), Role::Car, 500_000));
@@ -573,7 +579,10 @@ mod linux {
         fn climate_set(&mut self, role: climate::Role, v: f64) {
             let Some((_, Some(u))) = &self.climate else { return status(&self.tx, "climate-send", "error", "no Climate profile is loaded") };
             let bus = self.bus();
-            match u.send(role, v, bus.as_deref()) {
+            let now = Instant::now();
+            // What the unit shows: the simulator's own state, or what the car's frames last said.
+            let seen = |r: climate::Role| if bus.as_deref() == Some(sim::BUS) { self.loopback.value(r) } else { self.engine.seen(r.chan(), now) };
+            match u.send(role, v, bus.as_deref(), &seen) {
                 Err(e) => status(&self.tx, "climate-send", "error", &e),
                 Ok((iface, f)) if iface == sim::BUS => {
                     // The simulator: its unit shows the change a moment later (the loopback's values go out each second).
@@ -590,6 +599,27 @@ mod linux {
                     None => status(&self.tx, "climate-send", "error", &format!("{iface} is not up")),
                 },
             }
+        }
+    }
+
+    #[cfg(test)]
+    #[allow(clippy::items_after_test_module)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_example_profile_exists_only_in_the_simulator_and_is_reloaded_with_it() {
+            let d = std::env::temp_dir().join(format!("oneauto-can-clim-{}", std::process::id()));
+            std::fs::create_dir_all(d.join("dbc")).unwrap();
+            assert!(load_climate(&d, "example", false).is_none());
+            assert!(load_climate(&d, "example", true).is_some());
+            // A multibyte character on the 1 MiB cut keeps the file.
+            let mut t = "x".repeat(dbc::MAX_FILE - 1);
+            t.push('\u{e9}');
+            std::fs::write(d.join("dbc/big.dbc"), &t).unwrap();
+            let files = dbc_files(&d);
+            assert!(files.iter().any(|f| f.0 == "big.dbc" && f.1.len() >= dbc::MAX_FILE - 1), "kept, lossy");
+            let _ = std::fs::remove_dir_all(&d);
         }
     }
 

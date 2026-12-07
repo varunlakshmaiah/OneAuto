@@ -5234,8 +5234,9 @@ impl Ui {
     }
 
     pub fn set_climate(&mut self, info: &devices::Info) {
-        let m = climate::Model::from_info(info);
+        let mut m = climate::Model::from_info(info);
         let mut v = self.view.borrow_mut();
+        m.pending = v.climate.pending.clone();
         if v.climate != m {
             v.climate = m;
             let (now, screen) = (v.climate.available(), v.screen);
