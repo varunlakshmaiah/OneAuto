@@ -41,6 +41,7 @@ import { NetworkPage } from "network.slint";
 import { RadioPage, RadioData } from "radio.slint";
 import { ToolsPage, ToolsData } from "radio_tools.slint";
 import { EmergencyPage, EmergencyData } from "emergency.slint";
+import { HobbyPage, HobbyData } from "hobby.slint";
 import { UpdatePage } from "update.slint";
 import { SecondApp } from "second.slint";
 import { CameraPage, GuideMark } from "camera.slint";
@@ -48,7 +49,7 @@ import { TouchCalPage, ModeTrialPanel } from "screen.slint";
 // f-maps: the Map page and its data.
 import { MapPage, MapData, MapMark } from "map.slint";
 
-export { SecondApp, Screen, PageKind, ButtonId, SettingRow, SettingOpt, SettingTile, Gauge, AppTile, HomeCard, StatusSlot, PairedPhone, NavLane, DspSlider, DspChoice, DspCol, RecentRow, MediaRow, MediaTile, KeyCap, Theme, Icons, Live, DriveData, DriveTile, TyreCell, DriveFig, SensorRow, MapData, MapMark, RadioData, ToolsData, EmergencyData, DashData, ClipRow }
+export { SecondApp, Screen, PageKind, ButtonId, SettingRow, SettingOpt, SettingTile, Gauge, AppTile, HomeCard, StatusSlot, PairedPhone, NavLane, DspSlider, DspChoice, DspCol, RecentRow, MediaRow, MediaTile, KeyCap, Theme, Icons, Live, DriveData, DriveTile, TyreCell, DriveFig, SensorRow, MapData, MapMark, RadioData, ToolsData, EmergencyData, DashData, ClipRow, HobbyData }
 
 export component App inherits Window {
     in property <Screen> screen: Screen.splash;
@@ -379,7 +380,7 @@ export component App inherits Window {
         pinned-icon: Live.pinned-icon;
         pinned-name: Live.pinned-name;
         // In the projection no key is lit: Auto's slot is Full there, an action, not the state.
-        active: root.screen == Screen.projection ? -1 : root.screen == Screen.home ? 0 : root.connect-page ? 1 : root.media-page || root.screen == Screen.radio || root.screen == Screen.radio-tools ? 2
+        active: root.screen == Screen.projection ? -1 : root.screen == Screen.home ? 0 : root.connect-page ? 1 : root.media-page || root.screen == Screen.radio || root.screen == Screen.radio-tools || root.screen == Screen.hobby ? 2
             : root.screen == Screen.phone ? 3 : Live.pinned-active ? 4 : 5;
         full-key: root.screen == Screen.projection;
         focus-id: root.focused;
@@ -398,7 +399,7 @@ export component App inherits Window {
             : root.screen == Screen.queue ? "Queue" : root.screen == Screen.library ? "Library" : root.screen == Screen.phone ? "Phone" : root.screen == Screen.vehicle ? "Vehicle"
             : root.screen == Screen.apps ? "Apps" : root.screen == Screen.drive ? DriveData.title : root.connect-page ? "Android Auto"
             : root.screen == Screen.equaliser ? "Equaliser" : root.screen == Screen.speakers ? "Speakers" : root.screen == Screen.about ? "About" : root.screen == Screen.maps ? "Maps" : root.screen == Screen.dashcam ? "Dashcam" : root.screen == Screen.nav-search ? "Navigate" : root.screen == Screen.nav-stops ? "Stops" : root.screen == Screen.climate ? "Climate"
-            : root.screen == Screen.network ? "Network" : root.screen == Screen.messages ? "Messages" : root.screen == Screen.radio ? "Radio" : root.screen == Screen.radio-tools ? "Radio tools" : root.screen == Screen.emergency ? "Emergency" : "";
+            : root.screen == Screen.network ? "Network" : root.screen == Screen.messages ? "Messages" : root.screen == Screen.radio ? "Radio" : root.screen == Screen.radio-tools ? "Radio tools" : root.screen == Screen.hobby ? "Hobby radio" : root.screen == Screen.emergency ? "Emergency" : "";
         phone: root.phone-connected ? Live.phone-name + (Live.phone-battery != "" ? " · " + Live.phone-battery : "") : "";
         audio: Live.audio-out;
         audio-mode: Live.audio-mode;
@@ -757,6 +758,16 @@ export component App inherits Window {
         key-pressed(i) => { root.key-pressed(i); }
     }
     if root.shell && root.screen == Screen.emergency: EmergencyPage {
+        x: root.cx;
+        y: root.cy;
+        width: root.cw;
+        height: root.ch;
+        focused: root.focused;
+        focused-row: root.focused-row;
+        clicked(b) => { root.clicked(b); }
+        row-clicked(i) => { root.row-clicked(i); }
+    }
+    if root.shell && root.screen == Screen.hobby: HobbyPage {
         x: root.cx;
         y: root.cy;
         width: root.cw;

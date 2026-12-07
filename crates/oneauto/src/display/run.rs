@@ -494,6 +494,7 @@ impl Controller {
             UiAction::Can(c) => vec![Action::Can(c)],
             UiAction::OpenRadio => self.open(Screen::Radio),
             UiAction::OpenEmergency => self.open(Screen::Emergency),
+            UiAction::OpenHobby => self.open(Screen::Hobby),
             UiAction::OpenRadioTools(hz) => {
                 let mut actions = self.open(Screen::RadioTools);
                 actions.push(Action::Radio(crate::radio::RadioCmd::View(Some(hz))));
@@ -2002,7 +2003,7 @@ impl<D: VideoDecoder> Thread<D> {
                     if screen == Screen::Devices {
                         self.link.vehicle.start_sensors(); // devices: their states (tier 3), once
                     }
-                    if matches!(screen, Screen::Radio | Screen::RadioTools | Screen::Emergency) {
+                    if matches!(screen, Screen::Radio | Screen::RadioTools | Screen::Emergency | Screen::Hobby) {
                         self.link.vehicle.radio().start(); // f-radio: root starts the radio process, once (tier 3)
                     }
                     if screen != Screen::RadioTools && self.link.vehicle.radio().started() {

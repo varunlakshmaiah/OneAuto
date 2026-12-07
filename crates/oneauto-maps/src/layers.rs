@@ -14,6 +14,10 @@ pub enum Kind {
     Vessel,
     /// A mesh messenger's node (a person or a station with a radio).
     Node,
+    /// An APRS station heard (f-radio's hobby modes).
+    Station,
+    /// A radiosonde heard: a weather balloon's payload, falling or rising.
+    Sonde,
 }
 
 impl Kind {
@@ -23,6 +27,9 @@ impl Kind {
             Kind::Aircraft => Duration::from_secs(30),
             Kind::Vessel => Duration::from_secs(6 * 60),
             Kind::Node => Duration::from_secs(15 * 60),
+            Kind::Station => Duration::from_secs(30 * 60),
+            // A sonde reports every second, and a landed one falls silent.
+            Kind::Sonde => Duration::from_secs(60),
         }
     }
 }
@@ -62,7 +69,7 @@ impl Target {
     pub fn label(&self) -> String {
         let name = if self.name.is_empty() { &self.id } else { &self.name };
         match (self.kind, self.alt_m) {
-            (Kind::Aircraft, Some(a)) => format!("{name} · {} m", thousands(a)),
+            (Kind::Aircraft | Kind::Sonde, Some(a)) => format!("{name} · {} m", thousands(a)),
             _ => name.clone(),
         }
     }
@@ -122,6 +129,8 @@ impl Sim {
 const AIRCRAFT: [(&str, &str, f64, f64); 3] = [("800c1a", "6E 512", 3400.0, 1.2), ("800d2b", "AI 804", 9100.0, 2.5), ("80a3f0", "VT-KRA", 1200.0, 6.0)];
 const VESSELS: [(&str, &str, f64, f64); 2] = [("419000123", "SAGAR KANYA", 0.0, 0.6), ("419000456", "MV KAVERI", 0.0, 1.4)];
 const NODES: [(&str, &str, f64, f64); 2] = [("!a1b2c3d4", "Base camp", 0.0, 0.35), ("!e5f6a7b8", "Ravi", 0.0, 0.8)];
+const STATIONS: [(&str, &str, f64, f64); 3] = [("VU2ABC-9", "VU2ABC-9", 0.0, 0.9), ("VU3XYZ", "VU3XYZ", 0.0, 2.2), ("VU2QRP-7", "VU2QRP-7", 0.0, 3.4)];
+const SONDES: [(&str, &str, f64, f64); 2] = [("T4630123", "T4630123", 14200.0, 2.0), ("T4630456", "T4630456", 9800.0, 4.0)];
 
 impl Layer for Sim {
     fn targets(&mut self, now: Instant) -> Vec<Target> {
@@ -130,6 +139,8 @@ impl Layer for Sim {
             Kind::Aircraft => (&AIRCRAFT, 600.0),
             Kind::Vessel => (&VESSELS, 25.0),
             Kind::Node => (&NODES, 0.0),
+            Kind::Station => (&STATIONS, 0.0),
+            Kind::Sonde => (&SONDES, 40.0),
         };
         let n = list.len();
         list.iter()

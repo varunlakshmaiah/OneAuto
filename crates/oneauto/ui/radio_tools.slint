@@ -66,7 +66,7 @@ export component ToolsPage inherits Rectangle {
     Btn {
         x: root.right-x;
         y: 0;
-        width: (root.right-w - root.g) * 0.6;
+        width: (root.right-w - 2 * root.g) * 0.4;
         height: root.h;
         label: ToolsData.calibrating ? "Calibrating" : "Calibrate";
         primary: !ToolsData.calibrating;
@@ -74,14 +74,23 @@ export component ToolsPage inherits Rectangle {
         clicked => { root.clicked(ButtonId.radio-cal); }
     }
     Btn {
-        x: root.right-x + (root.right-w - root.g) * 0.6 + root.g;
+        x: root.right-x + (root.right-w - 2 * root.g) * 0.4 + root.g;
         y: 0;
-        width: (root.right-w - root.g) * 0.4;
+        width: (root.right-w - 2 * root.g) * 0.28;
         height: root.h;
         label: "Save";
         on: ToolsData.can-save;
         focused: root.focused == ButtonId.radio-cal-save;
         clicked => { root.clicked(ButtonId.radio-cal-save); }
+    }
+    Btn {
+        x: root.right-x + (root.right-w - 2 * root.g) * 0.68 + 2 * root.g;
+        y: 0;
+        width: (root.right-w - 2 * root.g) * 0.32;
+        height: root.h;
+        label: "Hobby";
+        focused: root.focused == ButtonId.radio-hobby;
+        clicked => { root.clicked(ButtonId.radio-hobby); }
     }
     RowList {
         x: root.right-x;

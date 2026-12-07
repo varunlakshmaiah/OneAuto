@@ -33,6 +33,16 @@ pub const AFTER_UNPLUG: [&str; 2] = ["wait", "reconnect"];
 pub const HOTSPOT_PASSWORD: [&str; 2] = ["forget", "start"];
 /// g-batch: the `mesh_share` values: the Messages radio's "Share my position" (oneauto_mesh::app::Share).
 pub const MESH_SHARE: [&str; 3] = ["off", "request", "periodic"];
+/// f-radio: the APRS frequencies and the radiosonde frequencies a setting may hold, in Hz (the 2 m band; the 70 cm
+/// meteorological band).
+pub const APRS_HZ: (u32, u32) = (144_000_000, 146_000_000);
+pub const SONDE_HZ: (u32, u32) = (400_000_000, 406_000_000);
+
+/// A TLE file's name in the `tle` setting: "auto", or letters, digits, `-` and `_` (the file's name without `.txt`), so
+/// the setting can never name a path.
+pub fn valid_tle(v: &str) -> bool {
+    v == "auto" || (!v.is_empty() && v.len() <= 32 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+}
 /// g-batch 7: a USB serial port's roles (`DriveSettings::serial`), in the order a tap steps them; "auto" (the chip's
 /// guess, oneauto-ttyperm's) is a port with none saved.
 pub const SERIAL_ROLES: [&str; 3] = ["auto", "mesh", "obd"];
@@ -135,6 +145,13 @@ pub struct Settings {
     pub volume_max: u32,
     /// g-batch: one of `MESH_SHARE` (Messages › Radio › Share my position); off by default.
     pub mesh_share: String,
+    /// f-radio hobby modes (Settings › Connections › Hobby radio): the APRS frequency in Hz (a region's preset or any
+    /// frequency in `APRS_HZ`), the radiosonde frequency (`SONDE_HZ`), which TLE file the satellite passes use ("auto":
+    /// every file in the media partition's `tle` folder, else a file's name without `.txt`), and DRM on or off.
+    pub aprs_hz: u32,
+    pub sonde_hz: u32,
+    pub tle: String,
+    pub drm: bool,
     /// The audio DSP, the `[dsp]` table; off by default, the bit-perfect path. Last: TOML puts tables after values.
     pub dsp: DspSettings,
     /// drive: the Drive displays and their sensors.
@@ -582,6 +599,10 @@ impl Default for Settings {
             volume_start: 30,
             volume_max: 70,
             mesh_share: "off".into(),
+            aprs_hz: 145_825_000,
+            sonde_hz: 403_000_000,
+            tle: "auto".into(),
+            drm: true,
             dsp: DspSettings::default(),
             drive: DriveSettings::default(),
             camera: Default::default(),
@@ -698,6 +719,9 @@ pub fn load(path: &Path) -> Settings {
     text("after_unplug", &|v| AFTER_UNPLUG.contains(&v), &mut s.after_unplug);
     text("hotspot_password", &|v| HOTSPOT_PASSWORD.contains(&v), &mut s.hotspot_password);
     text("mesh_share", &|v| MESH_SHARE.contains(&v), &mut s.mesh_share);
+    num("aprs_hz", APRS_HZ.0, APRS_HZ.1, &mut s.aprs_hz);
+    num("sonde_hz", SONDE_HZ.0, SONDE_HZ.1, &mut s.sonde_hz);
+    text("tle", &valid_tle, &mut s.tle);
     text("performance", &|v| crate::performance::MODES.contains(&v), &mut s.performance);
     let flag = |k: &str, dst: &mut bool| match table.get(k) {
         None => {}
@@ -710,6 +734,7 @@ pub fn load(path: &Path) -> Settings {
     flag("wireless", &mut s.wireless);
     flag("vehicle_connect_at_start", &mut s.vehicle_connect_at_start);
     flag("wifi_internet", &mut s.wifi_internet);
+    flag("drm", &mut s.drm);
     flag("call_cleanup", &mut s.call_cleanup);
     flag("update_check_online", &mut s.update_check_online);
     text("update_url", &|v| v.is_empty() || ((v.starts_with("https://") || v.starts_with("file:///")) && v.bytes().all(|b| b.is_ascii_graphic())), &mut s.update_url);
@@ -926,6 +951,11 @@ pub enum SettingChange {
     Can(crate::vehicle::can::CanChange),
     /// g-batch: Messages › Radio's position sharing, one of `MESH_SHARE`.
     MeshShare(String),
+    /// f-radio hobby modes: the APRS and radiosonde frequencies, the TLE file, DRM on or off.
+    AprsHz(u32),
+    SondeHz(u32),
+    Tle(String),
+    Drm(bool),
     /// Settings › Display & Home › Units: a preset ("metric", "uk", "us", "custom"), or one unit by its field and key
     /// (`units::FIELDS`); a unit makes the preset "custom".
     UnitPreset(String),
@@ -1146,6 +1176,18 @@ impl SettingsHub {
                 log::warn!("settings: mesh_share {v:?} is not one of {MESH_SHARE:?}; ignored");
                 false
             }
+            SettingChange::AprsHz(hz) if (APRS_HZ.0..=APRS_HZ.1).contains(&hz) => self.set(|s| s.aprs_hz = hz),
+            SettingChange::SondeHz(hz) if (SONDE_HZ.0..=SONDE_HZ.1).contains(&hz) => self.set(|s| s.sonde_hz = hz),
+            SettingChange::AprsHz(_) | SettingChange::SondeHz(_) => {
+                log::warn!("settings: a hobby radio frequency outside its band; ignored");
+                false
+            }
+            SettingChange::Tle(v) if valid_tle(&v) => self.set(|s| s.tle = v),
+            SettingChange::Tle(v) => {
+                log::warn!("settings: tle {v:?} is not a file name; ignored");
+                false
+            }
+            SettingChange::Drm(on) => self.set(|s| s.drm = on),
             SettingChange::Pinned(id) if crate::ui::apps::pinnable(&id) => self.set(|s| s.pinned = id),
             SettingChange::Pinned(id) => {
                 log::warn!("settings: {id:?} can't be pinned; ignored");

@@ -128,6 +128,10 @@ radio|radio-fm|radio-fm-rds-presets
 radio|@radio/10-radio-am|radio-am
 radio|radio-spectrum|radio-tools-spectrum
 radio|emergency|emergency-channel
+radio|hobby-aprs|hobby-aprs-stations
+radio|hobby-sonde|hobby-radiosondes
+radio|hobby-passes|hobby-satellite-passes
+radio|hobby-drm|hobby-drm-status
 radio|messages|messages-list
 radio|shot-messages-thread|messages-conversation
 radio|@radio/30-messages-sos|messages-sos

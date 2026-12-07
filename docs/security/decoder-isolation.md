@@ -73,8 +73,13 @@ start from `[media] isolate_decode` (default false until the helper has run on t
    directory modes, the prebuilt GStreamer registry under the helper's uid, `MALLOC_ARENA_MAX`, the 1 GiB limit with the
    image's plugin set, and a drive's files through the helper on the Pi are unverified. The helper is not in a built
    image yet (`build-br-app.sh` and the tests that read it were updated, not run).
-4. **mSBC call audio** (opt-in) is still in OneAuto; the next small step is the `btaudio` helper.
-5. The in-process audio path stays for desktop builds, `isolate_decode = false`, and images without the helper; the
+4. **Dream (DRM) shares the radio's uid.** Off-air data is parsed by legacy C++ in a child of the radio process, with
+   the radio's uid and its system-call filter (Unix and netlink sockets only, so no network). The radio sets `PR_SET_DUMPABLE=0` on itself, so Dream cannot read `/proc/<radio>/mem` or ptrace it; it
+   can still signal the radio, read the radio's other files and use the dongle. A separate `dream` uid with its own
+   FIFO directory, started by `oneauto-power` like the other helpers, is not done (the radio starts Dream as its
+   child from its own state; a root-side launcher needs the radio to hand over the I/Q stream across uids).
+5. **mSBC call audio** (opt-in) is still in OneAuto; the next small step is the `btaudio` helper.
+6. The in-process audio path stays for desktop builds, `isolate_decode = false`, and images without the helper; the
    stream-linking functions are copied between `pipeline.rs` and the helper's `decode.rs` (a `shortcut:` note says merge
    them when video moves).
 

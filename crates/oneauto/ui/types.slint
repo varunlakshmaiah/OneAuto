@@ -30,7 +30,7 @@ export enum Screen { splash, home, settings, diagnostics, projection, media, bro
     // f-maps: the Map page (map-class).
     map,
     // f-radio: Media › Radio (ui/radio.rs), and its tools (the spectrum, the calibration).
-    radio, radio-tools,
+    radio, radio-tools, hobby,
     // f-radio: Apps › Emergency (ui/radio.rs).
     emergency,
     // Settings › Connections › Maps: the installed map packs and their check.
@@ -124,12 +124,15 @@ export enum ButtonId { none, android-auto, settings, diagnostics, back, display-
     // here, Places, GPX export, the four layers, and the detail panel's Close, Set as home and Delete.
     maps-page, check-maps,
     map, map-north, map-zoom-in, map-zoom-out, map-follow, map-move, map-mark, map-places, map-gpx,
-    map-aircraft, map-vessels, map-mesh, map-track, map-close, map-home, map-delete,
+    map-aircraft, map-vessels, map-mesh, map-aprs, map-sondes, map-track, map-close, map-home, map-delete,
     // f-radio: the Radio page's band, scan, seek, play and save; its list's switch and edit mode, and the editing.
     radio-band, radio-scan, radio-seek-down, radio-play, radio-seek-up, radio-save, radio-list, radio-edit,
     radio-rename, radio-up, radio-down, radio-delete, radio-done,
     // f-radio: Radio › Tools: its opening, the spectrum moved and tuned, the calibration and its saving.
     radio-tools, spec-down, spec-up, spec-tune, radio-cal, radio-cal-save,
+    // f-radio hobby modes: Radio tools' Hobby key; the Hobby page's four tabs, Listen, and the previous and next setting or
+    // pass; the four Settings rows (APRS region, radiosonde frequency, TLE file, DRM).
+    radio-hobby, hobby-aprs, hobby-sonde, hobby-passes, hobby-drm, hobby-listen, hobby-down, hobby-up, aprs-region, sonde-freq, tle-file, drm-switch,
     // f-radio: live radio back 15 s, back to now, and "record this".
     radio-rewind, radio-live, radio-record,
     // f-radio: Apps › Emergency: its app tile, the channel scan, the squelch, the previous and next channel, Save, and

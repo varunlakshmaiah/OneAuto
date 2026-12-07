@@ -2207,3 +2207,95 @@ fn render_hardware_options_to_png() {
         }
     }
 }
+
+
+/// A TLE line pair with its checksums made: number, inclination, node, eccentricity, argument of perigee, mean anomaly,
+/// revolutions a day.
+fn tle(norad: u32, inc: f64, raan: f64, ecc: u32, argp: f64, m: f64, revs: f64) -> String {
+    fn sum(l: &str) -> String {
+        let s: u32 = l.bytes().map(|c| if c.is_ascii_digit() { u32::from(c - b'0') } else { u32::from(c == b'-') }).sum();
+        format!("{l}{}", s % 10)
+    }
+    let l1 = format!("1 {norad:05}U 98067A   26338.51782528 -.00002182  00000-0 -11606-4 0  292");
+    let l2 = format!("2 {norad:05} {inc:8.4} {raan:8.4} {ecc:07} {argp:8.4} {m:8.4} {revs:11.8}56353");
+    format!("{}\n{}\n", sum(&l1), sum(&l2))
+}
+
+/// f-radio hobby modes: the Hobby page's tabs in the five cores, from the radio simulator's APRS stations and radiosonde,
+/// a TLE folder on a fake media partition and DRM statuses.
+#[test]
+#[ignore = "writes PNGs to $ONEAUTO_RENDER_DIR, for a look by eye"]
+fn render_hobby_to_png() {
+    use oneauto::radio::{RadioSettings, RadioView};
+    use oneauto::ui::hobby::Tab;
+    use oneauto_radio::arbiter::Mode;
+    use oneauto_radio::proto::Cmd;
+    let Some(dir) = std::env::var_os("ONEAUTO_RENDER_DIR").map(PathBuf::from) else {
+        return eprintln!("ONEAUTO_RENDER_DIR is not set: nothing rendered");
+    };
+    std::fs::create_dir_all(&dir).unwrap();
+    let sizes: Vec<(u32, u32)> = match std::env::var("ONEAUTO_RENDER_SIZES") {
+        Ok(list) => list.split(',').filter_map(|s| s.split_once('x')).map(|(w, h)| (w.parse().unwrap(), h.parse().unwrap())).collect(),
+        Err(_) => vec![(800, 480)],
+    };
+    let mut heard = RadioView::default();
+    radio_until(&[Cmd::Squelch(0.0), Cmd::Source(Some(Mode::Aprs { hz: 145_825_000 })), Cmd::Audible(true)], &mut heard, |v| v.aprs.len() >= 3);
+    let mut sonde = RadioView::default();
+    radio_until(&[Cmd::Source(Some(Mode::Sonde { hz: 403_000_000 }))], &mut sonde, |v| !v.sondes.is_empty());
+    heard.sondes = sonde.sondes.clone();
+    heard.frames = (sonde.frames.0.max(6), sonde.frames.1.max(5));
+    heard.position = Some((12.9716, 80.2200));
+    let media = std::env::temp_dir().join(format!("oneauto-hobby-render-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&media);
+    std::fs::create_dir_all(media.join("sd1/tle")).unwrap();
+    let sats = [("ISS (ZARYA)", tle(25544, 51.6416, 247.4627, 6703, 130.5360, 325.0288, 15.72125391)), ("NOAA 19", tle(33591, 99.1, 40.0, 13_000, 90.0, 270.0, 14.12)), ("FOX-1D", tle(43770, 97.5, 150.0, 20_000, 10.0, 60.0, 14.9)), ("AO-91", tle(43017, 97.6, 300.0, 25_000, 200.0, 100.0, 14.9)), ("METEOR-M2", tle(40069, 98.5, 210.0, 5_000, 45.0, 330.0, 14.2))];
+    let text: String = sats.iter().map(|(n, t)| format!("{n}\n{t}")).collect();
+    std::fs::write(media.join("sd1/tle/weather.txt"), text).unwrap();
+    let empty = std::env::temp_dir().join(format!("oneauto-hobby-render-empty-{}", std::process::id()));
+    std::fs::create_dir_all(&empty).unwrap();
+    // 4 December 2026, 12:25 UTC: the element sets' own epoch.
+    let clock = 1796387140.0;
+    let radio = RadioSettings::default();
+    let drm = |label: &str, text: &str, snr: Option<f32>, codec: &str| oneauto_radio::drm::Status { snr, fac: true, sdc: true, msc: true, mode: "B / 10 kHz".into(), label: label.into(), text: text.into(), codec: codec.into() };
+    for (core, scheme) in [("main", "amber"), ("race", "race"), ("cockpit", "amber"), ("editorial", "amber"), ("mosaic", "amber")] {
+        let settings = Settings { core: core.into(), scheme: scheme.into(), time_zone: "UTC".into(), ..Default::default() };
+        for &(w, h) in &sizes {
+            let mut ui = Ui::new(w, h);
+            ui.load_shell(false);
+            ui.set_settings(&settings, false);
+            ui.tick(1_795_893_840);
+            let draw = |ui: &mut Ui, name: &str| {
+                ui.redraw();
+                let mut buf = vec![0u8; (w * h * 4) as usize];
+                assert!(ui.render_into(&mut buf), "{name} drew nothing");
+                let path = dir.join(format!("{core}-{name}-{w}x{h}.png"));
+                save(&path, w, h, &buf);
+                println!("{}", path.display());
+            };
+            ui.set_screen(Screen::Hobby);
+            ui.set_hobby_demo(media.clone(), clock, Tab::Aprs);
+            ui.set_radio(&heard, &radio, Some(Mode::Aprs { hz: 145_825_000 }), true);
+            draw(&mut ui, "hobby-aprs");
+            ui.set_hobby_demo(media.clone(), clock, Tab::Sonde);
+            ui.set_radio(&heard, &radio, Some(Mode::Sonde { hz: 403_000_000 }), true);
+            draw(&mut ui, "hobby-sonde");
+            ui.set_hobby_demo(media.clone(), clock, Tab::Passes);
+            ui.set_radio(&heard, &radio, None, false);
+            ui.hobby_settle();
+            draw(&mut ui, "hobby-passes");
+            ui.set_hobby_demo(empty.clone(), clock, Tab::Passes);
+            ui.set_radio(&RadioView { position: heard.position, ..Default::default() }, &radio, None, false);
+            ui.hobby_settle();
+            draw(&mut ui, "hobby-passes-no-tle");
+            ui.set_hobby_demo(media.clone(), clock, Tab::Drm);
+            ui.set_radio(&RadioView { drm: Some(drm("AIR Delhi", "News at nine: the national bulletin", Some(17.0), "EEP Audio 18 kbps")), ..Default::default() }, &radio, Some(Mode::Drm { hz: 1_368_000 }), true);
+            draw(&mut ui, "hobby-drm");
+            ui.set_radio(&RadioView { drm: Some(drm("AIR Mumbai", "", Some(11.0), "Audio xHE-AAC 24 kbps")), ..Default::default() }, &radio, Some(Mode::Drm { hz: 1_368_000 }), true);
+            draw(&mut ui, "hobby-drm-xhe");
+            ui.set_radio(&RadioView::default(), &radio, None, false);
+            draw(&mut ui, "hobby-drm-idle");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&media);
+    let _ = std::fs::remove_dir_all(&empty);
+}

@@ -404,6 +404,31 @@ fn mesh_share_is_off_by_default() {
     assert_eq!(hub.get().mesh_share, "request");
 }
 
+/// f-radio hobby modes: the APRS and sonde frequencies, the TLE file and DRM on or off: defaults, range, a file name that
+/// can never be a path, saved and stepped.
+#[test]
+fn hobby_radio_settings() {
+    let d = Settings::default();
+    assert_eq!((d.aprs_hz, d.sonde_hz, d.tle.as_str(), d.drm), (145_825_000, 403_000_000, "auto", true));
+    let p = dir("hobby").join("settings.toml");
+    std::fs::write(&p, "aprs_hz = 144390000\nsonde_hz = 410000000\ntle = \"../etc/passwd\"\ndrm = false").unwrap();
+    let s = load(&p);
+    assert_eq!((s.aprs_hz, s.sonde_hz, s.tle.as_str(), s.drm), (144_390_000, 406_000_000, "auto", false), "out of band clamps, a path is refused");
+    let s = Settings { aprs_hz: 144_950_000, sonde_hz: 404_500_000, tle: "weather-1".into(), drm: false, ..d };
+    save(&p, &s).unwrap();
+    assert_eq!(load(&p), s);
+    let hub = SettingsHub::new(Settings::default(), dir("hobby-hub").join("settings.toml"));
+    hub.apply(SettingChange::AprsHz(144_800_000));
+    hub.apply(SettingChange::AprsHz(150_000_000));
+    hub.apply(SettingChange::SondeHz(401_500_000));
+    hub.apply(SettingChange::SondeHz(1));
+    hub.apply(SettingChange::Tle("amateur".into()));
+    hub.apply(SettingChange::Tle("a/b".into()));
+    hub.apply(SettingChange::Drm(false));
+    let g = hub.get();
+    assert_eq!((g.aprs_hz, g.sonde_hz, g.tle.as_str(), g.drm), (144_800_000, 401_500_000, "amateur", false));
+}
+
 /// Security audit M1: the hotspot password changes when a phone is forgotten (the default), or at every start (the
 /// stricter choice). Read, checked, saved and stepped.
 #[test]
