@@ -17,7 +17,7 @@ serde_json = "1"
 # skrifa (already in the lock through the UI's text stack) reads the label font's outlines; render/text.rs draws them.
 skrifa = "0.44"
 # harfrust (the HarfBuzz port, already in the lock through Slint's text stack) shapes the Indian scripts' labels.
-harfrust = "0.12"
+harfrust = "0.16"
 rustix = { version = "1", features = ["fs", "process"] }
 oneauto-maps = { path = "../oneauto-maps" }
 
